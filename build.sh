@@ -50,7 +50,7 @@ passes=(
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
 )
-name=DeltaFG16
+name=DeltaFG17
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl} "$tmp/"
 (

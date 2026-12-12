@@ -1104,6 +1104,10 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
 #define LPP_MINCH 0.10   // FG16: no tocar si el cambio (media 5x5) es menor que esto: casi nunca es la sombra que falta
 #define LPP_G3 8.0       // FG16: solo sobre el plano del suelo (profundidad), comprobado a +-8 px (a 1920) en x y en la muestra
 #define LPP_PTOL 0.03    // FG16: tolerancia relativa de la profundidad al plano
+#define GEO_T 0.90       // FG17: geometria pura en el suelo solo si la 14 no esta casi segura de que la luz cambio (trS < esto)
+#define GEO_A 0.10       // FG17: y las dos muestras del juego dicen lo mismo (diferencia maxima)
+#define GEO_R 16.0       // FG17: y alrededor (+-16 px) todo es el plano del suelo
+#define LPP_ACCS 32.0    // FG17: escala de las sumas del factor de sombra (antes 1024: con 1.8 M pruebas se desbordaba el entero de 32 bits y cambiaba de signo)
 float3 lgp(float3 a) { return log(max(a, 0) + .03); }
 float max3(float3 a) { return max(a.x, max(a.y, a.z)); }
 float min3(float3 a) { return min(a.x, min(a.y, a.z)); }
@@ -1126,6 +1130,7 @@ int lppKabs(float3 r, bool v, float L) {   // FG16: relativo -> absoluto solo co
     return (v && shp && abs(m - L) < tol) ? 1 : ((v && shp && abs(m + L) < tol) ? 0 : -1);
 }
 float lppLprev() {   // factor de sombra medio de la imagen anterior (si no hay, uno tipico)
+    if (shL[uint2(11, 0)] != 0xDE170001u) return -.667;   // FG17: sin historia valida (arranque, reset, pocas pruebas)
     float L = asfloat(shL[uint2(6, 0)]);
     return (L < -.1 && L > -3.0) ? L : -.667;
 }
@@ -1137,7 +1142,7 @@ float rawDepth(Texture2D<float> z, float2 screen) {   // profundidad tal cual (a
 }
 bool lppOnPlane(float2 xf) {   // FG16: en el plano del suelo (y profundidad valida)
     if (shL[uint2(7, 0)] == 0u || !inside(xf)) return false;
-    float d = rawDepth(currDepth, xf);
+    float d = closeness(currDepth, xf);   // FG17: cercania (igual con profundidad invertida o convencional)
     if (!(d > 1e-6 && d < 1 - 1e-6)) return false;
     float2 u = xf / float2(size);
     float pz = asfloat(shL[uint2(8, 0)]) * u.x + asfloat(shL[uint2(9, 0)]) * u.y + asfloat(shL[uint2(10, 0)]);
@@ -1148,6 +1153,12 @@ bool lppPlane3(float2 xf) {   // y alrededor (+-8 px a 1920)
     [unroll] for (int dy = -1; dy <= 1; dy++)
         [unroll] for (int dx = -1; dx <= 1; dx++)
             if (!lppOnPlane(xf + float2(dx, dy) * g)) return false;
+    return true;
+}
+bool geoPlane(float2 xf) {   // FG17: suelo (plano de profundidad) en x y a +-GEO_R px
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++)
+            if (!lppOnPlane(xf + float2(dx, dy) * GEO_R)) return false;
     return true;
 }
 bool lppNeutral(float3 c) {
@@ -1193,10 +1204,13 @@ void shClear(uint3 id : SV_DispatchThreadID) {
     }
     // FG16: factor de sombra medio de la imagen anterior (sus sumas siguen aqui) para clasificar con KABS
     uint cnt0 = shL[uint2(3, 0)];
+    if (reset || shL[uint2(12, 0)] != 0xDE170002u) cnt0 = 0;   // FG17: reset o sumas sin inicializar -> no hay historia
     if (cnt0 > 100) {
-        float3 lk = float3(asint(shL[uint2(0, 0)]), asint(shL[uint2(1, 0)]), asint(shL[uint2(2, 0)])) / (1024.0 * float(cnt0));
+        float3 lk = float3(asint(shL[uint2(0, 0)]), asint(shL[uint2(1, 0)]), asint(shL[uint2(2, 0)])) / (LPP_ACCS * float(cnt0));
         shL[uint2(6, 0)] = asuint(mean3(lk));
-    }
+        shL[uint2(11, 0)] = 0xDE170001u;
+    } else shL[uint2(11, 0)] = 0u;   // FG17: pocas pruebas en la anterior: no se usa (antes se quedaba el valor viejo)
+    shL[uint2(12, 0)] = reset ? 0u : 0xDE170002u;   // las sumas de esta imagen valen como historia de la siguiente
     // FG16: plano de profundidad del suelo de abajo: 48 puntos, RANSAC determinista de 64 trios, reajuste
     float3 pa[48];
     float pzv[48];
@@ -1204,7 +1218,7 @@ void shClear(uint3 id : SV_DispatchThreadID) {
     [loop] for (uint i2 = 0; i2 < 48; i2++) {
         float2 u = float2(.2 + .6 * ((i2 % 8) + .5) / 8, .55 + .4 * ((i2 / 8) + .5) / 6);
         pa[i2] = float3(u, 1);
-        pzv[i2] = rawDepth(currDepth, u * float2(size));
+        pzv[i2] = closeness(currDepth, u * float2(size));   // FG17: cercania, no el valor tal cual
         pok[i2] = pzv[i2] > 1e-6 && pzv[i2] < 1 - 1e-6;
     }
     int best = -1;
@@ -1260,8 +1274,8 @@ void shEvid(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : 
         float3 rP = lgp(hp) - lgp(halfC.SampleLevel(linearClamp, q / hsz, 0).rgb);
         int k0P = lppK(rP, vP), k0C = lppK(rC, vC);
         // factor de sombra tipico (para re-iluminar): cambios claros, con su signo
-        if (k0C >= 0) { acc += int3((k0C == 1 ? rC : -rC) * 1024); cnt++; }
-        if (k0P >= 0) { acc += int3((k0P == 1 ? rP : -rP) * 1024); cnt++; }
+        if (k0C >= 0) { acc += int3(round((k0C == 1 ? rC : -rC) * LPP_ACCS)); cnt++; }
+        if (k0P >= 0) { acc += int3(round((k0P == 1 ? rP : -rP) * LPP_ACCS)); cnt++; }
         // FG16: los estados (sol/sombra) solo con el salto de una sombra entera; penumbra o sombra contra sombra: no se sabe
         float Lk = lppLprev();
         int kP = lppKabs(rP, vP, Lk), kC = lppKabs(rC, vC, Lk);
@@ -1416,6 +1430,7 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
     float sp = lppMaskAt(x, false), sc = lppMaskAt(x, true);
     bool kp = sp >= 0, kc = sc >= 0;
     float st = (kp && kc) ? ((sp > .5) == (sc > .5) ? .5 * (sp + sc) : (t < .5 ? sp : sc)) : (kp ? sp : (kc ? sc : -1));
+    if (kp && kc && (sp > .5) != (sc > .5)) return false;   // FG17 (AGREE): P y C no coinciden aqui: la luz no va quieta en pantalla
     if (st < 0 || (st > LPP_DEC && st < 1 - LPP_DEC)) return false;
     float a = lppMaskAt(p, false), b = lppMaskAt(c, true);
     bool ka = okP && a >= 0 && !lppFolAt(p), kb = okC && b >= 0 && !lppFolAt(c);
@@ -1424,7 +1439,7 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
     if ((mA || !ka) && (mB || !kb)) return false;                                // las muestras ya tienen la luz de aqui
     if (kp && kc && (sp > .5) != (sc > .5) && ka && kb && (a > .5) == (b > .5)) return false;   // aqui la luz va con el suelo
     uint cntS = shL[uint2(3, 0)];
-    float3 logk = cntS > 100 ? float3(asint(shL[uint2(0, 0)]), asint(shL[uint2(1, 0)]), asint(shL[uint2(2, 0)])) / (1024.0 * float(cntS)) : float3(-.75, -.7, -.55);
+    float3 logk = cntS > 100 ? float3(asint(shL[uint2(0, 0)]), asint(shL[uint2(1, 0)]), asint(shL[uint2(2, 0)])) / (LPP_ACCS * float(cntS)) : float3(-.75, -.7, -.55);
     bool both = ka && kb;
     if (both) {   // la diferencia real de las dos muestras tiene que cuadrar con sus estados
         float dd = mean3(lgp(lppBoxAt(currClean, c)) - lgp(lppBoxAt(prevClean, p)));
@@ -1441,6 +1456,8 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
 void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool useHUD = hudDecision(lane);
     bool cut = cutDecision(lane);
+    // FG17: un corte detectado aqui (despues de shClear/shEvid) invalida las sumas de esta pareja como historia de KABS
+    if (cut && all(id.xy == uint2(0, 0))) shL[uint2(12, 0)] = 0u;
     if (any(id.xy >= size)) return;
     lppC[id.xy] = float4(0, 0, 0, -1);
     lppD[id.xy] = 0u;
@@ -1631,8 +1648,13 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     storeColor(0, id.xy, og);
     storeColor(1, id.xy, relit);
     storeColor(2, id.xy, o15);
+    // FG17: identidad de la superficie: en el suelo, con las dos muestras de acuerdo y sin cambio de luz seguro, la textura y la
+    // forma son las de la geometria del juego (sin reiluminar ni busqueda; la luz la pone la sombra nueva). Pesos a cero ANTES
+    // del suavizado de composeB, como el prototipo; texRaw no se toca (lo usan los vecinos)
+    bool geoOnly = okP && okC && peak(abs(gP.rgb - gC.rgb)) < GEO_A && trS < GEO_T && geoPlane(x);
+    if (geoOnly) Uraw = 0;
     rec[0][id.xy] = pack2(texRaw, Uraw);
-    rec[1][id.xy] = pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm), singleTerm);
+    rec[1][id.xy] = geoOnly ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm), singleTerm);
     // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
     rec[2][id.xy] = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));

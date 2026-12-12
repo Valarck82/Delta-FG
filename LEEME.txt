@@ -1,12 +1,22 @@
-DeltaFG16 (Delta FG 16) - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaFG17 (Delta FG 17) - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las anteriores):
     bash build.sh
-La DLL queda en DeltaFG16/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaFG17/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaFG16.log (junto a la DLL). Rafaga de captura: tecla 9, como siempre.
+El log se llama DeltaFG17.log (junto a la DLL). Rafaga de captura: tecla 9, como siempre.
 
-Que cambia respecto a la 15 (la sombra nueva de la moto, sin las grietas):
+Que cambia respecto a la 16:
+- Suelo: donde las dos imagenes reales muestran lo mismo y la 14 no esta segura de que la luz cambie, el suelo se toma
+  tal cual de la geometria del juego (antes se mezclaba con una "busqueda de luz" que con la camara siguiendo a la
+  moto o al coche traia la pintura del sitio equivocado: rayas rotas, trozos claros u oscuros). La luz la pone la
+  sombra nueva. Medido con las capturas: menos garbling en el suelo (moto, curva del muro, rayas amarillas).
+- La sombra nueva no actua si las dos imagenes reales no coinciden en ese punto (la luz no va quieta en la pantalla).
+- Arreglos internos (auditoria de ChatGPT): las capturas guardan bien si habia profundidad; la memoria de la sombra
+  se borra al reiniciar, al arrancar, en cortes de camara y si cambia la escala del juego; una suma que se podia
+  desbordar con muchos puntos; el plano del suelo funciona igual con cualquier formato de profundidad.
+
+Lo que ya traia la 16 respecto a la 15 (la sombra nueva de la moto, sin las grietas):
 - La 15 a veces tocaba sitios donde la 14 ya estaba bien: grietas claras debajo de la moto (puente), manchas en el
   cristal de la parada de autobus, algo en la pintura amarilla. Tres reglas nuevas:
   1) solo decide "aqui hay sol / aqui hay sombra" si la diferencia de luz es la de una sombra entera (una penumbra o

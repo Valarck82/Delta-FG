@@ -1,10 +1,10 @@
-// DeltaFG16 (Delta FG 16): generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaFG17 (Delta FG 17): generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaFG16"
+#define LS_NAME "DeltaFG17"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -314,6 +314,7 @@ struct Feature {
     UINT phaseBase{}, nextPhase{}, groupCount{}, lastReportedCount{};
     UINT groupReset{}, groupClean{}, groupPair{}, groupRect[2]{};
     UINT index{}, step{}, errors{}, lastRect[2]{};
+    float lastMx{}, lastMy{}, lastDw{}, lastDh{}; UINT lastInv{}; bool lastParams{};   // FG17: parametros de la imagen anterior
     bool valid{}, logged{}, lastClean{};
     bool depthNow{}, depthPair{}, lastDepth{};   // LS22
     UINT frames{}, resetCount{};
@@ -1139,7 +1140,10 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             k.inverted = p->u("DLSSG.DepthInverted");
             if (phase == 1) { h->depthNow = depthNow; h->depthPair = depthNow && h->lastDepth; }
         }
-        k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect));
+        // FG17: los vectores y la profundidad de la imagen anterior se leen con la escala y el formato de la actual: si
+        // cambian de una imagen a otra (resolucion dinamica, otro formato de profundidad), la pareja no se puede usar -> reset
+        const bool paramsChanged = h->lastParams && (k.mx != h->lastMx || k.my != h->lastMy || k.dw != h->lastDw || k.dh != h->lastDh || k.inverted != h->lastInv);
+        k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect)) || (phase == 1 && paramsChanged);
         k.transfer = format(cd.Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT ? 0 : (p->u("DLSSG.ColorBuffersHDR") ? 2 : 1);
     }
     if (enabled && phase > 1) {
@@ -1195,6 +1199,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
+        k.flags = (!k.reset && h->depthPair) ? 1u : 0u;   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
@@ -1320,6 +1325,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 cmd->Dispatch(a.zw[0], (a.zh[0] + 63) / 64, 1);
                 uavBarrier(cmd);
             }
+            if (!zpass || k.reset) run(ShClear, 1, 1);   // FG17: sin geometria o reset: borra la historia de KABS (shClear con reset)
             if (zpass && !k.reset) {   // Nova15: luz pegada a la pantalla (no depende del instante)
                 run(ShClear, 1, 1);
                 run(ShEvid, a.hw, a.hh);
@@ -1429,6 +1435,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             return ok;
         }
         memcpy(h->lastRect, rect, sizeof(rect));
+        h->lastMx = k.mx; h->lastMy = k.my; h->lastDw = k.dw; h->lastDh = k.dh; h->lastInv = k.inverted; h->lastParams = true;
         h->index ^= 1;
     }
     h->nextPhase = 0;

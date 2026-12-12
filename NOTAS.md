@@ -245,3 +245,13 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
   m290_3 +5607 -1308 -> +5438 -1031 (sombra 69.3 -> 75.9); m290_1 -609 -> -374; k15 -3244 -> -244; s86 -32 -> 0;
   c60 +3567 -1370 -> +2007 -281; y60 -1465 -> -529; r60 +1695 -1977 -> 0 0 (sin plano: no actua); am -707 -> -398; w11 0.
 - Sin compilar con DXC aqui (no hay DXC en este entorno): solo el emulador C++.
+
+## DeltaFG17 (2026-12-09)
+- Sobre la 16: GEOPLT en composeA (okP, okC, peak|gP-gC|<.1, trS<.90, plano en x y a +-16 px -> Uraw=0, rec[1]=0 antes del
+  blur de composeB; texRaw intacto), AGREE en lppApply, flags antes de guardar konst, historia KABS con marcas (reset,
+  arranque, sin geometria, cnt<=100, corte interno), sumas a escala 32 (sin desbordamiento), plano con closeness(),
+  reset si cambian escala/formato de vectores o profundidad.
+- Emulador (t=.5), frente a la 16: c60 +14033 -1941 (err .0258 -> .0250, sombra 88.0 -> 89.7); m16_1 +7126 -1290
+  (.0424 -> .0422); am +14953 -1350 (.0884 -> .0874); k15 +242 -478 (.0254 -> .0255); m290_3 +1375 -1920 (.0449 -> .0450);
+  w11 +4 -245.
+- Sin compilar con DXC aqui: solo el emulador C++.
