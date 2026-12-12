@@ -1,0 +1,115 @@
+DeltaFG21 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
+
+Esta carpeta debe estar JUNTO a nvngx_dlssg.dll (build.sh la copia a dlssg/).
+Para APAGAR una funcion, crea aqui un archivo vacio NOMBRE.off. Para encenderla, borralo o renombralo.
+Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ablacion encendidos = como FG17); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG23.log) apunta cada cambio
+("interruptores: apagadas: ...") y cada captura guarda la mascara en su manifiesto (constants, palabra 11).
+
+  SSTQ      luz quieta solo con forma de sombra
+  SXD       muestra del estado de sombra correcto al entrar/salir de una sombra (pintado directo)
+  SSTS      luz quieta vetada si la busqueda (valida) dice otra luz
+  SSTA      luz quieta vetada si la luz va pegada al suelo (paso de cebra)
+  GSH       con una sola muestra, re-iluminar solo con forma de sombra
+  OKMV      FG27: ya no es interruptor (en el nucleo, siempre encendido); OKMV.off no hace nada
+  MENU      menu a pantalla completa -> imagen real
+  EXH       hueco que sale por el borde: prolongar el desplazamiento a P
+  EXW       en lo que sale por el borde manda la busqueda
+  EXHRA     re-anclaje de los vecinos de EXH
+  CUT       corte de camara -> imagen real   (apagarlo solo para diagnostico)
+  LPP       sombra nueva (luz pegada a la pantalla) completa
+  GEOPLT    geometria pura en el suelo (FG17)
+  AGREE     LPP vetado si P y C no coinciden (FG17)
+  KABS      estados de sombra con el salto de una sombra entera (FG16); apagado = criterio relativo
+  MINCH     LPP solo si cambia como una sombra entera (FG16); apagado = sin minimo
+  LPPPLANO  LPP solo sobre el plano del suelo (FG16)
+  FRANJA    FG27: eliminado (venia apagado desde FG22); FRANJA.off no hace nada
+  FOLPLANO  (Debug3) el suelo nunca cuenta como 'objeto que va con la camara' (vistas 25/26; menos exclusion en 15/16)
+  SXDSUAVE  (Debug4) SXD sin costuras: el donante (P o C) por mayoria en 9x9 y fundido de ~4 px en el borde de lo que
+            pinta, en vez de elegir pixel a pixel con corte duro. Apagado = SXD como en la Debug3. Solo SDR.
+  Ablaciones del relit (Debug5; encendidos = FG17; solo para diagnostico):
+  RELIT     apagado: relit = geometria pura (vista 19)
+  GAIN      apagado: mismos donantes del relit, ganancia 1 (sin re-iluminar)
+  WB        apagado: el relit no elige donante por la luz (la validez geometrica igual)
+  SST       apagado: la luz quieta en pantalla (useS, SST1 y SST2) nunca sustituye a la luz optica
+  LTOPT     apagado: la luz optica no re-ilumina la geometria (solo re-ilumina la luz quieta)
+  OCLU      (Debug7) hueco interior junto a un objeto (media luna delante de la rueda): muestra de P del fondo
+  HOLESGEO  (Debug7) holeS (busqueda impuesta en huecos de la geometria) solo junto a un objeto mas cercano: lejos de
+            oclusores la muestra de P del relleno ya es buena. Arregla rayas rotas abajo de la pantalla.
+  SXDLUZ    (Debug7) SXD replanteado: donde SXD decide que la sombra va con la pantalla, pone la textura de la geometria
+            con la luz quieta de ese sitio (sin copiar P o C entero: sin sombras falsas ni costuras). Apagado = SXD antiguo.
+  OPTID     (FG20) holeS solo si las muestras de la busqueda no son de una superficie mas cercana
+  ZIDENT    (FG20) identidad por profundidad: la geometria directa no aprueba C, ni EXH un donante prolongado, si su
+            profundidad es imposible para su trayectoria
+  HOLESEXIT (Debug7) holeS nunca en lo que sale por el borde de abajo (EXH ya lo resuelve con la geometria).
+  HOLES     (Debug6) apagado: en los huecos rellenos de la geometria no se fuerza la busqueda (vista 21) aunque
+            este comprobada en P y C (rayas rotas detras de la rueda / borde de abajo: diagnostico)
+
+FG21 - SEGUNDO BANCO (bits 16..31 de options; mismo sistema de archivos .off; las capturas antiguas = todo encendido)
+  BIDIR     (FG21) transporte de P hacia el instante t: lo que solo existe en P (suelo que la rueda tapa = media luna,
+            furgoneta que sale de la pantalla) entra en t con su propio movimiento, con propietario unico y una sola
+            resolucion por pixel {C directo, P directo, relleno}. BIDIR.off = FG20 exacta (bit a bit en CPU, 8 rafagas).
+            FG27: SM 6.6 + Int64 obligatorio; sin ellos DeltaFG no arranca (lo dice el log) en vez de caer a SM 6.0.
+  Los demas solo actuan con BIDIR encendido (para ablacion):
+  PROPC     propietario unico de la capa C: arregla la carrera lvV/lvA de splatV (empates de clave)
+  OKMV2     FG27: ya no es interruptor (en el nucleo con BIDIR); OKMV2.off no hace nada
+  COMPB2    composeB suaviza solo entre vecinos de la misma SUPERFICIE (clase de donante y profundidad; no del mismo
+            escritor, para no hacer shimmering) y un pixel vetado no recupera peso de sus vecinos
+  PDELANTE  P directo gana a C directo si es claramente mas cercano en t (furgoneta delante del fondo)
+  PBORDE    en la salida por el borde, la muestra EXH certificada manda sobre P directo (EXH queda de respaldo)
+  PCAJA     splat de P conservador (lo que se estira al transportarlo no deja huecos)
+  PHUECO    P no ocupa huecos de muestreo de una o dos celdas entre escritores de C de la misma superficie
+  PACEL     si C contradice la recta (el objeto ya no esta donde lo dejaria la velocidad de P), la menor aceleracion
+            con la que sale de la pantalla o queda tapado en C (furgoneta que sale acelerando por la perspectiva)
+
+FG22 - por defecto APAGADO (se enciende con LPP.on en DeltaFG_interruptores): LPP. FG27: IDC y BORDEID eliminados
+  IDHUECO  (bit 9)  PHUECO no veta a P si P es claramente mas cercano que el hueco
+  IDC      (bit 10) FG27: eliminado (IDC.on ya no existe)
+  VALOPT   (bit 11) composeB: solo vecinos con registro valido; el veto optico no se suaviza
+  BORDEID  (bit 12) FG27: eliminado (BORDEID.on ya no existe)
+  OCUPA    (bit 14) objeto que ocupa x en P y en C (misma profundidad y color) donde la geometria es debil: rueda que gira
+  GEOLUZ   (bit 15) la sombra quieta se reilumina aunque GEOPLT diga geometria pura, y a resolucion fina con color de sombra
+  COVP     (bit 13) cobertura en P con la profundidad de P del mismo instante (y la banda de identidad)
+
+Carpeta Interruptores_disponibles (junto a esta): un archivo vacio por interruptor. Para apagar uno, copialo aqui;
+para encenderlo, borralo de aqui. INTERMEDIOS.on se copia igual (activa la captura de intermedios).
+
+Captura de intermedios: crea INTERMEDIOS.on y pulsa 9. La rafaga guarda la imagen anterior y UNA pareja con, ademas,
+14 buffers internos (rec0-3, colores geometria/reiluminada/busqueda, lvZ/lvV/lvA, vecH, shK, shF, trT) en .raw
+(R32_UINT). Reserva ~0.56 GB de memoria de lectura: quitar el archivo cuando no se use.
+Procedimiento recomendado: misma escena, una captura con todo encendido y una por cada funcion apagada (de una en una).
+
+FG23c/FG23d, solo rendimiento (no cambian la imagen; sirven para medir y como respaldo si algo va mal en la GPU):
+  SOURCECACHE.off  source vuelve a buscar el maximo 3x3 en cada pase (sin la cache de selA de FG23b).
+
+FG24 (calidad; con los dos .off la imagen es la de FG23d):
+  LUZ24.off        sin la luz del suelo por razones (vuelve la reiluminacion por mapas gruesos de FG23d).
+  HUD24.off        HUD como antes (se copia el pixel de C si el HUD se ve en C).
+
+FG25 (calidad):
+  LUZSUAVE.off     candidatos de LUZ24 sin ponderar (como FG24).
+  C1.off           el veto optico solo limita A (como FG24).
+  LUZEXACTA.on     FG27: eliminado.
+
+FG26 (autoridad geometrica; con los cuatro .off la imagen es la de FG25):
+  VELP.off         P se lleva hacia t con su propio movimiento por la razon de tiempos (como FG25), sin calibrar la
+                   velocidad con los puntos de su superficie que C si ve.
+  UNILAT.off       con un donante certificado de un solo lado, la busqueda y su luz vuelven a mezclarse (como FG25).
+  HUECO24.off      LUZ24 tambien en el relleno de los huecos (como FG25).
+  LUZT.off         mezcla en t de LUZ24 por la rama dura de FG25 (sin el peso continuo).
+
+FG27 (reglas sustituidas; detalle en NOTAS_FG27.md):
+  TRAY.off         P se lleva hacia t calibrando solo con puntos de su superficie (como FG26), sin seguir su trayectoria
+                   por el campo de movimiento de P. Con TRAY.off la imagen es la de FG26 (defecto A de 60490 vuelve).
+
+FG28:
+  CORRT.off        sin la correspondencia P->C en el transporte de P (vuelve la razon de tiempos del juego con VELP/TRAY/PACEL).
+  CORRR.off        sin la correspondencia P->C en el relleno de los huecos (vuelve la razon 1 de FG27).
+                   Con CORRT.off y CORRR.off la imagen es la de FG27.
+  SOLO_INTERPOLADOR.on / TECLA 0: apaga TODO lo nuestro a la vez (todos los interruptores de arriba, BIDIR incluido, y
+                   tambien el OKMV del nucleo) salvo MENU y CUT, que solo ponen la imagen real en menus y cortes de camara.
+                   Queda el interpolador base: la geometria de C llevada a t con su relleno, la busqueda optica y la mezcla.
+                   La tecla 0 lo enciende y lo apaga al momento (el log lo apunta); el archivo lo deja encendido siempre.
+                   Es igual, bit a bit en CPU, a FG26 con todos los .off copiados (captura 58641).
+                   Para saber de donde viene un defecto: misma escena, tecla 0 encendida y apagada. Si esta con la tecla 0
+                   encendida, es del interpolador base; si solo esta con ella apagada, es de lo nuestro (y se busca cual
+                   con los .off de uno en uno). Las capturas (tecla 9) guardan el estado, asi que se pueden reproducir.
