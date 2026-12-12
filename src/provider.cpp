@@ -296,12 +296,17 @@ static bool gVelp = true, gHueco24 = true, gUnilat = true, gLuzT = true;   // FG
 static bool gTray = true;   // FG27: TRAY.off (flags bit 10)
 static bool gCorrT = true, gCorrR = true;   // FG28 (CORR): CORRT.off / CORRR.off (flags bits 11 y 12 = encendidos)
 static bool gSoloKey = false, gSoloFile = false;   // FG28: SOLO INTERPOLADOR (tecla 0 o SOLO_INTERPOLADOR.on)
+static bool gSilueta = false;
 static bool soloOn() { return gSoloKey || gSoloFile; }
+static bool contourOn() { return gSilueta && !gSoloFile; }
 // FG28: bits 1..13 de flags. SOLO INTERPOLADOR: todo lo nuestro apagado (los .off de todos los interruptores, OKMV del
 // nucleo incluido con el bit 13) salvo MENU y CUT, que solo dan la imagen real en menus y cortes de camara.
 static UINT switchFlags() {
-    if (soloOn()) return 2u | 4u | 16u | 32u | 64u | 128u | 256u | 512u | 1024u | 8192u;
-    return (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) |
+    const UINT contour = contourOn() ? 131072u : 0u;
+    if (soloOn()) return contour | 2u | 4u | 16u | 32u | 64u | 128u | 256u | 512u | 1024u | 8192u;
+    // Conserva el trayecto de Silueta única sin OKMV cuando el usuario apaga BIDIR.
+    const UINT baseGeometry = contour && (gFeatOff2 & 1u) ? 8192u : 0u;
+    return contour | baseGeometry | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) |
            (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u) | (gCorrT ? 2048u : 0u) | (gCorrR ? 4096u : 0u);
 }
 static UINT featOffNow() { return soloOn() ? ~((1u << 6) | (1u << 10)) : gFeatOff; }   // MENU (6) y CUT (10) siguen
@@ -844,7 +849,8 @@ static void debugToggle() {
     const bool zeroNow = (GetAsyncKeyState('0') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD0) & 0x8000);
     if (zeroNow && !zeroWas) {
         gSoloKey = !gSoloKey;
-        logmsg("tecla 0: SOLO INTERPOLADOR %s%s", gSoloKey ? "ON (todo lo nuestro apagado salvo MENU y CUT)" : "OFF (interruptores normales)",
+        logmsg("tecla 0: SOLO INTERPOLADOR %s%s", soloOn() ? (contourOn() ? "ON (SILUETA_UNICA sin extras)" : "ON (interpolador base)")
+                          : (contourOn() ? "OFF (SILUETA_UNICA + interruptores)" : "OFF (interruptores normales)"),
                gSoloFile ? " [SOLO_INTERPOLADOR.on presente: sigue encendido]" : "");
     }
     zeroWas = zeroNow;
@@ -859,8 +865,11 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
         snprintf(name, sizeof(name), "DeltaFG_interruptores\\%s.off", gFeatNames[b]);
         if (sidePath(name, path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) { if (b < 32) off |= 1u << b; else off2 |= 1u << (b - 32); }
     }
-    // FG22: LPP apagado por defecto (fragmentos oscuros en la sombra de la moto); LPP.on lo enciende
-    if (!(sidePath("DeltaFG_interruptores\\LPP.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off |= 1u << 11;
+    bool silhouette = sidePath("DeltaFG_interruptores\\SILUETA_UNICA.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    if (silhouette != gSilueta || tick == 1) logmsg("SILUETA_UNICA.on presente: %s", silhouette ? "si" : "no");
+    gSilueta = silhouette;
+    // Con SILUETA_UNICA, LPP corrige la sombra fuera del contorno recuperado. LPP.off tiene prioridad.
+    if (!gSilueta && !(sidePath("DeltaFG_interruptores\\LPP.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off |= 1u << 11;
     // FG22: IDC y BORDEID tambien apagados por defecto (en el banco: vallas mas rotas / bordes mas dentados); X.on los enciende
     if (!(sidePath("DeltaFG_interruptores\\IDC.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off2 |= 1u << 10;
     if (!(sidePath("DeltaFG_interruptores\\BORDEID.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off2 |= 1u << 12;
@@ -1338,7 +1347,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         const bool paramsChanged = h->lastParams && (k.mx != h->lastMx || k.my != h->lastMy || k.dw != h->lastDw || k.dh != h->lastDh || k.inverted != h->lastInv);
         k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect)) || (phase == 1 && paramsChanged);
         k.transfer = format(cd.Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT ? 0 : (p->u("DLSSG.ColorBuffersHDR") ? 2 : 1);
-        if (phase == 1) featPoll();
+        if (phase == 1) { featPoll(); debugToggle(); }
         { UINT fo = featOffNow(); memcpy(&k.ratio, &fo, sizeof(UINT)); }   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
     }
     if (enabled && phase > 1) {
@@ -1368,7 +1377,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         k.options = (k.options & 0x7700u) | (gSrcCache ? 0u : 0x800u) | 0x8000u | h->kcodeGroup | ((featOff2Now() | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
     }
-    if (enabled && phase == 1) { debugToggle(); burstTrigger(*h, cd, count); }
+    if (enabled && phase == 1) burstTrigger(*h, cd, count);
     bool own = !p->u("DLSSG.IsRecording");
     if (own) {
         auto alloc = static_cast<ID3D12CommandAllocator *>(p->get<void *>(8, "DLSSG.CmdAlloc", nullptr));

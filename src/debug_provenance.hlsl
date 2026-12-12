@@ -2109,6 +2109,42 @@ bool luzForma(float3 v) {
     return (max(v.r, max(v.g, v.b)) <= 0 || min(v.r, min(v.g, v.b)) >= 0) && min(av.r, min(av.g, av.b)) > .35 * mx &&
            (v.r - v.b) * (L < 0 ? -1.0 : 1.0) >= .2 * abs(L);
 }
+// El desplazamiento de una superficie rapida no transporta lo que permanece fijo en pantalla.
+bool contourProbe() { return transfer != 0 && (flags & 0x20000u) != 0; }
+
+bool crossedFixedContour(float2 x, float2 tap, float2 nativeMotion, float2 sceneMotion,
+                         float3 anchor, bool previous) {
+    if (!inside(tap) || length(tap - x) <= 3.0 * float(size.x) / 2560.0) return false;
+    if (dot(nativeMotion, sceneMotion) < .45 * dot(sceneMotion, sceneMotion)) return true;
+
+    // El estado del donante se queda en su lugar en las dos imagenes reales.
+    float3 lp = lpAtP(tap), lc = lpAtC(tap);
+    float contrast = dot(abs((previous ? lp : lc) - anchor), float3(1,1,1)) / 3;
+    return contrast > .01075 && peak(abs(lp - lc)) < .0274 + .65 * contrast;
+}
+
+uint contourSources(float2 x, bool useHUD, float2 p, float2 c, bool okP, bool okC,
+                    float2 sp, float2 sc, float2 f) {
+    float2 mp = prevMotionAt(x), mc = motionLinear(x);
+    float mpLen = length(mp), mcLen = length(mc);
+    if (min(mpLen, mcLen) <= .0242 * float(size.x) || dot(mp, mc) <= .7 * mpLen * mcLen) return 0;
+
+    float zp = closeness(prevDepth, x), zc = closeness(currDepth, x);
+    if (min(zp, zc) <= 1e-6 || max(zp, zc) >= 1.14 * min(zp, zc)) return 0;
+
+    float3 lp = lpAtP(x), lc = lpAtC(x);
+    if (peak(abs(lp - lc)) >= .045) return 0;
+    if (peak(abs(loadP(useHUD, int2(x)).rgb - loadC(useHUD, int2(x)).rgb)) >= .151) return 0;
+    float2 v = .5 * (mp + mc);
+    float3 anchor = .5 * (lp + lc);
+    bool geo = (okP && crossedFixedContour(x, p, prevMotionAt(p), v, anchor, true)) ||
+               (okC && crossedFixedContour(x, c, motionLinear(c), v, anchor, false));
+    bool opt = dot(f, v) < .55 * dot(v, v) || length(f - v) > .72 * length(v) ||
+               crossedFixedContour(x, sp, prevMotionAt(sp), v, anchor, true) ||
+               crossedFixedContour(x, sc, motionLinear(sc), v, anchor, false);
+    return 4u | (geo ? 1u : 0u) | (opt ? 2u : 0u);
+}
+
 [numthreads(8, 8, 1)]
 void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool useHUD = hudDecision(lane);
@@ -2116,6 +2152,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // FG17: un corte detectado aqui (despues de shClear/shEvid) invalida las sumas de esta pareja como historia de KABS
     if (cut && all(id.xy == uint2(0, 0))) shL[uint2(12, 0)] = 0u;
     if (any(id.xy >= size)) return;
+    if (contourProbe()) col[1][id.xy] = 0;
     lppC[id.xy] = float4(0, 0, 0, -1);
     if (transfer != 0 && FON(19u) && FON(1u) && !(FON(29u) && FON(23u))) { col[3][id.xy] = 0u; col[5][id.xy] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     lppD[id.xy] = 0u;
@@ -2207,6 +2244,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     uint donor;   // FG21: 1 C directo, 2 P directo, 3 relleno, 0 nada
     bool occO;   // FG26 (UNILAT)
     geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole, exitOk, donor, occO);
+    if (contourProbe()) col[1][id.xy] = contourSources(x, useHUD, p, c, okP, okC, sp, sc, f);
     dbg[1][id.xy] = debugRGB(gP.rgb); dbg[2][id.xy] = debugRGB(gC.rgb);
     dbg[3][id.xy] = packFlow(p-x); dbg[4][id.xy] = packFlow(c-x);
     // --- busqueda: validez y luz en grande
@@ -2736,6 +2774,29 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
             float hk = float((dh >> 8) & 255u) / 255.0;
             float4 hoC = currColor.Load(int3(id.xy, 0));
             outc = float4(saturate(hoC.rgb + hk * (outc.rgb - currClean.Load(int3(id.xy, 0)).rgb)), hoC.a);
+        }
+    }
+    if (contourProbe()) {
+        uint guard = col[1][id.xy];   // col[1] queda libre cuando el color usa RGB10A2
+        if (guard & 4u) {
+            float geoWeight = (1-U)*(1-STEX*A), relitWeight = U*(1-inner);
+            float optWeight = (1-U)*STEX*A+U*inner;
+            if (fl & 1u) { geoWeight = 0; relitWeight = 0; optWeight = 1; }
+            if (fl & 4u) { geoWeight *= 1-inc; relitWeight *= 1-inc; optWeight = lerp(optWeight,1.0f,inc); }
+            // El borde de un donante bilineal afecta tambien a su vecino inmediato.
+            int2 center = int2(id.xy);
+            uint suspects = guard;
+            [unroll] for (int axis = 0; axis < 2; ++axis) {
+                int2 step = axis == 0 ? int2(2,0) : int2(0,2);
+                suspects |= col[1][uint2(clamp(center-step,int2(0,0),int2(size)-1))];
+                suspects |= col[1][uint2(clamp(center+step,int2(0,0),int2(size)-1))];
+            }
+            if (((suspects & 1u) && geoWeight + relitWeight > .14) ||
+                ((suspects & 2u) && optWeight > .14)) {
+                outc = lerp(loadP(useHUD, center), loadC(useHUD, center), phaseTime());
+                if (FON(11u)) lppC[id.xy] = float4(0, 0, 0, -1);  // conserva la silueta validada al aplicar la sombra
+                debugSilBlend = 1;
+            }
         }
     }
     result[id.xy] = outc;

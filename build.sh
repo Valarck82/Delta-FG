@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -- "$(dirname -- "$0")"
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+source "$here/herramientas/temporales.sh"
+deltafg_temporales "$here/build.sh" "$@"
+cd -- "$here"
 for portable in "$HOME/.local/share/DeltaFG/dxc-1.8.2505"; do
 if [[ -z ${DXC:-} && -x "$portable/bin/dxc" ]]; then
     export DXC="$(realpath "$portable/bin/dxc")"
     export LD_LIBRARY_PATH="$(realpath "$portable/lib")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 done
-here="$PWD"
 if ! command -v "${DXC:-dxc}" >/dev/null 2>&1; then
     echo 'Falta DXC: instala dxc o configura DXC=/ruta/al/binario.' >&2
     exit 1
@@ -61,8 +63,8 @@ passes=(
     "corrJfa pass_corrjfa.h p_corrJfa"
     "corrGather pass_corrgather.h p_corrGather"
 )
-name=DeltaFG28
-tmp=$(mktemp -d)
+name=DeltaFG29
+tmp=$(mktemp -d -- "$TMPDIR/build-XXXXXX")
 cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
     cd "$tmp"
@@ -91,12 +93,18 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
     "${compiler[@]}" -std=c++17 -O2 -shared -fno-exceptions -fno-rtti -s -DLS_NAME="\"$name\"" provider.cpp -ld3d12 -ldxguid -luser32 -o nvngx_dlssg.dll
     mkdir -p "$here/$name/dlssg"
     cp nvngx_dlssg.dll "$here/$name/dlssg/"
-    mkdir -p "$here/$name/dlssg/DeltaFG_interruptores" && cp "$here/DeltaFG_interruptores/LEEME.txt" "$here/$name/dlssg/DeltaFG_interruptores/"
+    active="$here/$name/dlssg/DeltaFG_interruptores"
+    if [[ ! -d "$active" ]]; then
+        mkdir -- "$active"
+        # Perfil inicial de FG29: controles de iluminacion fuera y geometria adicional apagada.
+        for f in BIDIR C1 COMPB2 CORRR CORRT COVP EXH EXHRA EXW GEOPLT HOLES HOLESEXIT HOLESGEO HUD24 IDHUECO OCLU OCUPA OPTID PACEL PBORDE PCAJA PDELANTE PHUECO PROPC TRAY UNILAT VALOPT VELP ZIDENT; do : > "$active/$f.off"; done
+        : > "$active/SILUETA_UNICA.on"
+    fi
+    cp "$here/DeltaFG_interruptores/LEEME.txt" "$active/"
     mkdir -p "$here/$name/dlssg/Interruptores_disponibles"   # FG17Debug3: un archivo vacio por interruptor, para copiar y pegar
-    for f in SSTQ SXD SSTS SSTA GSH MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
+    for f in LPP SSTQ SXD SSTS SSTA GSH MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
     : > "$here/$name/dlssg/Interruptores_disponibles/INTERMEDIOS.on"
-    for f in LPP SOLO_INTERPOLADOR; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
+    for f in LPP SOLO_INTERPOLADOR SILUETA_UNICA; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
     for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT TRAY CORRT CORRR; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
 )
-rm -rf -- "$tmp"
 printf "DLL lista: %s\n" "$here/$name/dlssg/nvngx_dlssg.dll"

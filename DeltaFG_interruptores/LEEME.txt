@@ -113,3 +113,11 @@ FG28:
                    Para saber de donde viene un defecto: misma escena, tecla 0 encendida y apagada. Si esta con la tecla 0
                    encendida, es del interpolador base; si solo esta con ella apagada, es de lo nuestro (y se busca cual
                    con los .off de uno en uno). Las capturas (tecla 9) guardan el estado, asi que se pueden reproducir.
+
+FG29:
+  SILUETA_UNICA.on: mantiene una sola silueta en la moto y el borde de pantalla.
+  LPP: con SILUETA_UNICA se activa al dejar LPP.off fuera. LPP.off apaga esa ruta de sombra.
+  La tecla 0 conmuta entre SILUETA_UNICA sola y SILUETA_UNICA con los interruptores
+  de la carpeta. SOLO_INTERPOLADOR.on fuerza la base sola. Los interruptores de
+  iluminacion estan en Interruptores_disponibles. Los de geometria normal se
+  reactivan retirando sus .off de DeltaFG_interruptores. MENU y CUT se mantienen.
