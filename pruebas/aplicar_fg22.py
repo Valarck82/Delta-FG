@@ -105,5 +105,60 @@ rep('''        if (cPq >= cO / BD_IDR && cPq <= cO * BD_IDR) return;   // repres
 rep('''            if (!(cn >= cOn / BD_IDR && cn <= cOn * BD_IDR)) continue;''',
     '''            if (FON2(13u) ? !(abs(cn - cOn) <= ZSEP * cn) : !(cn >= cOn / BD_IDR && cn <= cOn * BD_IDR)) continue;''')
 rep('''            rsum += cOn / max(cn, 1e-7);''', '''            rsum += (FON2(13u) ? br : cOn) / max(cn, 1e-7);   // razon C/P (con COVP, cOn ya es de P)''')
+# ---- FG22b GEOLUZ (bit 15): geoOnly ("la luz la pone la sombra nueva", es decir LPP) no anula una luz quieta comprobada.
+# Con LPP apagado nadie volvia a poner la sombra: suelo que pasa de iluminado a la sombra quieta de la moto -> parpadeo.
+rep('''    if (geoOnly) Uraw = 0;''', '''    if (bidir() && FON2(15u)) geoOnly = geoOnly && !useS;   // FG22b (GEOLUZ): la sombra quieta comprobada se reilumina
+    if (geoOnly) Uraw = 0;''')
+# ---- FG22b OCUPA (bit 14): si P y C muestran en x el mismo objeto cercano (misma profundidad en los dos instantes) y la
+# geometria dio un hueco, nada, P directo o algo claramente mas lejano, en t ese objeto tambien ocupa x. Rueda que gira: la
+# silueta no se mueve pero sus vectores (rotacion) abren huecos dentro de la propia rueda y el relleno trae el suelo
+# (transparencia de la parte delantera de la moto vista de lado). Solo donde la geometria es debil.
+rep('''    float tn = t >= .5 ? 1.0 : 0.0;
+    float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));''', '''    if (bidir() && FON2(14u)) {   // FG22b (OCUPA)
+        float zPx = closeness(prevDepth, x), zCx = closeness(currDepth, x), zm = min(zPx, zCx);
+        bool same = zm > 1e-6 && abs(zPx - zCx) <= ZSEP * max(zPx, zCx) &&
+                    peak(abs(loadP(useHUD, int2(x)).rgb - loadC(useHUD, int2(x)).rgb)) < .2;   // y del mismo color (contacto rueda/suelo: misma profundidad, otro material)
+        bool weak = (!got || !(okC || okP)) && !pWin;   // P directo ya esta validado (media luna de 23357)
+        bool behind = key != 0 && D * (1 + 2 * ZSEP) < zm;   // un donante claramente detras (sin clave: salida, no)
+        if (same && weak && behind && !exitHole) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
+    }
+    float tn = t >= .5 ? 1.0 : 0.0;
+    float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));''')
+rep('''    bool holeS = key != 0 && (key & 1u) != 0 && donor != 2u && inC && inP''',
+    '''    bool holeS = key != 0 && (key & 1u) != 0 && donor != 2u && donor != 5u && inC && inP''')
+# ---- FG22b GEOLUZ fina: la luz quieta a resolucion completa (medias locales de la misma superficie) donde lp (grande y
+# difuminada) no ve la sombra fina (franja bajo el neumatico, radios): la geometria se reilumina con la razon fina y no se
+# mezcla la luz gruesa ni la busqueda (que trae el suelo iluminado).
+rep('''    storeColor(0, id.xy, og);''', '''    bool fineSh = false;
+    float fineW = 0;
+    bool supX = abs(closeness(prevDepth, x) - D) <= ZSEP * D && abs(closeness(currDepth, x) - D) <= ZSEP * D;   // en x, P y C muestran la superficie del donante
+    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u && supX) {   // FG22b (GEOLUZ fina)
+        float zcx = closeness(currDepth, x), zpx = closeness(prevDepth, x), zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
+        float3 mPx = float3(0, 0, 0), mCx = float3(0, 0, 0), mPd = float3(0, 0, 0), mCd = float3(0, 0, 0);
+        float nPx = 0, nCx = 0, nPd = 0, nCd = 0;
+        [unroll] for (int fy = -1; fy <= 1; fy++)
+            [unroll] for (int fx = -1; fx <= 1; fx++) {
+                float2 o = float2(fx, fy) * 2, a2 = x + o, bp = p + o, bc = c + o;
+                if (abs(closeness(prevDepth, a2) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).rgb; nPx += 1; }
+                if (abs(closeness(currDepth, a2) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).rgb; nCx += 1; }
+                if (abs(closeness(prevDepth, bp) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).rgb; nPd += 1; }
+                if (abs(closeness(currDepth, bc) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).rgb; nCd += 1; }
+            }
+        if (nPx > 0 && nCx > 0 && nPd > 0 && nCd > 0) {
+            mPx /= nPx; mCx /= nCx; mPd /= nPd; mCd /= nCd;
+            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
+            bool stX = peak(abs(lg3(mPx) - lg3(mCx))) < SST_T, stD = peak(abs(lg3(mPd) - lg3(mCd))) < SST_T;
+            // con color de sombra (como SSTB): todo mas oscuro y el azul baja menos que el rojo, o al reves al salir de ella. Las
+            // rayas de un paso de cebra (blanco sobre gris: cambio sin tinte) o una raya amarilla no lo cumplen
+            // solo oscurecer (sombra quieta), con peso continuo (sin motas: la regla no se enciende y apaga pixel a pixel)
+            float wF = saturate((-max(dl.r, max(dl.g, dl.b)) - SSTB_A) / .1) * saturate((dl.b - dl.r - SSTB_B) / .1);
+            if (stX && stD && wF > 0) {
+                og = float4(lerp(og.rgb, og.rgb * clamp((Lx + .03) / (Ld + .03), 1 / GMAX, GMAX), wF), og.a);
+                fineW = wF; Uraw *= 1 - wF; fineSh = wF > .5; vetoU = vetoU || fineSh;
+            }
+        }
+    }
+    storeColor(0, id.xy, og);''')
+rep('''pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm), singleTerm);''', '''pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);''')
 open(path, 'w').write(s)
 print(path, 'FG22 aplicado')

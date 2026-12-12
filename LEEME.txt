@@ -1,3 +1,9 @@
+DeltaFG23 = DeltaFG22 + dos arreglos de los artefactos del juego (detalle en NOTAS_FG23.md):
+- OCUPA: la rueda delantera ya no se ve transparente de lado (la rueda gira y abria huecos en su propia silueta).
+- GEOLUZ: la sombra de la moto vuelve a salir en las imagenes generadas con LPP apagado (parpadeo). GEOPLT dependia de LPP.
++ optimizaciones exactas de ChatGPT (FG22). LPP, IDC y BORDEID siguen apagados por defecto; FRANJA.off incluido.
+Si algo empeora: OCUPA.off o GEOLUZ.off en DeltaFG_interruptores. Log: DeltaFG23.log.
+
 DeltaFG22 = DeltaFG21b + lote 2 exacto de ChatGPT + LPP APAGADO por defecto (los fragmentos oscuros de la sombra de la
 moto que encontraste en el juego; confirmado en el banco) + correcciones de identidad con interruptor (IDHUECO, VALOPT,
 COVP encendidos; IDC y BORDEID apagados, se encienden con IDC.on / BORDEID.on) + tiempos separados (splatZ, splatV,

@@ -639,10 +639,11 @@ void clearZ(uint3 id ) {
     }
 #endif
 }
-void sourceT(int2 r, uint2 R, float2 &v, uint &key, float2 &target, float &al, float &best, float2 &sC) {
+void sourceT(int2 r, uint2 R, float2 &v, uint &key, float2 &target, float &al, float &best, float2 &sC, float &rawP) {
     source(r, R, v, key, best, sC);
     float t = phaseTime();
-    float cPp = closeness(prevDepth, sC + v);
+    rawP = closeness(prevDepth, sC + v);
+    float cPp = rawP;
     // FG21 (CPPID): la profundidad leida en P solo vale si es de la misma superficie (algo mas cercano en P, como la
     // furgoneta delante del fondo, daba una razon falsa); si no se comprueba, sin cambio de perspectiva
     // probado con la cota 1.5f y con PERSPMAX: rompe bordes de objetos cercanos que se acercan (poste de 6003); pendiente
@@ -661,8 +662,8 @@ void splatZ(uint3 id ) {
     float2 v, tp;
     uint key;
     float al;
-    float best; float2 sC;
-    sourceT(int2(id.sw_xy()), R, v, key, tp, al, best, sC);
+    float best; float2 sC; float rawP;
+    sourceT(int2(id.sw_xy()), R, v, key, tp, al, best, sC, rawP);
     int2 b = int2(hfloor(tp));
 #if FG21_I64
     bool bd = bidir();
@@ -683,9 +684,10 @@ void splatZ(uint3 id ) {
         int2 bp = int2(hfloor((sC + v) / toScreen - .5f));
         uint64_t mc = (uint64_t(asuint(best)) << 32) | uint64_t(id.y * R.x + id.x);
         if (FON2(13u)) {   // FG22 (COVP): la cercania que P ve en el punto de P del escritor, si es de su superficie (banda de identidad)
-            float cPw = closeness(prevDepth, sC + v);
+            float cPw = rawP;
             mc = (cPw >= best / BD_IDR && cPw <= best * BD_IDR) ? ((uint64_t(asuint(cPw)) << 32) | uint64_t(id.y * R.x + id.x)) : 0;
         }
+        if (mc != 0)
          for (int j2 = 0; j2 < 4; j2++) {
             int2 q = bp + int2(j2 & 1, j2 >> 1);
             if (all(q >= 0) && all(q < int2(R))) InterlockedMax(covP[uint(q.y) * R.x + uint(q.x)], mc);
@@ -752,8 +754,11 @@ void transportP(int2 q, uint2 R) {
         float2 xs = sq - sk * kr * m;
         if (any(xs < 0) || any(xs >= float2(size))) { cls = 2u; sc = uint(hround((sk - 1) * 16)); break; }
         float zc = closeness(currDepth, xs);
-        bool other = length(xs + motionLinear(xs) - sq) > 2 + .25f * sk * kr * lm;   // lo que C muestra alli venia de otro sitio de P
-        if (zc > cCe * (1 + ZSEP) + 1e-6f || (other && zc >= cCe * (1 - ZSEP) - 1e-6f)) { cls = 1u; sc = uint(hround((sk - 1) * 16)); break; }
+        bool accepted = zc > cCe * (1 + ZSEP) + 1e-6f;
+        if (!accepted && zc >= cCe * (1 - ZSEP) - 1e-6f)
+            accepted = length(xs + motionLinear(xs) - sq) > 2 + .25f * sk * kr * lm;
+        if (accepted) { cls = 1u; sc = uint(hround((sk - 1) * 16)); break; }
+        if (all(m == float2(0, 0))) break; // 4: todas las siguientes pruebas son identicas
     }
     if (cls == 0u) return;
     float kt = t * kr * (1 + float(sc) / 16);
@@ -776,9 +781,10 @@ void transportP(int2 q, uint2 R) {
     }
     int2 b0 = int2(hfloor(lo2 / toScreen - .5f)), b1 = int2(hfloor(hi2 / toScreen - .5f)) + 1;
     if (any(b1 - b0 > int2(6, 6))) { b0 = int2(hfloor(xt / toScreen - .5f)); b1 = b0 + 1; }
+    b0 = max(b0, int2(0, 0)); b1 = min(b1, int2(R) - 1);
      for (int oy = b0.y; oy <= b1.y; oy++)
          for (int ox = b0.x; ox <= b1.x; ox++)
-            if (ox >= 0 && oy >= 0 && ox < int(R.x) && oy < int(R.y)) InterlockedMax(ownP[uint(oy) * R.x + uint(ox)], me);
+            InterlockedMax(ownP[uint(oy) * R.x + uint(ox)], me);
 }
 #endif
 
@@ -788,8 +794,8 @@ void splatV(uint3 id ) {
     float2 v, tp;
     uint key;
     float al;
-    float best; float2 sC;
-    sourceT(int2(id.sw_xy()), R, v, key, tp, al, best, sC);
+    float best; float2 sC; float rawP;
+    sourceT(int2(id.sw_xy()), R, v, key, tp, al, best, sC, rawP);
     int2 b = int2(hfloor(tp));
 #if FG21_I64
     bool own1 = bidir() && FON2(1u);
@@ -1393,6 +1399,14 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
         }
     }
     }
+    if (bidir() && FON2(14u)) {   // FG22b (OCUPA)
+        float zPx = closeness(prevDepth, x), zCx = closeness(currDepth, x), zm = min(zPx, zCx);
+        bool same = zm > 1e-6f && habs(zPx - zCx) <= ZSEP * max(zPx, zCx) &&
+                    peak(habs(loadP(useHUD, int2(x)).sw_xyz() - loadC(useHUD, int2(x)).sw_xyz())) < .2f;   // y del mismo color (contacto rueda/suelo: misma profundidad, otro material)
+        bool weak = (!got || !(okC || okP)) && !pWin;   // P directo ya esta validado (media luna de 23357)
+        bool behind = key != 0 && D * (1 + 2 * ZSEP) < zm;   // un donante claramente detras (sin clave: salida, no)
+        if (same && weak && behind && !exitHole) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
+    }
     float tn = t >= .5f ? 1.0f : 0.0f;
     float wC = (okC && okP) ? t : (okC ? 1.0f : (okP ? 0.0f : tn));
     if (!okC && !okP) {
@@ -1805,10 +1819,10 @@ void composeA(uint3 id , uint lane ) {
     // FG17: un corte detectado aqui (despues de shClear/shEvid) invalida las sumas de esta pareja como historia de KABS
     if (cut && all(id.sw_xy() == uint2(0, 0))) shL[uint2(12, 0)] = 0u;
     if (any(id.sw_xy() >= size)) return;
-    lppC[id.sw_xy()] = float4(0, 0, 0, -1);
+    if (FON(11u) && transfer != 0) lppC[id.sw_xy()] = float4(0, 0, 0, -1);
     if (transfer != 0) col[1][id.sw_xy()] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
     if (transfer != 0) { col[3][id.sw_xy()] = 0u; col[5][id.sw_xy()] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
-    lppD[id.sw_xy()] = 0u;
+    if (FON(11u) && transfer != 0) lppD[id.sw_xy()] = 0u;
     float4 original = currColor.Load(int3(id.sw_xy(), 0));
     rec[0][id.sw_xy()] = 0;
     rec[1][id.sw_xy()] = 0;
@@ -2017,6 +2031,35 @@ void composeA(uint3 id , uint lane ) {
     // imagenes) manda dentro de la zona (probado lo contrario, que la muestra de P mande: algo peor)
     if (exitHole && okP) singleTerm = 1;
     }
+    bool fineSh = false;
+    float fineW = 0;
+    bool supX = habs(closeness(prevDepth, x) - D) <= ZSEP * D && habs(closeness(currDepth, x) - D) <= ZSEP * D;   // en x, P y C muestran la superficie del donante
+    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u && supX) {   // FG22b (GEOLUZ fina)
+        float zcx = closeness(currDepth, x), zpx = closeness(prevDepth, x), zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
+        float3 mPx = float3(0, 0, 0), mCx = float3(0, 0, 0), mPd = float3(0, 0, 0), mCd = float3(0, 0, 0);
+        float nPx = 0, nCx = 0, nPd = 0, nCd = 0;
+         for (int fy = -1; fy <= 1; fy++)
+             for (int fx = -1; fx <= 1; fx++) {
+                float2 o = float2(fx, fy) * 2, a2 = x + o, bp = p + o, bc = c + o;
+                if (habs(closeness(prevDepth, a2) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).sw_xyz(); nPx += 1; }
+                if (habs(closeness(currDepth, a2) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).sw_xyz(); nCx += 1; }
+                if (habs(closeness(prevDepth, bp) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).sw_xyz(); nPd += 1; }
+                if (habs(closeness(currDepth, bc) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).sw_xyz(); nCd += 1; }
+            }
+        if (nPx > 0 && nCx > 0 && nPd > 0 && nCd > 0) {
+            mPx /= nPx; mCx /= nCx; mPd /= nPd; mCd /= nCd;
+            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
+            bool stX = peak(habs(lg3(mPx) - lg3(mCx))) < SST_T, stD = peak(habs(lg3(mPd) - lg3(mCd))) < SST_T;
+            // con color de sombra (como SSTB): todo mas oscuro y el azul baja menos que el rojo, o al reves al salir de ella. Las
+            // rayas de un paso de cebra (blanco sobre gris: cambio sin tinte) o una raya amarilla no lo cumplen
+            // solo oscurecer (sombra quieta), con peso continuo (sin motas: la regla no se enciende y apaga pixel a pixel)
+            float wF = saturate((-max(dl.x, max(dl.y, dl.z)) - SSTB_A) / .1f) * saturate((dl.z - dl.x - SSTB_B) / .1f);
+            if (stX && stD && wF > 0) {
+                og = float4(lerp(og.sw_xyz(), og.sw_xyz() * clamp((Lx + .03f) / (Ld + .03f), 1 / GMAX, GMAX), wF), og.w);
+                fineW = wF; Uraw *= 1 - wF; fineSh = wF > .5f; vetoU = vetoU || fineSh;
+            }
+        }
+    }
     storeColor(0, id.sw_xy(), og);
     storeColor(1, id.sw_xy(), relit);
     storeColor(2, id.sw_xy(), o15);
@@ -2024,15 +2067,16 @@ void composeA(uint3 id , uint lane ) {
     // forma son las de la geometria del juego (sin reiluminar ni busqueda; la luz la pone la sombra nueva). Pesos a cero ANTES
     // del suavizado de composeB, como el prototipo; texRaw no se toca (lo usan los vecinos)
     bool geoOnly = FON(12u) && okP && okC && peak(habs(gP.sw_xyz() - gC.sw_xyz())) < GEO_A && trS < GEO_T && geoPlane(x);
+    if (bidir() && FON2(15u)) geoOnly = geoOnly && !useS;   // FG22b (GEOLUZ): la sombra quieta comprobada se reilumina
     if (geoOnly) Uraw = 0;
     rec[0][id.sw_xy()] = pack2(texRaw, Uraw);
-    rec[1][id.sw_xy()] = geoOnly ? pack2(0, 0) : pack2(both * (bothS ? 1.0f : 0.0f) * (1 - gm), singleTerm);
+    rec[1][id.sw_xy()] = geoOnly ? pack2(0, 0) : pack2(both * (bothS ? 1.0f : 0.0f) * (1 - gm) * (1 - fineW), singleTerm);
     // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
     uint rec2w = pack2(both * (1 - lightChg) * (useS ? 0.0f : 1.0f), both * ramp(peak(habs(gC.sw_xyz() - gP.sw_xyz())), .15f, .3f));   // OPT A9
     rec[2][id.sw_xy()] = rec2w;
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
-    bool holeS = key != 0 && (key & 1u) != 0 && donor != 2u && inC && inP && vC && vP && sCons && err < .06f && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
+    bool holeS = key != 0 && (key & 1u) != 0 && donor != 2u && donor != 5u && inC && inP && vC && vP && sCons && err < .06f && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
     // FG17Debug7: holeS solo donde el hueco de la geometria NO tiene muestra de P comprobada (HOLESGEO) / no es la salida
     // por el borde que ya resuelve EXH (HOLESEXIT). Antes imponia la busqueda aunque la geometria ya tuviera la buena
     holeS = holeS && (!FON(28u) || !(exitHole && exitOk));   // FG20: solo donde EXH certifico la muestra (antes: toda salida detectada)
@@ -2279,7 +2323,7 @@ void composeB(uint3 id , uint3 gid , uint3 lid , uint lane ) {
 // FG16: la sombra nueva solo donde cambia como una sombra entera (media 5x5 del cambio respecto a la 14 >= LPP_MINCH)
 
 void shMin(uint3 id ) {
-    if (any(id.sw_xy() >= size)) return;
+    if (!FON(11u) || transfer == 0 || any(id.sw_xy() >= size)) return;
     float4 lc = lppC[id.sw_xy()];
     if (lc.w < 0) return;
     float s = 0;

@@ -22,7 +22,7 @@ def rep(old, new, count=1):
 
 
 rep('''"PBORDE", "PCAJA", "PHUECO", "PACEL"};''', '''"PBORDE", "PCAJA", "PHUECO", "PACEL",
-    "IDHUECO", "IDC", "VALOPT", "BORDEID", "COVP"};   // FG22: bits 9..13 del banco 2''')
+    "IDHUECO", "IDC", "VALOPT", "BORDEID", "COVP", "OCUPA", "GEOLUZ"};   // FG22: bits 9..15 del banco 2''')
 # LPP por defecto apagado
 rep('''        if (sidePath(name, path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) { if (b < 32) off |= 1u << b; else off2 |= 1u << (b - 32); }
     }''', '''        if (sidePath(name, path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) { if (b < 32) off |= 1u << b; else off2 |= 1u << (b - 32); }
