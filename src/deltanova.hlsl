@@ -1,0 +1,1023 @@
+// DeltaNova01: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
+//  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
+//    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
+//  - la busqueda en la imagen (como Lossless, a media resolucion): como se mueve lo que se VE (sombras, reflejos, ruedas).
+// La busqueda solo manda donde lo que mueve NO va pegado a la superficie. Eso se decide por ZONAS (lo que la busqueda
+// mueve junto): en cada lectura de la busqueda se comparan dos hipotesis (de donde viene en P lo que se ve en C: la del
+// juego o la de la busqueda); solo cuentan los sitios donde las dos predicen cosas distintas. Las pruebas se suman en la
+// zona del mismo vector (a 1/8). Zona no pegada: la luz es la de la busqueda sobre la textura de la geometria.
+//
+// Una vez por pareja de imagenes reales (fase 1):
+//   halfDown    imagen actual a media resolucion (media 2x2)
+//   lpBox       paso bajo (caja 5x5 a media resolucion): la "luz" en grande
+//   lumaLevel0  gris a 1/4 de la media resolucion + pista del juego;  pyrDown, censusPass, search, median: busqueda
+//   clearOcc / splatOcc   mapa de ocupacion de P (cada punto de C en su sitio de P, gana el mas cercano)
+//   selU, selBlurH, selBlurV   donde la perspectiva explica mejor el pasado que la recta en pantalla (por zonas)
+// Por cada fotograma inventado:
+//   transport, refine, medianR   (multi frame) campo de la busqueda para el instante t
+//   clearZ, splatZ, splatV, pullDown, pushUp   geometria del juego llevada al instante t (con perspectiva) y huecos
+//   genVec      vector de la busqueda por pixel (media resolucion)
+//   evid, aggT, splatT   pruebas de "pegado", confianza por zonas, confianza en las imagenes fuente
+//   composeA, composeB   pintado final
+Texture2D<float4> prevColor : register(t0);
+Texture2D<float4> currColor : register(t1);
+Texture2D<float2> vectors   : register(t2);
+Texture2D<float4> prevClean : register(t3);
+Texture2D<float4> currClean : register(t4);
+Texture2D<float>  lumCs[7]  : register(t5);
+Texture2D<float>  lumPs[7]  : register(t12);
+Texture2D<float>  prevDepth : register(t19);
+Texture2D<float>  currDepth : register(t20);
+Texture2D<float2> prevVectors : register(t21);
+Texture2D<float4> halfP     : register(t22);   // media resolucion de la anterior
+Texture2D<float4> halfC     : register(t23);   // media resolucion de la actual
+Texture2D<float4> lpP       : register(t24);   // paso bajo de la anterior (media resolucion)
+Texture2D<float4> lpC       : register(t25);   // paso bajo de la actual
+RWTexture2D<float4> result  : register(u0);
+RWTexture2D<float> lumC[7]  : register(u0, space1);
+RWTexture2D<uint>  cenC[7]  : register(u7, space1);
+RWTexture2D<uint>  cenP[7]  : register(u14, space1);
+RWTexture2D<uint>  flowA[7] : register(u21, space1);
+RWTexture2D<uint>  flowB[7] : register(u28, space1);
+RWTexture2D<uint>  hint     : register(u35, space1);
+RWTexture2D<uint>  flowT    : register(u36, space1);
+RWTexture2D<uint>  hintT    : register(u37, space1);
+RWTexture2D<uint>  flowR[3] : register(u38, space1);
+RWTexture2D<uint>  flowRB[3]: register(u41, space1);
+RWTexture2D<uint>  lvZ[8]   : register(u44, space1);   // clave de profundidad (asuint(cercania+1), bit 0 = relleno)
+RWTexture2D<uint>  lvV[8]   : register(u52, space1);   // movimiento (px de pantalla, dos half)
+RWTexture2D<uint>  lvA[8]   : register(u60, space1);   // alfa de perspectiva (asuint)
+RWTexture2D<uint>  occ      : register(u68, space1);   // ocupacion de P (rejilla del render)
+RWTexture2D<uint>  selA     : register(u69, space1);   // decision de perspectiva (rejilla), asuint
+RWTexture2D<uint>  selB     : register(u70, space1);
+RWTexture2D<uint>  vecH     : register(u71, space1);   // vector de la busqueda (media resolucion, px de pantalla)
+RWTexture2D<float4> halfW   : register(u72, space1);   // escritura de halfC
+RWTexture2D<float4> lpW     : register(u73, space1);   // escritura de lpC
+RWTexture2D<uint>  ev[4]    : register(u74, space1);   // 1/8: pruebas sueltas, pruebas pegadas, vector medio x, y
+RWTexture2D<uint>  trT      : register(u78, space1);   // 1/8: confianza de la zona (asuint)
+RWTexture2D<uint>  trCm     : register(u79, space1);   // 1/8: confianza llevada a C (0..65535)
+RWTexture2D<uint>  trPm     : register(u80, space1);   // 1/8: confianza llevada a P
+RWTexture2D<uint>  col[6]   : register(u81, space1);   // geometria, re-iluminada, busqueda (4 half cada una)
+RWTexture2D<uint>  rec[4]   : register(u87, space1);   // registros por pixel para el pase B (rec[2] sin uso)
+SamplerState linearClamp : register(s0);
+SamplerState pointClamp  : register(s1);
+cbuffer Parameters : register(b0) {
+    uint2 size;
+    float2 motionToUV;
+    float2 motionExtent;
+    float2 depthExtent;
+    uint reset;
+    uint inverted;
+    float nearOverFar;
+    uint transfer;
+    uint cleanPair;
+    uint flags;      // bit 0: hay geometria del juego para esta pareja
+    uint cleanCurr;
+    uint options;    // bits 8..10 fase, 12..14 numero de fotogramas inventados
+};
+cbuffer Pass : register(b1) {
+    uint level;
+    uint iter;
+    uint radius;
+    uint lastLevel;
+};
+#define LEVELS 7
+#define CENSUS_EPS 0.004
+#define BETA 2.0
+#ifndef SOLO_IMAGEN
+#define SOLO_IMAGEN 0
+#endif
+#define TIE_HINT 0.04
+
+float peak(float3 v) { return max(v.x, max(v.y, v.z)); }
+float ramp(float x, float a, float b) { return saturate((x - a) / (b - a)); }
+float phaseTime() {
+    uint count = (options >> 12) & 7u;
+    return count <= 1u ? .5f : float((options >> 8) & 7u) / float(count + 1u);
+}
+bool midPhase() { return abs(phaseTime() - .5f) < 1e-4; }
+uint packFlow(float2 v) { return f32tof16(v.x) | (f32tof16(v.y) << 16); }
+float2 unpackFlow(uint u) { return float2(f16tof32(u), f16tof32(u >> 16)); }
+uint2 dimsOf(RWTexture2D<uint> t) { uint w, h; t.GetDimensions(w, h); return uint2(w, h); }
+uint2 hsize() { uint w, h; halfC.GetDimensions(w, h); return uint2(w, h); }
+float2 hscale() { return float2(size) / float2(hsize()); }   // px de pantalla por px de media resolucion
+float2 qmotion(float2 p) {   // vector del juego en px de pantalla: el punto p del actual estaba en p + qmotion en el anterior
+    return vectors.SampleLevel(pointClamp, p / float2(size) * motionExtent, 0) * motionToUV * float2(size);
+}
+float2 qmotionH(float2 ph) { return qmotion(ph * hscale()) / hscale(); }   // lo mismo en px de media resolucion
+float2 flowBilinear(RWTexture2D<uint> t, float2 p, uint2 d) {   // p en indices de pixel
+    float2 f = p - floor(p);
+    int2 i = int2(floor(p));
+    int2 last = int2(d) - 1;
+    int2 i0 = clamp(i, int2(0, 0), last), i1 = clamp(i + 1, int2(0, 0), last);
+    float2 a = unpackFlow(t[uint2(i0.x, i0.y)]), b = unpackFlow(t[uint2(i1.x, i0.y)]);
+    float2 c = unpackFlow(t[uint2(i0.x, i1.y)]), e = unpackFlow(t[uint2(i1.x, i1.y)]);
+    return lerp(lerp(a, b, f.x), lerp(c, e, f.x), f.y);
+}
+float floatBilinear(RWTexture2D<uint> t, float2 p, float scale) {   // textura de uint con valores asuint (scale 0) o 0..65535
+    uint2 d = dimsOf(t);
+    float2 f = p - floor(p);
+    int2 i = int2(floor(p));
+    int2 last = int2(d) - 1;
+    int2 i0 = clamp(i, int2(0, 0), last), i1 = clamp(i + 1, int2(0, 0), last);
+    uint ua = t[uint2(i0.x, i0.y)], ub = t[uint2(i1.x, i0.y)], uc = t[uint2(i0.x, i1.y)], ue = t[uint2(i1.x, i1.y)];
+    float a = scale > 0 ? float(ua) * scale : asfloat(ua), b = scale > 0 ? float(ub) * scale : asfloat(ub);
+    float c = scale > 0 ? float(uc) * scale : asfloat(uc), e = scale > 0 ? float(ue) * scale : asfloat(ue);
+    return lerp(lerp(a, b, f.x), lerp(c, e, f.x), f.y);
+}
+
+// ===============================================================================================================
+// Media resolucion y paso bajo (una vez por pareja)
+[numthreads(8, 8, 1)]
+void halfDown(uint3 id : SV_DispatchThreadID) {
+    uint2 hs = hsize();
+    if (any(id.xy >= hs)) return;
+    float4 acc = float4(0, 0, 0, 0);
+    [unroll] for (uint j = 0; j < 4; j++) {
+        int2 q = min(int2(id.xy * 2 + uint2(j & 1u, j >> 1)), int2(size) - 1);
+        acc += cleanCurr ? currClean.Load(int3(q, 0)) : currColor.Load(int3(q, 0));
+    }
+    halfW[id.xy] = acc * .25;
+}
+[numthreads(8, 8, 1)]
+void lpBox(uint3 id : SV_DispatchThreadID) {
+    uint2 hs = hsize();
+    if (any(id.xy >= hs)) return;
+    float4 acc = float4(0, 0, 0, 0);
+    [unroll] for (int dy = -2; dy <= 2; dy++)
+        [unroll] for (int dx = -2; dx <= 2; dx++)
+            acc += halfC.Load(int3(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(hs) - 1), 0));
+    lpW[id.xy] = acc * (1.0 / 25.0);
+}
+
+// ===============================================================================================================
+// Busqueda en la imagen (la de DeltaLS15/LS24, ahora sobre la media resolucion)
+[numthreads(8, 8, 1)]
+void lumaLevel0(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsOf(cenC[0]);
+    if (any(id.xy >= d)) return;
+    uint2 hs = hsize();
+    float acc = 0;
+    [unroll] for (uint y = 0; y < 4; y++)
+        [unroll] for (uint x = 0; x < 4; x++) {
+            int3 at = int3(min(id.xy * 4 + uint2(x, y), hs - 1), 0);
+            float3 c = halfC.Load(at).rgb;
+            float l = dot(max(c, float3(0, 0, 0)), float3(.2126, .7152, .0722));
+            acc += transfer == 0 ? l / (1 + l) : l;
+        }
+    lumC[0][id.xy] = acc / 16;
+#if !SOLO_IMAGEN
+    float2 xm = (float2(id.xy) + .5) * 4;
+    float2 xc = xm;
+    [unroll] for (uint k = 0; k < 3; k++) xc = xm - .5 * qmotionH(xc);
+    hint[id.xy] = packFlow(qmotionH(xc) / 8);
+#endif
+}
+[numthreads(8, 8, 1)]
+void pyrDown(uint3 id : SV_DispatchThreadID) {
+    uint w, h; lumC[level].GetDimensions(w, h);
+    if (any(id.xy >= uint2(w, h))) return;
+    uint pw, ph; lumC[level - 1].GetDimensions(pw, ph);
+    uint2 a = min(id.xy * 2, uint2(pw, ph) - 1), b = min(id.xy * 2 + 1, uint2(pw, ph) - 1);
+    lumC[level][id.xy] = .25 * (lumC[level - 1][a] + lumC[level - 1][uint2(b.x, a.y)] +
+                                lumC[level - 1][uint2(a.x, b.y)] + lumC[level - 1][b]);
+}
+[numthreads(8, 8, 1)]
+void censusPass(uint3 id : SV_DispatchThreadID) {
+    uint w, h; lumC[level].GetDimensions(w, h);
+    if (any(id.xy >= uint2(w, h))) return;
+    float c = lumC[level][id.xy] + CENSUS_EPS;
+    uint code = 0, bit = 0;
+    [unroll] for (int dy = -2; dy <= 2; dy++)
+        [unroll] for (int dx = -2; dx <= 2; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            int2 q = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(w, h) - 1);
+            code |= (lumC[level][uint2(q)] > c ? 1u : 0u) << bit;
+            bit++;
+        }
+    cenC[level][id.xy] = code;
+}
+float2 baseAt(int2 p, uint2 d) {
+    p = clamp(p, int2(0, 0), int2(d) - 1);
+    if (iter > 0) return unpackFlow(flowA[level][uint2(p)]);
+    if (level == lastLevel) return float2(0, 0);
+    uint2 pd = dimsOf(flowA[level + 1]);
+    return 2 * flowBilinear(flowA[level + 1], (float2(p) + .5) * .5 - .5, pd);
+}
+float cost(float2 x, float2 u, uint2 d) {
+    float2 inv = 1.0 / float2(d);
+    int2 last = int2(d) - 1;
+    float total = 0;
+    [unroll] for (int ty = -2; ty <= 2; ty += 2)
+        [unroll] for (int tx = -2; tx <= 2; tx += 2) {
+            float2 a = x + float2(tx, ty) + u, b = x + float2(tx, ty) - u;
+            uint ca = cenP[level][uint2(clamp(int2(floor(a + .5)), int2(0, 0), last))];
+            uint cb = cenC[level][uint2(clamp(int2(floor(b + .5)), int2(0, 0), last))];
+            float la = lumPs[level].SampleLevel(linearClamp, (a + .5) * inv, 0);
+            float lb = lumCs[level].SampleLevel(linearClamp, (b + .5) * inv, 0);
+            total += float(countbits(ca ^ cb)) * (1.0 / 24.0) + BETA * abs(la - lb);
+        }
+    return total * (1.0 / 9.0);
+}
+[numthreads(8, 8, 1)]
+void search(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsOf(cenC[level]);
+    if (any(id.xy >= d)) return;
+    float2 x = float2(id.xy);
+    float2 base = baseAt(int2(id.xy), d);
+    float2 bestU = base;
+    float best = cost(x, base, d);
+    int r = int(radius);
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            float2 u = base + float2(dx, dy);
+            float c = cost(x, u, d);
+            if (c < best - 1e-4) { best = c; bestU = u; }
+        }
+    const int2 nb[4] = {int2(3, 0), int2(-3, 0), int2(0, 3), int2(0, -3)};
+    [unroll] for (uint k = 0; k < 4; k++) {
+        float2 u = baseAt(int2(id.xy) + nb[k], d);
+        float c = cost(x, u, d);
+        if (c < best - 1e-4) { best = c; bestU = u; }
+    }
+#if !SOLO_IMAGEN
+    uint2 h0 = dimsOf(hint);
+    uint2 at = min(uint2((x + .5) * float(1u << level)), h0 - 1);
+    float2 hu = unpackFlow(hint[at]) / float(1u << level);
+    float ch = cost(x, hu, d);
+    if (ch <= best + TIE_HINT) { best = min(best, ch); bestU = hu; }
+#endif
+    flowB[level][id.xy] = packFlow(bestU);
+}
+float med3(float a, float b, float c) { return max(min(a, b), min(max(a, b), c)); }
+float med9(float v[9]) {
+    float a = med3(v[0], v[1], v[2]), b = med3(v[3], v[4], v[5]), c = med3(v[6], v[7], v[8]);
+    float lo = max(max(min(v[0], min(v[1], v[2])), min(v[3], min(v[4], v[5]))), min(v[6], min(v[7], v[8])));
+    float hi = min(min(max(v[0], max(v[1], v[2])), max(v[3], max(v[4], v[5]))), max(v[6], max(v[7], v[8])));
+    return med3(lo, med3(a, b, c), hi);
+}
+[numthreads(8, 8, 1)]
+void median(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsOf(flowB[level]);
+    if (any(id.xy >= d)) return;
+    float vx[9], vy[9];
+    uint n = 0;
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++) {
+            int2 q = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(d) - 1);
+            float2 v = unpackFlow(flowB[level][uint2(q)]);
+            vx[n] = v.x; vy[n] = v.y; n++;
+        }
+    flowA[level][id.xy] = packFlow(float2(med9(vx), med9(vy)));
+}
+// multi frame: el campo del instante 0.5 llevado al instante t y afinado en los niveles 2, 1 y 0
+[numthreads(8, 8, 1)]
+void transport(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsOf(flowA[0]);
+    if (any(id.xy >= d)) return;
+    float t = phaseTime();
+    float2 x = float2(id.xy);
+    float2 v = 2 * unpackFlow(flowA[0][id.xy]);
+    [unroll] for (uint k = 0; k < 2; k++) v = 2 * flowBilinear(flowA[0], x + (t - .5f) * v, d);
+    flowT[id.xy] = packFlow(v);
+#if !SOLO_IMAGEN
+    float2 xm = (x + .5) * 4;
+    float2 xc = xm;
+    [unroll] for (uint j = 0; j < 3; j++) xc = xm - (1 - t) * qmotionH(xc);
+    hintT[id.xy] = packFlow(qmotionH(xc) / 4);
+#endif
+}
+float costT(float2 x, float2 v, uint2 d, float t) {
+    float2 inv = 1.0 / float2(d);
+    int2 last = int2(d) - 1;
+    float total = 0;
+    [unroll] for (int ty = -2; ty <= 2; ty += 2)
+        [unroll] for (int tx = -2; tx <= 2; tx += 2) {
+            float2 a = x + float2(tx, ty) + t * v, b = x + float2(tx, ty) - (1 - t) * v;
+            uint ca = cenP[level][uint2(clamp(int2(floor(a + .5)), int2(0, 0), last))];
+            uint cb = cenC[level][uint2(clamp(int2(floor(b + .5)), int2(0, 0), last))];
+            float la = lumPs[level].SampleLevel(linearClamp, (a + .5) * inv, 0);
+            float lb = lumCs[level].SampleLevel(linearClamp, (b + .5) * inv, 0);
+            total += float(countbits(ca ^ cb)) * (1.0 / 24.0) + BETA * abs(la - lb);
+        }
+    return total * (1.0 / 9.0);
+}
+float2 baseR(int2 p, uint2 d) {
+    p = clamp(p, int2(0, 0), int2(d) - 1);
+    if (level == lastLevel) {
+        uint2 d0 = dimsOf(flowT);
+        return flowBilinear(flowT, (float2(p) + .5) * float(1u << level) - .5, d0) / float(1u << level);
+    }
+    uint2 pd = dimsOf(flowR[level + 1]);
+    return 2 * flowBilinear(flowR[level + 1], (float2(p) + .5) * .5 - .5, pd);
+}
+[numthreads(8, 8, 1)]
+void refine(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsOf(cenC[level]);
+    if (any(id.xy >= d)) return;
+    float t = phaseTime();
+    float2 x = float2(id.xy);
+    float2 base = baseR(int2(id.xy), d);
+    float2 bestV = base;
+    float best = costT(x, base, d, t);
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            float2 v = base + float2(dx, dy);
+            float c = costT(x, v, d, t);
+            if (c < best - 1e-4) { best = c; bestV = v; }
+        }
+    const int2 nb[4] = {int2(3, 0), int2(-3, 0), int2(0, 3), int2(0, -3)};
+    [unroll] for (uint k = 0; k < 4; k++) {
+        float2 v = baseR(int2(id.xy) + nb[k], d);
+        float c = costT(x, v, d, t);
+        if (c < best - 1e-4) { best = c; bestV = v; }
+    }
+#if !SOLO_IMAGEN
+    uint2 h0 = dimsOf(hintT);
+    uint2 at = min(uint2((x + .5) * float(1u << level)), h0 - 1);
+    float2 hv = unpackFlow(hintT[at]) / float(1u << level);
+    float ch = costT(x, hv, d, t);
+    if (ch <= best + TIE_HINT) bestV = hv;
+#endif
+    flowRB[level][id.xy] = packFlow(bestV);
+}
+[numthreads(8, 8, 1)]
+void medianR(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsOf(flowRB[level]);
+    if (any(id.xy >= d)) return;
+    float vx[9], vy[9];
+    uint n = 0;
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++) {
+            int2 q = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(d) - 1);
+            float2 v = unpackFlow(flowRB[level][uint2(q)]);
+            vx[n] = v.x; vy[n] = v.y; n++;
+        }
+    flowR[level][id.xy] = packFlow(float2(med9(vx), med9(vy)));
+}
+// vector completo (px de media resolucion) para el instante de esta fase
+float2 fieldH(float2 p) {
+    if (midPhase()) return 8 * flowBilinear(flowA[0], p * .25 - .5, dimsOf(flowA[0]));
+    return 4 * flowBilinear(flowR[0], p * .25 - .5, dimsOf(flowR[0]));
+}
+float2 texelH(int2 q) {
+    if (midPhase()) {
+        uint2 d = dimsOf(flowA[0]);
+        return 8 * unpackFlow(flowA[0][uint2(clamp(q, int2(0, 0), int2(d) - 1))]);
+    }
+    uint2 d = dimsOf(flowR[0]);
+    return 4 * unpackFlow(flowR[0][uint2(clamp(q, int2(0, 0), int2(d) - 1))]);
+}
+float4 sampleHP(float2 p) { return halfP.SampleLevel(linearClamp, p / float2(hsize()), 0); }
+float4 sampleHC(float2 p) { return halfC.SampleLevel(linearClamp, p / float2(hsize()), 0); }
+float windowCostH(float2 x, float2 v, float t) {
+    float total = 0;
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++) {
+            float2 q = x + float2(dx, dy);
+            total += peak(abs(sampleHP(q + t * v).rgb - sampleHC(q - (1 - t) * v).rgb));
+        }
+    return total * (1.0 / 9.0);
+}
+#define THIN_START 0.05
+// LS24 generate (eleccion del vector por pixel + pase fino), a media resolucion; solo el vector
+[numthreads(8, 8, 1)]
+void genVec(uint3 id : SV_DispatchThreadID) {
+    uint2 hs = hsize();
+    if (any(id.xy >= hs)) return;
+    if (reset) { vecH[id.xy] = 0; return; }
+    float t = phaseTime();
+    float2 x = float2(id.xy) + .5;
+    int2 q0 = int2(floor(x * .25 - .5));
+    float2 cand[5] = {fieldH(x), texelH(q0), texelH(q0 + int2(1, 0)), texelH(q0 + int2(0, 1)), texelH(q0 + int2(1, 1))};
+    float bestErr = 1e9;
+    bool bpin = true, bcin = true;
+    uint bestN = 0;
+    [unroll] for (uint n = 0; n < 5; n++) {
+        float2 pu = (x + t * cand[n]) / float2(hs), cu = (x - (1 - t) * cand[n]) / float2(hs);
+        bool pin = all(pu >= 0) && all(pu <= 1), cin = all(cu >= 0) && all(cu <= 1);
+        float3 p = halfP.SampleLevel(linearClamp, pu, 0).rgb;
+        float3 c = halfC.SampleLevel(linearClamp, cu, 0).rgb;
+        float err = (pin && cin) ? peak(abs(p - c)) : .5;
+        if (n == 0 || err < bestErr - .01) { bestErr = err; bpin = pin; bcin = cin; bestN = n; }
+    }
+    float2 finalV = cand[bestN];
+    if (bestErr > THIN_START && bpin && bcin) {
+        float2 bv = cand[bestN];
+        float bestWin = windowCostH(x, bv, t);
+        float2 fv = bv;
+        const float2 offs[12] = {float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1), float2(2, 0), float2(-2, 0),
+                                 float2(0, 2), float2(0, -2), float2(4, 0), float2(-4, 0), float2(0, 4), float2(0, -4)};
+        float c1 = 1e9, c2 = 1e9;
+        uint o1 = 0, o2 = 0;
+        [unroll] for (uint o = 0; o < 12; o++) {
+            float2 v = bv + offs[o];
+            float e = peak(abs(sampleHP(x + t * v).rgb - sampleHC(x - (1 - t) * v).rgb));
+            if (e < c1) { c2 = c1; o2 = o1; c1 = e; o1 = o; }
+            else if (e < c2) { c2 = e; o2 = o; }
+        }
+        float w1 = windowCostH(x, bv + offs[o1], t);
+        if (w1 < bestWin - .005) { bestWin = w1; fv = bv + offs[o1]; }
+        float w2 = windowCostH(x, bv + offs[o2], t);
+        if (w2 < bestWin - .005) { bestWin = w2; fv = bv + offs[o2]; }
+        finalV = fv;
+    }
+    vecH[id.xy] = packFlow(finalV * hscale());
+}
+float2 fAt(float2 x) {   // vector de la busqueda (px de pantalla) en el punto x de la pantalla
+    uint2 d = dimsOf(vecH);
+    return flowBilinear(vecH, x * float2(d) / float2(size) - .5, d);
+}
+
+// ===============================================================================================================
+// Geometria del juego
+#define ZSEP 0.10
+#define LIGHT 0.04
+#define PERSPMAX 2.0
+#define SELW 15        // decision de perspectiva por zonas: caja de 31 celdas
+float keyZ(uint k) { return asfloat(k & ~1u) - 1; }
+uint2 dimsZ(uint l) { uint w, h; lvZ[l].GetDimensions(w, h); return uint2(w, h); }
+uint2 grid() {
+    uint w, h;
+    vectors.GetDimensions(w, h);
+    return max(uint2(round(float2(w, h) * motionExtent)), uint2(1, 1));
+}
+float2 motionAt(int2 r) {
+    uint w, h;
+    vectors.GetDimensions(w, h);
+    return vectors.Load(int3(clamp(r, int2(0, 0), int2(w, h) - 1), 0)) * motionToUV * float2(size);
+}
+float2 motionLinear(float2 screen) {
+    return vectors.SampleLevel(linearClamp, screen / float2(size) * motionExtent, 0) * motionToUV * float2(size);
+}
+float2 prevMotionAt(float2 screen) {
+    uint w, h;
+    prevVectors.GetDimensions(w, h);
+    int2 q = int2(screen / float2(size) * motionExtent * float2(w, h));
+    return prevVectors.Load(int3(clamp(q, int2(0, 0), int2(w, h) - 1), 0)) * motionToUV * float2(size);
+}
+float closeness(Texture2D<float> z, float2 screen) {   // cercania a la camara (mayor = mas cerca)
+    uint w, h;
+    z.GetDimensions(w, h);
+    int2 q = int2(screen / float2(size) * depthExtent * float2(w, h));
+    float d = z.Load(int3(clamp(q, int2(0, 0), int2(w, h) - 1), 0));
+    return inverted ? d : 1 - d;
+}
+uint2 gridCell(float2 screen, uint2 R) {   // celda de la rejilla del render bajo un punto de la pantalla
+    return uint2(clamp(int2(max(screen, float2(0, 0)) * float2(R) / float2(size)), int2(0, 0), int2(R) - 1));
+}
+// el punto de C que va a esta celda: el mas cercano de 3x3 (bordes del objeto de delante)
+void source(int2 r, uint2 R, out float2 v, out uint key, out float best, out float2 sC) {
+    float2 toScreen = float2(size) / float2(R);
+    best = -1;
+    int2 bestN = r;
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++) {
+            int2 n = clamp(r + int2(dx, dy), int2(0, 0), int2(R) - 1);
+            float z = closeness(currDepth, (float2(n) + .5) * toScreen);
+            if (z > best) { best = z; bestN = n; }
+        }
+    v = motionAt(bestN);
+    key = asuint(saturate(best) + 1.0) & ~1u;
+    sC = (float2(bestN) + .5) * toScreen;
+}
+// visibilidad en el instante t: distancia lineal en el tiempo entre P y C (no la de C: el suelo de abajo, muy cerca en C,
+// estaba lejos y debajo de la moto poco antes)
+uint keyAtT(float best, float cPp, float t) {
+    float cPu = clamp(cPp, best / PERSPMAX, best * PERSPMAX);
+    float Zt = (1 - t) / max(cPu, 1e-7) + t / max(best, 1e-7);
+    float clt = best > 1e-6 ? 1 / Zt : best;
+    return asuint(saturate(clt) + 1.0) & ~1u;
+}
+[numthreads(8, 8, 1)]
+void clearOcc(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= grid())) return;
+    occ[id.xy] = 0;
+}
+[numthreads(8, 8, 1)]
+void splatOcc(uint3 id : SV_DispatchThreadID) {
+    uint2 R = grid();
+    if (any(id.xy >= R)) return;
+    float2 v, sC;
+    uint key;
+    float best;
+    source(int2(id.xy), R, v, key, best, sC);
+    key = keyAtT(best, closeness(prevDepth, sC + v), phaseTime());
+    float2 toScreen = float2(size) / float2(R);
+    float2 tp = ((float2(id.xy) + .5) * toScreen + v) / toScreen - .5;
+    int2 b = int2(floor(tp));
+    [unroll] for (int j = 0; j < 4; j++) {
+        int2 q = b + int2(j & 1, j >> 1);
+        if (all(q >= 0) && all(q < int2(R))) InterlockedMax(occ[uint2(q)], key);
+    }
+}
+// LS25: la perspectiva solo donde explica mejor el pasado (P-1 con el movimiento propio de P) que la recta en pantalla
+float selRaw(float2 sCp, float2 v, float cC, float cP) {
+    float2 sP = sCp + v;
+    float2 m = prevMotionAt(sP);
+    float2 sQ = sP + m;
+    float el = length(v - m);
+    float zC = 1 / max(cC, 1e-7), zP = 1 / max(cP, 1e-7), zQ = 2 * zP - zC;
+    if (!(cC > 1e-6 && cP > 1e-6 && zQ > .2 * zP)) return 0;
+    float2 e0 = float2(size) * .5;
+    float2 q = e0 + (2 * (sP - e0) * zP - (sCp - e0) * zC) / zQ;
+    return length(q - sQ) < el ? 1.0 : 0.0;
+}
+[numthreads(8, 8, 1)]
+void selU(uint3 id : SV_DispatchThreadID) {
+    uint2 R = grid();
+    if (any(id.xy >= R)) return;
+    float2 v, sC;
+    uint key;
+    float best;
+    source(int2(id.xy), R, v, key, best, sC);
+    float cPp = closeness(prevDepth, sC + v);
+    selB[id.xy] = asuint(selRaw(sC, v, best, cPp));
+}
+groupshared float selTile[64 + 2 * SELW];
+[numthreads(64, 1, 1)]
+void selBlurH(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+    uint2 R = grid();
+    int x0 = int(gid.x) * 64 - SELW, y = min(int(gid.y), int(R.y) - 1);
+    for (uint k = lid.x; k < 64 + 2 * SELW; k += 64)
+        selTile[k] = asfloat(selB[uint2(clamp(x0 + int(k), 0, int(R.x) - 1), y)]);
+    GroupMemoryBarrierWithGroupSync();
+    if (any(id.xy >= R)) return;
+    float acc = 0;
+    for (int d = 0; d <= 2 * SELW; d++) acc += selTile[lid.x + d];
+    selA[id.xy] = asuint(acc / (2 * SELW + 1));
+}
+[numthreads(1, 64, 1)]
+void selBlurV(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+    uint2 R = grid();
+    int y0 = int(gid.y) * 64 - SELW, x = min(int(gid.x), int(R.x) - 1);
+    for (uint k = lid.y; k < 64 + 2 * SELW; k += 64)
+        selTile[k] = asfloat(selA[uint2(x, clamp(y0 + int(k), 0, int(R.y) - 1))]);
+    GroupMemoryBarrierWithGroupSync();
+    if (any(id.xy >= R)) return;
+    float acc = 0;
+    for (int d = 0; d <= 2 * SELW; d++) acc += selTile[lid.y + d];
+    selB[id.xy] = asuint(acc / (2 * SELW + 1));   // decision final en selB
+}
+float selAt(float2 screen) { return asfloat(selB[gridCell(screen, grid())]); }
+// alfa de perspectiva: lo que se acerca va mas rapido al final; el punto esta en P + alfa*(C-P)
+float alphaOf(float t, float cC, float cP, float u) {
+    float rho = clamp(cP / max(cC, 1e-7), 1 / PERSPMAX, PERSPMAX);
+    float ap = t * rho / ((1 - t) + t * rho);
+    return t + u * (ap - t);
+}
+[numthreads(8, 8, 1)]
+void clearZ(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= dimsZ(0))) return;
+    lvZ[0][id.xy] = 0;
+}
+void sourceT(int2 r, uint2 R, out float2 v, out uint key, out float2 target, out float al) {
+    float best;
+    float2 sC;
+    source(r, R, v, key, best, sC);
+    float t = phaseTime();
+    float cPp = closeness(prevDepth, sC + v);
+    al = alphaOf(t, best, cPp, asfloat(selB[uint2(r)]));
+    key = keyAtT(best, cPp, t);
+    float2 toScreen = float2(size) / float2(R);
+    target = ((float2(r) + .5) * toScreen + (1 - al) * v) / toScreen - .5;
+}
+[numthreads(8, 8, 1)]
+void splatZ(uint3 id : SV_DispatchThreadID) {
+    uint2 R = grid();
+    if (any(id.xy >= R)) return;
+    float2 v, tp;
+    uint key;
+    float al;
+    sourceT(int2(id.xy), R, v, key, tp, al);
+    int2 b = int2(floor(tp));
+    [unroll] for (int j = 0; j < 4; j++) {
+        int2 q = b + int2(j & 1, j >> 1);
+        if (all(q >= 0) && all(q < int2(R))) InterlockedMax(lvZ[0][uint2(q)], key);
+    }
+}
+[numthreads(8, 8, 1)]
+void splatV(uint3 id : SV_DispatchThreadID) {
+    uint2 R = grid();
+    if (any(id.xy >= R)) return;
+    float2 v, tp;
+    uint key;
+    float al;
+    sourceT(int2(id.xy), R, v, key, tp, al);
+    int2 b = int2(floor(tp));
+    [unroll] for (int j = 0; j < 4; j++) {
+        int2 q = b + int2(j & 1, j >> 1);
+        if (all(q >= 0) && all(q < int2(R)) && lvZ[0][uint2(q)] == key) {
+            lvV[0][uint2(q)] = packFlow(v);
+            lvA[0][uint2(q)] = asuint(al);
+        }
+    }
+}
+[numthreads(8, 8, 1)]
+void pullDown(uint3 id : SV_DispatchThreadID) {
+    uint2 d = dimsZ(level), dc = level == 1 ? grid() : dimsZ(level - 1);
+    if (any(id.xy >= d)) return;
+    uint bestK = 0, bestV = 0, bestA = 0;
+    [unroll] for (int j = 0; j < 4; j++) {
+        uint2 c = min(id.xy * 2 + uint2(j & 1, j >> 1), dc - 1);
+        uint k = lvZ[level - 1][c];
+        if (k != 0 && (bestK == 0 || k < bestK)) { bestK = k; bestV = lvV[level - 1][c]; bestA = lvA[level - 1][c]; }
+    }
+    lvZ[level][id.xy] = bestK;
+    lvV[level][id.xy] = bestV;
+    lvA[level][id.xy] = bestA;
+}
+[numthreads(8, 8, 1)]
+void pushUp(uint3 id : SV_DispatchThreadID) {
+    uint2 d = level == 0 ? grid() : dimsZ(level);
+    if (any(id.xy >= d)) return;
+    if (lvZ[level][id.xy] != 0) return;
+    uint2 dp = dimsZ(level + 1);
+    float2 pc = (float2(id.xy) + .5) * .5 - .5;
+    uint ks[17], vs[17], as_[17];
+    float ws[17];
+    uint n = 0, kmin = 0xffffffffu;
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++) {
+            int2 q = clamp(int2(id.xy / 2) + int2(dx, dy), int2(0, 0), int2(dp) - 1);
+            uint k = lvZ[level + 1][uint2(q)];
+            float2 w2 = max(float2(0, 0), 1.5 - abs(pc - float2(q)));
+            ks[n] = k; vs[n] = lvV[level + 1][uint2(q)]; as_[n] = lvA[level + 1][uint2(q)]; ws[n] = w2.x * w2.y; n++;
+            if (k != 0) kmin = min(kmin, k);
+            if (dx == 0 && dy == 0) continue;
+            int2 s2 = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(d) - 1);
+            uint k2 = lvZ[level][uint2(s2)];
+            k2 = (k2 & 1u) == 0 ? k2 : 0;
+            ks[n] = k2; vs[n] = lvV[level][uint2(s2)]; as_[n] = lvA[level][uint2(s2)]; ws[n] = 2; n++;
+            if (k2 != 0) kmin = min(kmin, k2);
+        }
+    if (kmin == 0xffffffffu) return;
+    float zmin = keyZ(kmin);
+    float2 acc = float2(0, 0);
+    float accA = 0, sw = 0;
+    [unroll] for (uint j = 0; j < 17; j++)
+        if (ks[j] != 0 && keyZ(ks[j]) <= zmin * (1 + ZSEP) + 1e-4) {
+            acc += ws[j] * unpackFlow(vs[j]);
+            accA += ws[j] * asfloat(as_[j]);
+            sw += ws[j];
+        }
+    lvZ[level][id.xy] = kmin | 1u;
+    lvV[level][id.xy] = packFlow(acc / max(sw, 1e-6));
+    lvA[level][id.xy] = asuint(accA / max(sw, 1e-6));
+}
+
+// ===============================================================================================================
+// Pruebas de "pegado" y confianza por zonas (1/8 de la pantalla)
+#define AGG_R 12
+#define EPS_T 10.0
+#define FAR 0.60       // la busqueda pinta fondo sobre lo de delante si lee algo un 60 % mas lejos
+#define NEAR 0.60      // o lo de delante sobre el fondo
+#define SC_T 0.12      // la busqueda coincide consigo misma en grande (log)
+#define GMAX 4.0
+#define STEX 0.5
+float3 lpAtP(float2 s) { return lpP.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
+float3 lpAtC(float2 s) { return lpC.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
+float3 lg3(float3 a) { return log(a + .03); }
+bool inside(float2 s) { return all(s >= 0) && all(s < float2(size)); }
+uint2 edims() { return dimsOf(trT); }
+void evidence(float2 x, float t, out float un, out float at) {
+    float2 f = fAt(x);
+    float2 sc = x - (1 - t) * f, sp = x + t * f;
+    bool inC = inside(sc), inP = inside(sp);
+    float3 lCs = lg3(lpAtC(sc)), lPs = lg3(lpAtP(sp));
+    float2 gp = sc + motionLinear(sc);   // hipotesis del juego: de donde viene en P lo que la busqueda lee en C
+    float Dcs = closeness(currDepth, sc);
+    uint kp = occ[gridCell(gp, grid())];
+    float Dp = kp != 0 ? keyZ(kp) : 0;
+    bool visP = kp != 0 && Dp <= Dcs * 1.1 + 1e-6 && inside(gp);
+    float3 lPg = lg3(lpAtP(gp));
+    float info = ramp(peak(abs(lPg - lPs)), .04, .12) * ((visP && inC && inP) ? 1.0 : 0.0);
+    float eg = peak(abs(lCs - lPg)), es = peak(abs(lCs - lPs));
+    float s = ramp(eg - es, -.03, .03);
+    un = info * s;
+    at = info * (1 - s);
+}
+[numthreads(8, 8, 1)]
+void evid(uint3 id : SV_DispatchThreadID) {
+    uint2 E = edims();
+    if (any(id.xy >= E)) return;
+    trCm[id.xy] = 0;
+    trPm[id.xy] = 0;
+    float t = phaseTime();
+    float U = 0, A = 0, n = 0;
+    float2 fs = float2(0, 0);
+    for (uint sy = 0; sy < 8; sy += 2)
+        for (uint sx = 0; sx < 8; sx += 2) {
+            uint2 pix = id.xy * 8 + uint2(sx, sy);
+            if (any(pix >= size)) continue;
+            float2 x = float2(pix) + .5;
+            float un, at;
+            evidence(x, t, un, at);
+            U += 4 * un;
+            A += 4 * at;
+            fs += fAt(x);
+            n += 1;
+        }
+    fs /= max(n, 1.0);
+    ev[0][id.xy] = asuint(U);
+    ev[1][id.xy] = asuint(A);
+    ev[2][id.xy] = asuint(fs.x);
+    ev[3][id.xy] = asuint(fs.y);
+}
+#define AGG_T (8 + 2 * AGG_R)
+groupshared float4 aggTile[AGG_T * AGG_T];   // pruebas sueltas, pegadas, vector medio
+[numthreads(8, 8, 1)]
+void aggT(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+    uint2 E = edims();
+    int2 base = int2(gid.xy) * 8 - AGG_R;
+    for (uint k = lid.y * 8 + lid.x; k < AGG_T * AGG_T; k += 64) {
+        int2 q = base + int2(k % AGG_T, k / AGG_T);
+        float4 v = float4(0, 0, 1e9, 1e9);   // fuera: sin pruebas
+        if (all(q >= 0) && all(q < int2(E))) {
+            uint2 u = uint2(q);
+            v = float4(asfloat(ev[0][u]), asfloat(ev[1][u]), asfloat(ev[2][u]), asfloat(ev[3][u]));
+        }
+        aggTile[k] = v;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(id.xy >= E)) return;
+    float2 v = aggTile[(lid.y + AGG_R) * AGG_T + lid.x + AGG_R].zw;
+    float tol = 2 + .1 * length(v);
+    float su = 0, sa = 0;
+    for (int dy = 0; dy <= 2 * AGG_R; dy++)
+        for (int dx = 0; dx <= 2 * AGG_R; dx++) {
+            float4 n = aggTile[(lid.y + dy) * AGG_T + lid.x + dx];
+            if (length(n.zw - v) < tol) { su += n.x; sa += n.y; }
+        }
+    trT[id.xy] = asuint(su / (su + sa + EPS_T));
+}
+[numthreads(8, 8, 1)]
+void splatT(uint3 id : SV_DispatchThreadID) {
+    uint2 E = edims();
+    if (any(id.xy >= E)) return;
+    float t = phaseTime();
+    uint q16 = uint(saturate(asfloat(trT[id.xy])) * 65535 + .5);
+    float2 v = float2(asfloat(ev[2][id.xy]), asfloat(ev[3][id.xy]));
+    float2 tc = float2(id.xy) - (1 - t) * v / 8, tp = float2(id.xy) + t * v / 8;
+    int2 bc = int2(floor(tc)), bp = int2(floor(tp));
+    [unroll] for (int j = 0; j < 4; j++) {
+        int2 o = int2(j & 1, j >> 1);
+        int2 qc = bc + o, qp = bp + o;
+        if (all(qc >= 0) && all(qc < int2(E))) InterlockedMax(trCm[uint2(qc)], q16);
+        if (all(qp >= 0) && all(qp < int2(E))) InterlockedMax(trPm[uint2(qp)], q16);
+    }
+}
+float trustAt(float2 s) { return floatBilinear(trT, s / 8 - .5, 0); }
+float trustCAt(float2 s) { return floatBilinear(trCm, s / 8 - .5, 1.0 / 65535); }
+float trustPAt(float2 s) { return floatBilinear(trPm, s / 8 - .5, 1.0 / 65535); }
+
+// ===============================================================================================================
+// Pintado final
+groupshared uint matches[8];
+bool hudDecision(uint lane) {
+    bool useHUD = false;
+    if (cleanPair && !reset) {
+        if (lane < 8) {
+            uint2 loc = uint2((float2((lane % 4) + .5, (lane / 4) + .5) * float2(.25, .5)) * float2(size));
+            int3 s = int3(loc, 0);
+            float3 c = currColor.Load(s).rgb, p = prevColor.Load(s).rgb;
+            float ce = peak(abs(c - currClean.Load(s).rgb));
+            float pe = peak(abs(p - prevClean.Load(s).rgb));
+            matches[lane] = (ce <= .007 + .012 * peak(abs(c)) && pe <= .007 + .012 * peak(abs(p))) ? 1u : 0u;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        uint count = 0;
+        [unroll] for (uint i = 0; i < 8; i++) count += matches[i];
+        useHUD = count >= 6;
+    }
+    return useHUD;
+}
+float4 srcP(bool useHUD, float2 s) {
+    float2 u = s / float2(size);
+    return useHUD ? prevClean.SampleLevel(linearClamp, u, 0) : prevColor.SampleLevel(linearClamp, u, 0);
+}
+float4 srcC(bool useHUD, float2 s) {
+    float2 u = s / float2(size);
+    return useHUD ? currClean.SampleLevel(linearClamp, u, 0) : currColor.SampleLevel(linearClamp, u, 0);
+}
+float4 loadP(bool useHUD, int2 p) {
+    int3 at = int3(clamp(p, int2(0, 0), int2(size) - 1), 0);
+    return useHUD ? prevClean.Load(at) : prevColor.Load(at);
+}
+float4 loadC(bool useHUD, int2 p) {
+    int3 at = int3(clamp(p, int2(0, 0), int2(size) - 1), 0);
+    return useHUD ? currClean.Load(at) : currColor.Load(at);
+}
+void storeColor(uint slot, uint2 id, float4 c) {
+    if (transfer != 0) {   // imagen codificada (0..1): 10 bits por canal como el RGB10A2 (la mitad de memoria)
+        uint3 q = uint3(saturate(c.rgb) * 1023 + .5);
+        col[slot * 2][id] = q.x | (q.y << 10) | (q.z << 20) | (uint(saturate(c.a) * 3 + .5) << 30);
+        return;
+    }
+    col[slot * 2][id] = f32tof16(c.r) | (f32tof16(c.g) << 16);
+    col[slot * 2 + 1][id] = f32tof16(c.b) | (f32tof16(c.a) << 16);
+}
+float4 loadColor(uint slot, uint2 id) {
+    uint a = col[slot * 2][id];
+    if (transfer != 0)
+        return float4(float(a & 1023u), float((a >> 10) & 1023u), float((a >> 20) & 1023u), float(a >> 30) * (1023.0 / 3.0)) / 1023.0;
+    uint b = col[slot * 2 + 1][id];
+    return float4(f16tof32(a), f16tof32(a >> 16), f16tof32(b), f16tof32(b >> 16));
+}
+uint pack2(float a, float b) { return f32tof16(a) | (f32tof16(b) << 16); }
+float2 unpack2(uint u) { return float2(f16tof32(u), f16tof32(u >> 16)); }
+bool farther(float a, float D) { return max(a, 1e-7) * (1 + FAR) < max(D, 1e-7); }
+bool nearer(float a, float D) { return max(D, 1e-7) * (1 + NEAR) < max(a, 1e-7); }
+#define LUMW float3(.3, .59, .11)
+// geometria del juego en el pixel x (como DeltaLS20/LS25: perspectiva, re-anclaje, ocupacion, huecos con el movimiento
+// propio de P)
+void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, out float4 og, out bool okC, out bool okP,
+                out float D, out uint key, out float2 c, out float2 p) {
+    uint2 R = grid();
+    uint2 r = gridCell(x, R);
+    key = lvZ[0][r];
+    float2 v = unpackFlow(lvV[0][r]);
+    bool got = key != 0 && (key & 1u) == 0;
+    float A = key != 0 ? asfloat(lvA[0][r]) : t;
+    D = key != 0 ? keyZ(key) : 0;
+    c = x - (1 - A) * v;
+    [unroll] for (uint it = 0; it < 2; it++) {   // re-anclar: el movimiento del juego en el propio sitio de C
+        float2 m = motionLinear(c);
+        float c1 = closeness(currDepth, c), c2 = closeness(prevDepth, c + m);
+        float rh = (c1 < 1e-6 || c2 < 1e-6) ? 1.0 : clamp(c2 / c1, 1 / PERSPMAX, PERSPMAX);
+        float a2 = t * rh / ((1 - t) + t * rh);
+        a2 = t + selAt(c) * (a2 - t);
+        float2 nc = x - (1 - a2) * m;
+        bool same = got && abs(closeness(currDepth, nc) - D) <= ZSEP * max(D, 1e-7) && length(m - v) < 4 + .1 * length(v);
+        if (same) { c = nc; A = a2; v = m; }
+    }
+    p = c + v;
+    bool cin = all(c >= 0) && all(c <= float2(size)), pin = all(p >= 0) && all(p <= float2(size));
+    float sC = closeness(currDepth, c), sP = closeness(prevDepth, p);
+    okC = key != 0 && cin && (got || sC <= D * (1 + ZSEP) + 1e-6);
+    okP = key != 0 && pin && sP <= D * (1 + ZSEP) + 1e-6 && sP >= D * (1 - ZSEP) - 1e-6;
+    if (got) {   // ocupacion: en P ese sitio no lo tapa algo de C mas cercano
+        uint kp = occ[gridCell(p, R)];
+        float Dp = kp != 0 ? keyZ(kp) : 0;
+        okP = pin && kp != 0 && Dp <= D * (1 + ZSEP) + 1e-6;
+    }
+    gC = srcC(useHUD, c);
+    gP = srcP(useHUD, p);
+    if (key != 0 && !got) {   // hueco: el punto de P cuyo propio movimiento lo trae aqui
+        float2 vh = v;
+        [unroll] for (uint k = 0; k < 3; k++) vh = prevMotionAt(x + A * vh);
+        float2 p2 = x + A * vh;
+        bool conv = length(prevMotionAt(p2) - vh) < 1.5 + .05 * length(vh);
+        bool pin2 = all(p2 >= 0) && all(p2 <= float2(size));
+        if (pin2 && conv) {
+            gP = srcP(useHUD, p2);
+            okP = true;
+            okC = false;
+            p = p2;
+        }   // si no converge: el vector del relleno (vecinos de C) con su prueba de profundidad (giros: campo suave)
+    }
+    float tn = t >= .5 ? 1.0 : 0.0;
+    float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));
+    if (!okC && !okP) {
+        gC = loadC(useHUD, int2(x));
+        gP = loadP(useHUD, int2(x));
+    }
+    if (okC && okP) wC = lerp(wC, tn, saturate((peak(abs(gC.rgb - gP.rgb)) - LIGHT) / LIGHT));
+    og = lerp(gP, gC, wC);
+}
+// pase A: geometria, busqueda y luz en cada pixel; guarda colores y registros para los pases B
+[numthreads(8, 8, 1)]
+void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
+    bool useHUD = hudDecision(lane);
+    if (any(id.xy >= size)) return;
+    float4 original = currColor.Load(int3(id.xy, 0));
+    rec[0][id.xy] = 0;
+    rec[1][id.xy] = 0;
+    rec[3][id.xy] = 2u;   // ya pintado (no tocar en los pases B)
+    if (reset) { result[id.xy] = original; return; }
+    if (useHUD) {
+        float3 scene = currClean.Load(int3(id.xy, 0)).rgb;
+        if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { result[id.xy] = original; return; }
+    }
+    float t = phaseTime();
+    float2 x = float2(id.xy) + .5;
+    // --- busqueda: vector de media resolucion, muestras a resolucion completa (como LS15)
+    float2 f = fAt(x);
+    float still = 0, stillLum = 0;
+    [unroll] for (int sy = -1; sy <= 1; sy++)
+        [unroll] for (int sx = -1; sx <= 1; sx++) {
+            int2 q = int2(id.xy) + int2(sx, sy);
+            float3 pq = loadP(useHUD, q).rgb, cq = loadC(useHUD, q).rgb;
+            still = max(still, peak(abs(pq - cq)));
+            stillLum += dot(lerp(pq, cq, t), LUMW) / 9;
+        }
+    float2 sp = x + t * f, sc = x - (1 - t) * f;
+    float4 a = srcP(useHUD, sp), b = srcC(useHUD, sc);
+    bool pin = all(sp >= 0) && all(sp <= float2(size)), cin = all(sc >= 0) && all(sc <= float2(size));
+    float err = peak(abs(a.rgb - b.rgb));
+    float wc = t;
+    if (pin != cin) wc = cin ? 1.0 : 0.0;
+    else {
+        float alone = abs(dot(b.rgb, LUMW) - stillLum) < abs(dot(a.rgb, LUMW) - stillLum) ? 1.0 : 0.0;
+        wc = lerp(t, alone, saturate((err - .1) / .1));
+    }
+    float4 o15 = lerp(a, b, wc);
+    if (still < .02 && dot(f, f) < 4) o15 = lerp(loadP(useHUD, int2(id.xy)), loadC(useHUD, int2(id.xy)), t);
+    if ((flags & 1u) == 0) { result[id.xy] = o15; return; }   // sin profundidad: solo la busqueda
+    // --- geometria
+    float4 gC, gP, og;
+    bool okC, okP;
+    float D;
+    uint key;
+    float2 c, p;
+    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p);
+    // --- busqueda: validez y luz en grande
+    bool inC = inside(sc), inP = inside(sp);
+    float zsc = closeness(currDepth, sc), zsp = closeness(prevDepth, sp);
+    bool vC = inC && !farther(zsc, D) && key != 0, vP = inP && !farther(zsp, D) && key != 0;
+    float3 LsP = lpAtP(sp), LsC = lpAtC(sc);
+    bool sCons = peak(abs(lg3(LsP) - lg3(LsC))) < SC_T;
+    bool bothS = vC && vP && sCons;
+    float3 Lt = bothS ? lerp(LsP, LsC, t) : ((vP && !inC) ? LsP : LsC);
+    bool hasL = bothS || (vP && !inC) || (vC && !inP);
+    // --- geometria: textura (normalizada por su luz) y luz de sus dos muestras
+    float3 LgC = lpAtC(c), LgP = lpAtP(p);
+    float3 nC = (gC.rgb + .03) / (LgC + .03), nP = (gP.rgb + .03) / (LgP + .03);
+    float texRaw = peak(abs(nC - nP));
+    float both = (okC && okP) ? 1.0 : 0.0, oneC = (okC && !okP) ? 1.0 : 0.0, oneP = (okP && !okC) ? 1.0 : 0.0;
+    float lt = dot(Lt, LUMW), lP = dot(LgP, LUMW), lC = dot(LgC, LUMW), den = lC - lP;
+    float wl = saturate((lt - lP) / (abs(den) < 1e-4 ? 1e-4 : den));
+    float lightChg = ramp(peak(abs(lg3(LgC) - lg3(LgP))), .06, .12);
+    float wb = both * (t + lightChg * (wl - t)) + oneC;
+    float4 gbase = lerp(gP, gC, wb);
+    float3 Lb = lerp(LgP, LgC, wb);
+    float3 gain = clamp((Lt + .03) / (Lb + .03), 1 / GMAX, GMAX);
+    float4 relit = float4(gbase.rgb * gain, gbase.a);
+    // --- confianza: la zona que cubre el pixel, y la de donde salen las muestras geometricas
+    float trust = trustAt(x);
+    float trC = trustCAt(c), trP = trustPAt(p);
+    float trS = max(trust, max((okC ? 1.0 : 0.0) * trC * wb, (okP ? 1.0 : 0.0) * trP * (1 - wb)));
+    bool nvC = vC && !nearer(zsc, D), nvP = vP && !nearer(zsp, D);
+    float sv1 = ((nvP && (nvC || !inC)) || (nvC && (nvP || !inP))) ? 1.0 : 0.0;
+    bool nada = !okC && !okP;
+    float Uraw = trS * (hasL ? 1.0 : 0.0) * (nada ? 0.0 : 1.0);
+    float singleTerm = (oneC + oneP) * (oneC * trC + oneP * trP) * sv1;
+    storeColor(0, id.xy, og);
+    storeColor(1, id.xy, relit);
+    storeColor(2, id.xy, o15);
+    rec[0][id.xy] = pack2(texRaw, Uraw);
+    rec[1][id.xy] = pack2(both * (bothS ? 1.0 : 0.0), singleTerm);
+    // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
+    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06;
+    rec[3][id.xy] = ((nada && (vC || vP)) || holeS) ? 1u : 0u;
+}
+// pase B: textura comparada en 5x5 -> peso de la busqueda donde la geometria no explica lo que se ve; pesos suavizados
+// 3x3 y mezcla final. Todo en memoria compartida (bloque 8x8 con 3 pixeles de margen).
+groupshared uint bRec0[14 * 14], bRec1[14 * 14];
+groupshared float bA[10 * 10], bI[10 * 10], bU[10 * 10];
+[numthreads(8, 8, 1)]
+void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+    int2 base = int2(gid.xy) * 8 - 3;
+    uint li = lid.y * 8 + lid.x;
+    for (uint k = li; k < 14 * 14; k += 64) {
+        uint2 q = uint2(clamp(base + int2(k % 14, k / 14), int2(0, 0), int2(size) - 1));
+        bRec0[k] = rec[0][q];
+        bRec1[k] = rec[1][q];
+    }
+    GroupMemoryBarrierWithGroupSync();
+    for (uint k2 = li; k2 < 10 * 10; k2 += 64) {
+        int2 p = int2(k2 % 10, k2 / 10) + 2;   // en el bloque de 14
+        float tex = 0;
+        [unroll] for (int dy = -2; dy <= 2; dy++)
+            [unroll] for (int dx = -2; dx <= 2; dx++) tex += unpack2(bRec0[(p.y + dy) * 14 + p.x + dx]).x;
+        tex *= 1.0 / 25.0;
+        float sameTex = 1 - ramp(tex, .06, .12);
+        float2 r1 = unpack2(bRec1[p.y * 14 + p.x]);
+        float Araw = r1.x * (1 - sameTex);
+        bA[k2] = Araw;
+        bI[k2] = Araw + r1.y;
+        bU[k2] = unpack2(bRec0[p.y * 14 + p.x]).y;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(id.xy >= size)) return;
+    uint fl = rec[3][id.xy];
+    if (fl & 2u) return;
+    float U = 0, A = 0, inner = 0;
+    [unroll] for (int ey = 0; ey <= 2; ey++)
+        [unroll] for (int ex = 0; ex <= 2; ex++) {
+            uint kk = (lid.y + ey) * 10 + lid.x + ex;
+            U += bU[kk];
+            A += bA[kk];
+            inner += bI[kk];
+        }
+    U *= 1.0 / 9.0; A *= 1.0 / 9.0; inner *= 1.0 / 9.0;
+    float4 og = loadColor(0, id.xy), relit = loadColor(1, id.xy), o15 = loadColor(2, id.xy);
+    float4 innerC = lerp(relit, o15, inner);
+    float4 outer = lerp(og, o15, STEX * A);
+    float4 outc = lerp(outer, innerC, U);
+    if (fl & 1u) outc = o15;
+    result[id.xy] = outc;
+}
