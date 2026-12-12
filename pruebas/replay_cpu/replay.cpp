@@ -265,7 +265,7 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     motionExtent = float2(asfloat(g_konst[4]), asfloat(g_konst[5]));
     depthExtent = float2(asfloat(g_konst[6]), asfloat(g_konst[7]));
     reset = kreset; inverted = g_konst[9]; featOff = (g_konst[10] | (uint)strtoul(getenv("FG_OFF") ? getenv("FG_OFF") : "0", nullptr, 0)) & ~(uint)strtoul(getenv("FG_ON") ? getenv("FG_ON") : "0", nullptr, 0); transfer = g_konst[11];
-    cleanPair = (useClean && g_lastClean && g_valid) ? 1u : 0u; flags = (zpass ? 1u : 0u) | (g_konst[13] & 1022u) | (getenv("FG_LUZ24OFF") ? 2u : 0u) | (getenv("FG_HUD24OFF") ? 4u : 0u) | (uint)strtoul(getenv("FG_FLAGSX") ? getenv("FG_FLAGSX") : "0", nullptr, 0); /* FG24-FG26: bits 1-9 de la captura o del entorno */ cleanCurr = useClean ? 1u : 0u; options = g_konst[15];
+    cleanPair = (useClean && g_lastClean && g_valid) ? 1u : 0u; flags = (zpass ? 1u : 0u) | ((g_konst[13] & 4094u) & ~(uint)strtoul(getenv("FG_FLAGSCLR") ? getenv("FG_FLAGSCLR") : "0", nullptr, 0)) | (getenv("FG_LUZ24OFF") ? 2u : 0u) | (getenv("FG_HUD24OFF") ? 4u : 0u) | (uint)strtoul(getenv("FG_FLAGSX") ? getenv("FG_FLAGSX") : "0", nullptr, 0); /* FG24-FG26: bits 1-9 de la captura o del entorno */ cleanCurr = useClean ? 1u : 0u; options = g_konst[15];
     {   // FG21: segundo banco (options 16..31) y razon de intervalos (options 0..7) si la captura no la trae
         uint off2 = (uint)strtoul(getenv("FG_OFF2") ? getenv("FG_OFF2") : "0", nullptr, 0), on2 = (uint)strtoul(getenv("FG_ON2") ? getenv("FG_ON2") : "0", nullptr, 0);
         options = (options & 0xffffu) | ((((options >> 16) | off2) & ~on2) << 16);
@@ -383,6 +383,10 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
         FILE *f = fopen((g_outDir + "/ownP_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sOwnP.data(), 8, sOwnP.size(), f); fclose(f);
         f = fopen((g_outDir + "/covP_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sCovP.data(), 8, sCovP.size(), f); fclose(f);
         f = fopen((g_outDir + "/ownC_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sOwnC.data(), 8, sOwnC.size(), f); fclose(f);
+    }
+    if (getenv("FG_DUMP_LV") && zpass) {   // FG27: ocupacion de P y clave/vector/A del splat de C (rejilla del render)
+        auto dmp = [&](const char *n, Store<uint> &st) { FILE *f = fopen((g_outDir + "/" + n + "_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(st.v.data(), 4, st.v.size(), f); fclose(f); };
+        dmp("occ", sOcc); dmp("lvZ", sLZ[0]); dmp("lvV", sLV[0]); dmp("lvA", sLA[0]);
     }
     if (getenv("FG_DUMP_DON") && zpass) {   // FG21: registro de donante de esta pareja (clase, veto, D)
         FILE *f = fopen((g_outDir + "/don_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sDonR.v.data(), 4, sDonR.v.size(), f); fclose(f);

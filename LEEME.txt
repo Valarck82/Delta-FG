@@ -1,3 +1,13 @@
+DeltaFG27 = DeltaFG26 + una regla sustituida (TRAY) + limpieza de codigo muerto. Detalle: NOTAS_FG27.md.
+- Rayas del guardarrail en el cielo (60490): las celdas de P que C no ve ya no se llevan a t en linea recta con su
+  vector (salian de la pantalla); se sigue su trayectoria por el campo de movimiento de P. Postes y furgonetas del
+  borde se conservan. TRAY.off = FG26 bit a bit.
+- Eliminados: FRANJA, IDC, BORDEID, LUZEXACTA y el camino SM 6.0 (SM 6.6 + Int64 obligatorio). OKMV y OKMV2 sin
+  interruptor (siempre encendidos). Imagen identica a FG26+TRAY en las 14 capturas. LPP sigue (apagado por defecto).
+- Transparencias: medidas (halo = color del objeto, no sombra), sin cambio todavia. Log: DeltaFG27.log.
+Medir en el juego: guardarrail cercano a velocidad (cielo limpio), postes/vehiculos saliendo por el borde (no deben
+desaparecer), y las pruebas de siempre (ruedas, neumatico trasero, sombra).
+
 DeltaFG26 = DeltaFG25 + autoridad geometrica (bloque B) + bloque A. Detalle: NOTAS_FG26.md.
 - Duplicados transparentes junto a las ruedas en la vista lateral: eran zonas que solo ve una imagen (el suelo pasa a
   ~350 px por imagen y la moto casi no se mueve). VELP lleva P con la velocidad real de su superficie (medida en lo que C

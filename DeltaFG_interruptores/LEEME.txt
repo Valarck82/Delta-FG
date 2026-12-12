@@ -10,7 +10,7 @@ Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ab
   SSTS      luz quieta vetada si la busqueda (valida) dice otra luz
   SSTA      luz quieta vetada si la luz va pegada al suelo (paso de cebra)
   GSH       con una sola muestra, re-iluminar solo con forma de sombra
-  OKMV      P no vale si no se movia como el punto (rueda duplicada)
+  OKMV      FG27: ya no es interruptor (en el nucleo, siempre encendido); OKMV.off no hace nada
   MENU      menu a pantalla completa -> imagen real
   EXH       hueco que sale por el borde: prolongar el desplazamiento a P
   EXW       en lo que sale por el borde manda la busqueda
@@ -22,8 +22,7 @@ Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ab
   KABS      estados de sombra con el salto de una sombra entera (FG16); apagado = criterio relativo
   MINCH     LPP solo si cambia como una sombra entera (FG16); apagado = sin minimo
   LPPPLANO  LPP solo sobre el plano del suelo (FG16)
-  FRANJA    (Debug3) borde de la sombra que se movio sobre el suelo: textura de la geometria (vista 19) con la luz de la
-            busqueda (vista 21). Menos parpadeo de la sombra de la moto/personaje. Solo con imagen SDR (no HDR).
+  FRANJA    FG27: eliminado (venia apagado desde FG22); FRANJA.off no hace nada
   FOLPLANO  (Debug3) el suelo nunca cuenta como 'objeto que va con la camara' (vistas 25/26; menos exclusion en 15/16)
   SXDSUAVE  (Debug4) SXD sin costuras: el donante (P o C) por mayoria en 9x9 y fundido de ~4 px en el borde de lo que
             pinta, en vez de elegir pixel a pixel con corte duro. Apagado = SXD como en la Debug3. Solo SDR.
@@ -49,11 +48,10 @@ FG21 - SEGUNDO BANCO (bits 16..31 de options; mismo sistema de archivos .off; la
   BIDIR     (FG21) transporte de P hacia el instante t: lo que solo existe en P (suelo que la rueda tapa = media luna,
             furgoneta que sale de la pantalla) entra en t con su propio movimiento, con propietario unico y una sola
             resolucion por pixel {C directo, P directo, relleno}. BIDIR.off = FG20 exacta (bit a bit en CPU, 8 rafagas).
-            Necesita SM 6.6 + Int64 (lo dice el log al arrancar: "camino SM 6.6"); si no, FG20 con BIDIR apagado.
+            FG27: SM 6.6 + Int64 obligatorio; sin ellos DeltaFG no arranca (lo dice el log) en vez de caer a SM 6.0.
   Los demas solo actuan con BIDIR encendido (para ablacion):
   PROPC     propietario unico de la capa C: arregla la carrera lvV/lvA de splatV (empates de clave)
-  OKMV2     OKMV sin circularidad: C directo se valida con el candidato real del propietario (movimiento propio y
-            profundidad de P en su extremo); el relleno de P con C en el destino; OCLU ya no lo veta con la c antigua
+  OKMV2     FG27: ya no es interruptor (en el nucleo con BIDIR); OKMV2.off no hace nada
   COMPB2    composeB suaviza solo entre vecinos de la misma SUPERFICIE (clase de donante y profundidad; no del mismo
             escritor, para no hacer shimmering) y un pixel vetado no recupera peso de sus vecinos
   PDELANTE  P directo gana a C directo si es claramente mas cercano en t (furgoneta delante del fondo)
@@ -63,11 +61,11 @@ FG21 - SEGUNDO BANCO (bits 16..31 de options; mismo sistema de archivos .off; la
   PACEL     si C contradice la recta (el objeto ya no esta donde lo dejaria la velocidad de P), la menor aceleracion
             con la que sale de la pantalla o queda tapado en C (furgoneta que sale acelerando por la perspectiva)
 
-FG22 - por defecto APAGADOS (se encienden con un archivo X.on en DeltaFG_interruptores): LPP, IDC, BORDEID
+FG22 - por defecto APAGADO (se enciende con LPP.on en DeltaFG_interruptores): LPP. FG27: IDC y BORDEID eliminados
   IDHUECO  (bit 9)  PHUECO no veta a P si P es claramente mas cercano que el hueco
-  IDC      (bit 10) identidad estricta de C y del relleno generico (empeora vallas en el banco: probar en el juego)
+  IDC      (bit 10) FG27: eliminado (IDC.on ya no existe)
   VALOPT   (bit 11) composeB: solo vecinos con registro valido; el veto optico no se suaviza
-  BORDEID  (bit 12) bilineal del donante solo con los taps de su superficie en los bordes (bordes mas dentados)
+  BORDEID  (bit 12) FG27: eliminado (BORDEID.on ya no existe)
   OCUPA    (bit 14) objeto que ocupa x en P y en C (misma profundidad y color) donde la geometria es debil: rueda que gira
   GEOLUZ   (bit 15) la sombra quieta se reilumina aunque GEOPLT diga geometria pura, y a resolucion fina con color de sombra
   COVP     (bit 13) cobertura en P con la profundidad de P del mismo instante (y la banda de identidad)
@@ -90,7 +88,7 @@ FG24 (calidad; con los dos .off la imagen es la de FG23d):
 FG25 (calidad):
   LUZSUAVE.off     candidatos de LUZ24 sin ponderar (como FG24).
   C1.off           el veto optico solo limita A (como FG24).
-  LUZEXACTA.on     reconstruccion de LUZ24 en el dominio de la medida (apagada de serie; ver NOTAS_FG25.md).
+  LUZEXACTA.on     FG27: eliminado.
 
 FG26 (autoridad geometrica; con los cuatro .off la imagen es la de FG25):
   VELP.off         P se lleva hacia t con su propio movimiento por la razon de tiempos (como FG25), sin calibrar la
@@ -98,3 +96,7 @@ FG26 (autoridad geometrica; con los cuatro .off la imagen es la de FG25):
   UNILAT.off       con un donante certificado de un solo lado, la busqueda y su luz vuelven a mezclarse (como FG25).
   HUECO24.off      LUZ24 tambien en el relleno de los huecos (como FG25).
   LUZT.off         mezcla en t de LUZ24 por la rama dura de FG25 (sin el peso continuo).
+
+FG27 (reglas sustituidas; detalle en NOTAS_FG27.md):
+  TRAY.off         P se lleva hacia t calibrando solo con puntos de su superficie (como FG26), sin seguir su trayectoria
+                   por el campo de movimiento de P. Con TRAY.off la imagen es la de FG26 (defecto A de 60490 vuelve).

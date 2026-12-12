@@ -58,12 +58,12 @@ passes=(
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
 )
-name=DeltaFG26
+name=DeltaFG27
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
     cd "$tmp"
-    # FG21: cada pase en SM 6.6 (atomicos de 64 bits: BIDIR) y en SM 6.0 de respaldo (FG21_I64=0 = FG20), 2 a la vez
+    # FG27: cada pase en SM 6.6 (atomicos de 64 bits: BIDIR); sin camino SM 6.0, 2 a la vez
     for entry in "${passes[@]}"; do
         read -r ep header symbol <<< "$entry"
         echo "$ep $header $symbol deltanova.hlsl"
@@ -82,7 +82,6 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
         read -r ep header symbol file <<< "$1"
         echo "$name shader: $ep ($file)"
         "${DXC:-dxc}" -T cs_6_6 -E "$ep" -O3 -Fo "66_${header%.h}.dxil" -Fh "$header" -Vn "$symbol" "$file"
-        "${DXC:-dxc}" -T cs_6_0 -D FG21_I64=0 -E "$ep" -O3 -Fo "60_${header%.h}.dxil" -Fh "pass60_${header#pass_}" -Vn "p60_${symbol#p_}" "$file"
     }
     export -f compila; export name
     xargs -P2 -I{} bash -c 'compila "$@"' _ {} < lista.txt
@@ -91,11 +90,10 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
     cp nvngx_dlssg.dll "$here/$name/dlssg/"
     mkdir -p "$here/$name/dlssg/DeltaFG_interruptores" && cp "$here/DeltaFG_interruptores/LEEME.txt" "$here/$name/dlssg/DeltaFG_interruptores/"
     mkdir -p "$here/$name/dlssg/Interruptores_disponibles"   # FG17Debug3: un archivo vacio por interruptor, para copiar y pegar
-    for f in SSTQ SXD SSTS SSTA GSH OKMV MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FRANJA FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC OKMV2 COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
+    for f in SSTQ SXD SSTS SSTA GSH MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
     : > "$here/$name/dlssg/Interruptores_disponibles/INTERMEDIOS.on"
-    for f in LPP IDC BORDEID LUZEXACTA; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
-    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
-    mkdir -p "$here/$name/dlssg/DeltaFG_interruptores" && : > "$here/$name/dlssg/DeltaFG_interruptores/FRANJA.off"   # FG22: prueba comparable
+    for f in LPP; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
+    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT TRAY; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
 )
 rm -rf -- "$tmp"
 printf "DLL lista: %s\n" "$here/$name/dlssg/nvngx_dlssg.dll"

@@ -40,7 +40,7 @@ s = sub(s, '    float4 outc = lerp(outer, innerC, U);\n',
 def step(after, k, name):
     global s
     s = sub(s, after, after + f'    if (peak(abs(outc.rgb - insP.rgb)) > 0) insT = {k}u; insP = outc;   // INSTRUMENTACION\n', name=name)
-step('    outc = lerp(outc, franjaC, franjaW);\n', 2, 'franja')
+# FG27: sin FRANJA (ruta 2 ya no existe)
 step('    if (fl & 1u) outc = o15;\n', 3, 'holes')
 step('    if (fl & 4u) outc = lerp(outc, o15, inc);\n', 4, 'fl4')
 s = sub(s, '    { float3 sxc; float sxw = sxdSoft(id.xy, sxc); outc = float4(lerp(outc.rgb, sxc, sxw), outc.a); }   // FG17Debug4 (SXDSUAVE)\n',

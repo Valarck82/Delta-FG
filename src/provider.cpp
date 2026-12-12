@@ -59,45 +59,6 @@
 #include "pass_dbg_composeb.h"
 #include "pass_dbg_shmin.h"
 #include "pass_dbg_paint.h"
-#include "pass60_halfdown.h"
-#include "pass60_lpbox.h"
-#include "pass60_lumalevel0.h"
-#include "pass60_pyrdown.h"
-#include "pass60_censuspass.h"
-#include "pass60_search.h"
-#include "pass60_median.h"
-#include "pass60_transport.h"
-#include "pass60_refine.h"
-#include "pass60_medianr.h"
-#include "pass60_clearocc.h"
-#include "pass60_splatocc.h"
-#include "pass60_selu.h"
-#include "pass60_selblurh.h"
-#include "pass60_selblurv.h"
-#include "pass60_clearz.h"
-#include "pass60_splatz.h"
-#include "pass60_splatv.h"
-#include "pass60_pulldown.h"
-#include "pass60_pushup.h"
-#include "pass60_genvec.h"
-#include "pass60_evid.h"
-#include "pass60_aggt.h"
-#include "pass60_splatt.h"
-#include "pass60_composea.h"
-#include "pass60_composeb.h"
-#include "pass60_shclear.h"
-#include "pass60_shevid.h"
-#include "pass60_shquad.h"
-#include "pass60_shblurh.h"
-#include "pass60_shblurv.h"
-#include "pass60_shnear0.h"
-#include "pass60_shnear1.h"
-#include "pass60_shfill.h"
-#include "pass60_shmin.h"
-#include "pass60_dbg_composea.h"
-#include "pass60_dbg_composeb.h"
-#include "pass60_dbg_shmin.h"
-#include "pass60_dbg_paint.h"
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -324,8 +285,9 @@ static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV",
 static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
 static bool gSrcCache = true;   // FG23c: SOURCECACHE.off (solo proveedor)
 static bool gLuz24 = true, gHud24 = true;   // FG24: LUZ24.off / HUD24.off (flags bits 1 y 2)
-static bool gLuzExacta = false, gC1 = true, gLuzSuave = true;   // FG25: LUZEXACTA.on, C1.off, LUZSUAVE.off (flags bits 3, 4, 5)
+static bool gC1 = true, gLuzSuave = true;   // FG25: C1.off, LUZSUAVE.off (flags bits 4, 5); FG27: sin LUZEXACTA (bit 3 libre)
 static bool gVelp = true, gHueco24 = true, gUnilat = true, gLuzT = true;   // FG26: VELP.off, HUECO24.off, UNILAT.off, LUZT.off (flags bits 6-9)
+static bool gTray = true;   // FG27: TRAY.off (flags bit 10)
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
 constexpr UINT nInter = 15;
@@ -410,18 +372,21 @@ struct Feature {
         return bad;
     }
 };
-static bool gSM66 = false;   // FG21: camino SM 6.6 (atomicos de 64 bits: BIDIR) o 6.0 (FG20)
+static bool gSM66 = false;   // FG27: SM 6.6 obligatorio (atomicos de 64 bits: BIDIR); sin el, initPipeline falla
 static bool initPipeline(Feature &h) {
     struct Sm66Out { Feature &f; ~Sm66Out() { f.sm66 = gSM66; } } sm66Out{h};   // FG22: se guarda en la instancia al salir
-    {   // FG21: SM 6.6 + Int64ShaderOps (los atomicos de 64 bits en buffers son obligatorios en 6.6); si no, camino 6.0
+    {   // FG21: SM 6.6 + Int64ShaderOps (los atomicos de 64 bits en buffers son obligatorios en 6.6); FG27: sin camino 6.0
         D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_6};
         D3D12_FEATURE_DATA_D3D12_OPTIONS1 o1{};
         const bool smOk = SUCCEEDED(h.device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))) &&
                           sm.HighestShaderModel >= D3D_SHADER_MODEL_6_6;
         const bool i64 = SUCCEEDED(h.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, &o1, sizeof(o1))) && o1.Int64ShaderOps;
         gSM66 = smOk && i64;
-        logmsg("FG21: shader model maximo 0x%x (6.6: %s), Int64ShaderOps: %s -> camino %s", UINT(sm.HighestShaderModel),
-               smOk ? "si" : "no", i64 ? "si" : "no", gSM66 ? "SM 6.6 (BIDIR disponible)" : "SM 6.0 (FG20; BIDIR apagado)");
+        logmsg("FG21: shader model maximo 0x%x (6.6: %s), Int64ShaderOps: %s", UINT(sm.HighestShaderModel), smOk ? "si" : "no", i64 ? "si" : "no");
+        if (!gSM66) {   // FG27: sin camino SM 6.0 de respaldo
+            logmsg("FG27: DeltaFG necesita SM 6.6 con Int64ShaderOps (atomicos de 64 bits); esta GPU/driver no lo ofrece: no se crea la generacion de imagenes");
+            return false;
+        }
     }
     D3D12_DESCRIPTOR_RANGE range[4] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, srvCount, 0, 0, 0},
                                        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, srvCount},
@@ -492,60 +457,12 @@ static bool initPipeline(Feature &h) {
         {p_dbg_shMin, sizeof(p_dbg_shMin)},
         {p_dbg_paint, sizeof(p_dbg_paint)},
     };
-    const D3D12_SHADER_BYTECODE code60[PassCount] = {
-        {p60_halfDown, sizeof(p60_halfDown)},
-        {p60_lpBox, sizeof(p60_lpBox)},
-        {p60_lumaLevel0, sizeof(p60_lumaLevel0)},
-        {p60_pyrDown, sizeof(p60_pyrDown)},
-        {p60_censusPass, sizeof(p60_censusPass)},
-        {p60_search, sizeof(p60_search)},
-        {p60_median, sizeof(p60_median)},
-        {p60_transport, sizeof(p60_transport)},
-        {p60_refine, sizeof(p60_refine)},
-        {p60_medianR, sizeof(p60_medianR)},
-        {p60_clearOcc, sizeof(p60_clearOcc)},
-        {p60_splatOcc, sizeof(p60_splatOcc)},
-        {p60_selU, sizeof(p60_selU)},
-        {p60_selBlurH, sizeof(p60_selBlurH)},
-        {p60_selBlurV, sizeof(p60_selBlurV)},
-        {p60_clearZ, sizeof(p60_clearZ)},
-        {p60_splatZ, sizeof(p60_splatZ)},
-        {p60_splatV, sizeof(p60_splatV)},
-        {p60_pullDown, sizeof(p60_pullDown)},
-        {p60_pushUp, sizeof(p60_pushUp)},
-        {p60_genVec, sizeof(p60_genVec)},
-        {p60_evid, sizeof(p60_evid)},
-        {p60_aggT, sizeof(p60_aggT)},
-        {p60_splatT, sizeof(p60_splatT)},
-        {p60_composeA, sizeof(p60_composeA)},
-        {p60_composeB, sizeof(p60_composeB)},
-        {p60_shClear, sizeof(p60_shClear)},
-        {p60_shEvid, sizeof(p60_shEvid)},
-        {p60_shQuad, sizeof(p60_shQuad)},
-        {p60_shBlurH, sizeof(p60_shBlurH)},
-        {p60_shBlurV, sizeof(p60_shBlurV)},
-        {p60_shNear0, sizeof(p60_shNear0)},
-        {p60_shNear1, sizeof(p60_shNear1)},
-        {p60_shFill, sizeof(p60_shFill)},
-        {p60_shMin, sizeof(p60_shMin)},
-        {p60_dbg_composeA, sizeof(p60_dbg_composeA)},
-        {p60_dbg_composeB, sizeof(p60_dbg_composeB)},
-        {p60_dbg_shMin, sizeof(p60_dbg_shMin)},
-        {p60_dbg_paint, sizeof(p60_dbg_paint)},
-    };
     static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = h.root;
     for (UINT i = 0; i < PassCount; i++) {
-        desc.CS = gSM66 ? code[i] : code60[i];
-        if (gSM66 && FAILED(h.device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&h.pso[i])))) {   // FG21: 6.6 falla -> todo en 6.0
-            logmsg("FG21: el pase %s no se crea en SM 6.6: se usa el camino 6.0 (FG20, BIDIR apagado)", names[i]);
-            for (UINT j = 0; j < i; j++) drop(h.pso[j]);
-            gSM66 = false;
-            i = UINT(-1);
-            continue;
-        }
-        if (!h.pso[i] && FAILED(h.device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&h.pso[i])))) {
+        desc.CS = code[i];
+        if (FAILED(h.device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&h.pso[i])))) {   // FG27: sin respaldo SM 6.0
             logmsg("CreateFeature: pass %s failed", names[i]);
             return false;
         }
@@ -928,12 +845,11 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
     if (l24 != gLuz24 || h24 != gHud24 || tick == 1)
         logmsg("FG24: luz del suelo por razones (LUZ24): %s; HUD sobre el fondo (HUD24): %s", l24 ? "si" : "no (LUZ24.off)", h24 ? "si" : "no (HUD24.off)");
     gLuz24 = l24; gHud24 = h24;
-    bool lx = sidePath("DeltaFG_interruptores\\LUZEXACTA.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
     bool c1 = !(sidePath("DeltaFG_interruptores\\C1.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
     bool ls = !(sidePath("DeltaFG_interruptores\\LUZSUAVE.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    if (lx != gLuzExacta || c1 != gC1 || ls != gLuzSuave || tick == 1)
-        logmsg("FG25: candidatos ponderados (LUZSUAVE): %s; inner con veto (C1): %s; inversa exacta (LUZEXACTA): %s", ls ? "si" : "no", c1 ? "si" : "no", lx ? "si (LUZEXACTA.on)" : "no");
-    gLuzExacta = lx; gC1 = c1; gLuzSuave = ls;
+    if (c1 != gC1 || ls != gLuzSuave || tick == 1)
+        logmsg("FG25: candidatos ponderados (LUZSUAVE): %s; inner con veto (C1): %s", ls ? "si" : "no", c1 ? "si" : "no");
+    gC1 = c1; gLuzSuave = ls;
     bool vp = !(sidePath("DeltaFG_interruptores\\VELP.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
     bool hu = !(sidePath("DeltaFG_interruptores\\HUECO24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
     bool un = !(sidePath("DeltaFG_interruptores\\UNILAT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
@@ -942,6 +858,10 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
         logmsg("FG26: velocidad de P calibrada por su superficie (VELP): %s; donante de un solo lado sin busqueda (UNILAT): %s; LUZ24 fuera del relleno (HUECO24): %s; mezcla en t continua (LUZT): %s",
                vp ? "si" : "no", un ? "si" : "no", hu ? "si" : "no", lt ? "si" : "no");
     gVelp = vp; gHueco24 = hu; gUnilat = un; gLuzT = lt;
+    bool tr = !(sidePath("DeltaFG_interruptores\\TRAY.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    if (tr != gTray || tick == 1)
+        logmsg("FG27: trayectoria de P por el campo de su superficie (TRAY): %s; sin SM 6.0, sin LUZEXACTA/IDC/BORDEID/FRANJA; OKMV y OKMV2 en el nucleo", tr ? "si" : "no");
+    gTray = tr;
     if (sca != gSrcCache || tick == 1)
         logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
     gSrcCache = sca;
@@ -1447,7 +1367,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
-        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
+        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
@@ -1508,7 +1428,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
-        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
+        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
         cmd->SetComputeRootSignature(h->root);
         cmd->SetDescriptorHeaps(1, &a.heap);
         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();
