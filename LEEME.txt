@@ -1,9 +1,19 @@
-DeltaNova04 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova05 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova04/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova05/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova04.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova05.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
+
+Que cambia respecto a la 04:
+- Lineas amarillas que se rasgaban: la prueba de "luz quieta" ya no se deja enganar por rayas pintadas largas, la busqueda
+  no vale con vectores absurdos (mucho mas largos que el movimiento del juego), y donde las dos muestras del juego tienen
+  el mismo color no se toca nada.
+- Parte de abajo de la pantalla: el suelo que sale por abajo (va muy rapido con la moto) se buscaba en la imagen anterior
+  con una velocidad que se quedaba corta -> salto, raya horizontal y sombra rota. Ahora sigue el movimiento de sus vecinos.
+Medido con verdad en tus rafagas (imagen del medio real): mejor en 17 de 22 casos.
+Queda: borde de la sombra sobre rayas pintadas, detras de la rueda trasera sobre pintura amarilla, lo transparente
+alrededor del personaje al moverlo rapido de lado a lado, garbling del menu.

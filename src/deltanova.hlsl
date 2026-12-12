@@ -1,4 +1,4 @@
-// DeltaNova04: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova05: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -679,11 +679,28 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define SCF_T 0.08     // o a resolucion completa
 #define SSTB_A 0.10     // sombra con tinte: todo al menos un 10 % mas oscuro (log)
 #define SSTB_B 0.20     // y el azul baja al menos un 20 % menos que el rojo (log)
+#define SSTP_T 0.03     // luz quieta: la diferencia de luz en el mismo sentido en los tres colores (log)
+#define FMAX_K 2.5      // vector de la busqueda valido hasta 2.5 veces el movimiento del juego + 48 px
+#define FMAX_B 48.0
+#define GEOC_A 0.04     // muestras del juego del mismo color
+#define GEOC_B 0.08
 #define SILHS_T 0.04   // busqueda comprobada a resolucion completa (para cuando las muestras del juego no coinciden)
 #define GMAX 4.0
 #define STEX 0.5
 #define SST_T 0.16     // luz quieta en pantalla: P y C con la misma luz en el mismo sitio (log)
 #define SSTD_T 0.35    // y tan distinta de la de las muestras del juego que manda aunque la zona parezca pegada (log)
+#ifndef EXH_ON
+#define EXH_ON 1       // hueco de lo que sale por el borde: prolongar el desplazamiento a P de los vecinos validos
+#endif
+#ifndef EXH_RA
+#define EXH_RA 1       // re-anclar los dos vecinos con el movimiento del juego interpolado
+#endif
+#define EXH_ST 8.0     // pasos de la busqueda del primer punto valido (px)
+#define EXH_N 48       // hasta 48 pasos (384 px)
+#define EXH_B 4.0      // el punto de C del vecino sale por el borde (a menos de 4 px)
+#define EXH_DS 48.0    // segundo vecino, 48 px mas alla, para la pendiente de la prolongacion (8 px: ruidosa)
+#define EXH_LO 0.3     // movimiento propio de P en la direccion del suelo: entre 0.3 y 3 veces
+#define EXH_HI 3.0
 #define HOLE_TR 0.3    // un hueco solo pasa a la busqueda en zona que no va pegada
 #define SILH_K 0.25    // silueta quieta: P y C iguales en el pixel (frente a lo que pone la geometria)
 float3 lpAtP(float2 s) { return lpP.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
@@ -843,7 +860,7 @@ bool nearer(float a, float D) { return max(D, 1e-7) * (1 + NEAR) < max(a, 1e-7);
 // geometria del juego en el pixel x (como DeltaLS20/LS25: perspectiva, re-anclaje, ocupacion, huecos con el movimiento
 // propio de P)
 void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, out float4 og, out bool okC, out bool okP,
-                out float D, out uint key, out float2 c, out float2 p) {
+                out float D, out uint key, out float2 c, out float2 p, out bool exitHole) {
     uint2 R = grid();
     uint2 r = gridCell(x, R);
     key = lvZ[0][r];
@@ -874,7 +891,67 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     }
     gC = srcC(useHUD, c);
     gP = srcP(useHUD, p);
+#if EXH_ON
+    // hueco de lo que sale por el borde (en C ya no esta; suelo que se acerca deprisa por abajo): desde el pixel se camina
+    // en la direccion de su vector (hacia P, donde estan los puntos validos) hasta la primera celda valida x0; si su punto
+    // de C sale por el borde, el desplazamiento a P de x0 se prolonga con el de x1 (el suelo acelera por la perspectiva:
+    // el movimiento propio de P, a velocidad constante, se queda corto y salta)
+    bool exUsed = false;
+    exitHole = false;
+    if (key != 0 && !got && dot(v, v) > 64) {
+        float2 u = v / length(v);
+        float dd = 0;
+        [loop] for (uint i = 1; i <= EXH_N; i++) {
+            float2 q = x + u * (i * EXH_ST);
+            if (any(q < 0) || any(q >= float2(size))) break;
+            uint kq = lvZ[0][gridCell(q, R)];
+            if (kq != 0 && (kq & 1u) == 0) { dd = i * EXH_ST; break; }
+        }
+        if (dd > 0) {
+            float h = EXH_ST * .5;
+            [unroll] for (uint s = 0; s < 3; s++) {   // afinar a 1 px (4, 2, 1): el primer punto valido
+                float2 q = x + u * (dd - h);
+                uint kq = lvZ[0][gridCell(q, R)];
+                if (all(q >= 0) && all(q < float2(size)) && kq != 0 && (kq & 1u) == 0) dd -= h;
+                h *= .5;
+            }
+            float2 x0 = x + u * dd, x1 = x0 + u * EXH_DS;
+            uint2 r0 = gridCell(x0, R), r1 = gridCell(x1, R);
+            float2 v0 = unpackFlow(lvV[0][r0]), v1 = unpackFlow(lvV[0][r1]);
+            float A0 = asfloat(lvA[0][r0]), A1 = asfloat(lvA[0][r1]);
+            float2 c0 = x0 - (1 - A0) * v0, c1 = x1 - (1 - A1) * v1;
+#if EXH_RA
+            // re-anclar en el propio sitio de C (el vector de la celda es constante a trozos: la prolongacion lo amplifica
+            // y salen escalones en los bordes de las rayas)
+            v0 = motionLinear(c0); c0 = x0 - (1 - A0) * v0;
+            v1 = motionLinear(c1); c1 = x1 - (1 - A1) * v1;
+#endif
+            bool ex0 = any(c0 < EXH_B) || any(c0 > float2(size) - EXH_B);
+            uint k1 = lvZ[0][r1];
+            bool ok1 = all(x1 >= 0) && all(x1 < float2(size)) && k1 != 0 && (k1 & 1u) == 0;
+            float2 o0 = c0 + v0 - x0, o1 = c1 + v1 - x1;
+            float2 pe = x + o0 + (o0 - o1) * (dd / EXH_DS);
+            bool pine = all(pe >= 0) && all(pe <= float2(size));
+            // lo que P muestra alli se movia en la direccion del suelo (algo menos por la perspectiva); la rueda que lo
+            // tapa en P, casi nada
+            float pr = dot(prevMotionAt(pe), v0) / max(dot(v0, v0), 1.0);
+            bool mvok = dot(v0, v0) < 64 || (pr > EXH_LO && pr < EXH_HI);
+            exitHole = ex0 && ok1;
+            if (ex0 && ok1 && pine && mvok) {
+                gP = srcP(useHUD, pe);
+                okP = true;
+                okC = false;
+                p = pe;
+                exUsed = true;
+                exitHole = false;
+            }
+        }
+    }
+    if (key != 0 && !got && !exUsed) {   // hueco: el punto de P cuyo propio movimiento lo trae aqui
+#else
+    exitHole = false;
     if (key != 0 && !got) {   // hueco: el punto de P cuyo propio movimiento lo trae aqui
+#endif
         float2 vh = v;
         [unroll] for (uint k = 0; k < 3; k++) vh = prevMotionAt(x + A * vh);
         float2 p2 = x + A * vh;
@@ -942,11 +1019,15 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float D;
     uint key;
     float2 c, p;
-    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p);
+    bool exitHole;
+    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole);
     // --- busqueda: validez y luz en grande
     bool inC = inside(sc), inP = inside(sp);
     float zsc = closeness(currDepth, sc), zsp = closeness(prevDepth, sp);
-    bool vC = inC && !farther(zsc, D) && key != 0, vP = inP && !farther(zsp, D) && key != 0;
+    // vector de la busqueda mucho mas largo que el movimiento del juego en ese sitio: encaje por casualidad (suelo liso o
+    // rayas repetidas con mucho movimiento) -> la busqueda no vale ahi
+    bool okf = length(f) <= FMAX_K * length(p - c) + FMAX_B;
+    bool vC = okf && inC && !farther(zsc, D) && key != 0, vP = okf && inP && !farther(zsp, D) && key != 0;
     float3 LsP = lpAtP(sp), LsC = lpAtC(sc);
     // la busqueda coincide consigo misma: en grande, o a resolucion completa (en el borde nitido de una sombra la luz en
     // grande de sus dos lecturas difiere aunque las dos esten en el mismo sitio de la sombra)
@@ -971,6 +1052,12 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         float dP = okP ? peak(abs(lg3(Ls) - lg3(LgP))) : 0, dC = okC ? peak(abs(lg3(Ls) - lg3(LgC))) : 0;
         float dG = peak(abs(lg3(Ls) - lg3(lerp(LgP, LgC, t))));
         useS = cX && ((okC && okP && cP && cC && dG > .06) || (okC && !okP && cC && dC > .06) || (okP && !okC && cP && dP > .06));
+        {   // y la diferencia de luz va en el mismo sentido en los tres colores (una sombra oscurece todo; una raya amarilla
+            // o roja larga que pasa por aqui no: el azul o el verde no bajan)
+            float3 Lref = (okC && okP) ? lerp(LgP, LgC, t) : (okC ? LgC : LgP);
+            float3 dd = lg3(Ls) - lg3(Lref);
+            useS = useS && (max(dd.r, max(dd.g, dd.b)) < -SSTP_T || min(dd.r, min(dd.g, dd.b)) > SSTP_T);
+        }
         // sombra que se mueve o cambia de forma (la moto gira): las fuentes del juego no estan quietas, pero en el pixel P y C
         // tienen la misma luz, la busqueda (comprobada) dice lo mismo, y el cambio respecto a las muestras del juego tiene el
         // color de una sombra (todo mas oscuro y mas azulado, o al reves al salir de ella). Una raya blanca (gris, sin tinte)
@@ -1007,13 +1094,17 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // lo que sale (o entra) por el borde: la otra imagen no puede tenerlo y la busqueda no se puede comprobar -> geometria
     bool cOut = any(c < 0) || any(c >= float2(size)), pOut = any(p < 0) || any(p >= float2(size));
     if ((okP && !okC && cOut) || (okC && !okP && pOut)) Uraw = 0;
+    // las dos muestras del juego tienen el mismo color: el punto va pegado y con la misma luz en P y en C; no hay nada que
+    // re-iluminar ni que buscar (rayas pintadas que se acercan: la luz en grande engana por el cambio de tamano)
+    float gm = both * (1 - ramp(peak(abs(gC.rgb - gP.rgb)), GEOC_A, GEOC_B)) * (useS ? 0.0 : 1.0);
+    Uraw *= 1 - gm;
     if (useS && difS > SSTD_T) Uraw = 1;   // la luz quieta comprobada (y fuerte) manda aunque la zona parezca pegada
     float singleTerm = (oneC + oneP) * (oneC * trC + oneP * trP) * sv1;
     storeColor(0, id.xy, og);
     storeColor(1, id.xy, relit);
     storeColor(2, id.xy, o15);
     rec[0][id.xy] = pack2(texRaw, Uraw);
-    rec[1][id.xy] = pack2(both * (bothS ? 1.0 : 0.0), singleTerm);
+    rec[1][id.xy] = pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm), singleTerm);
     // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
     rec[2][id.xy] = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));

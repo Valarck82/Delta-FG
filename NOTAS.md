@@ -80,3 +80,23 @@ Queda: lineas finas de sombra que se mueven distinto que el suelo (salen a trozo
 salen por abajo de la pantalla con mucho movimiento, algo de borde irregular a la izquierda de la sombra.
 Coste: igual que 01 mas ~2 lecturas por pixel en el pase A y la silueta en el pase B (solo donde hace falta).
 Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejecutando el shader en CPU.
+
+## 05 (en pruebas) — parte de abajo de la pantalla
+- Causa: con la moto el suelo de abajo se mueve 150-230 px por imagen. La franja de abajo del fotograma inventado es
+  suelo que en C ya salio por abajo (hueco). El relleno lo buscaba en P con el movimiento propio de P (velocidad
+  constante) -> se queda corto (el suelo que se acerca acelera) -> salto de 40-50 px, raya horizontal y sombra rota.
+- EXH_ON (geoResolve): desde el pixel del hueco se camina en la direccion de su vector hasta la primera celda valida x0
+  (pasos de 8 px y afinado a 1 px); si el punto de C de x0 sale por el borde, se prolonga su desplazamiento a P con el
+  de x1 (48 px mas alla; con 8 px la pendiente sale ruidosa y las rayas torcidas). Prueba: el movimiento propio de P en ese sitio va en la direccion del suelo (0.3-3 veces); la
+  rueda que lo tapa en P no se mueve -> se descarta. Banco con verdad (rafagas 6186/6441/5992, imagen n-1 y n+1 contra
+  la n). Con 48 px y re-anclando los dos vecinos con el movimiento del juego interpolado (EXH_RA), simulador del shader,
+  error medio en toda la imagen (sin 40 px de borde) / franja de abajo (260 filas), sin -> con:
+    s41_3 (carril rojo) .0618/.0872 -> .0586/.0492    s86_3 (carril bus)   .0655/.0828 -> .0619/.0751
+    am_3 (cuadricula)   .0531/.1419 -> .0426/.1117    c60_2 (moto)         .0371/.1091 -> .0368/.1049
+    r60_3 (60 fps rojo) .0266/.0313 -> .0264/.0302    y60_3 (60 fps amar.) .0528/.1196 -> .0510/.1031
+    m43_3 .0417 -> .0416   por_3 .0429 -> .0412   c30_2 .0470 -> .0468   nn_2 = .0243
+  Algo peor: moto_3 .0383 -> .0384, por_1 .0529 -> .0532, daf_3 .1208 -> .1234 (giro de camara de 460 px, sale por
+  la izquierda; la franja de abajo mejora). Con 8 px de separacion (primera version) r60 salia algo peor.
+- Probado y NO adoptado: luz quieta en esos huecos (EXS: rayas blancas fantasma de la pintura), lo contrario (geometria
+  pura: igual), prolongar sin la pendiente (peor), P no vale si no se mueve como el punto (OKMV2: algo peor; lo
+  contrario: peor), campo de luz de Jacobi (mucho peor y caro), rellenar la razon de luz en la pintura (neutro).
