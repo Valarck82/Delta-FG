@@ -1,0 +1,4 @@
+Replay CPU (Bloque 1, modelo F) adaptado a FG17Debug2: la palabra 11 de las constantes es la mascara featOff.
+python3 -I hlsl2cpp_b1.py ../../src/deltanova.hlsl hlslgpu.h > fg17.cpp && g++ -std=c++20 -O2 -ffp-contract=off -march=x86-64 -o replay replay.cpp
+Modelo F: FG_F16=rtz FG_STORE16=rtz FG_BILIN_BITS=8 FG_SPLATV=wave FG_POINT_BITS=8 FG_HIST=self ; FG_OFF=<mascara> apaga funciones extra.
+Plan: ver b1_plan.py del paquete del Bloque 1. Comprobado: mascara 0 == F bit a bit (44227); SXD apagado cambia la salida.

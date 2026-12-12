@@ -1,0 +1,32 @@
+Por distancia 2D al donante observado de la MISMA superficie (|dlog z| < .1, entre los 64 mas cercanos; "sin sup." = ninguno), 14 capturas juntas. n | abstenciones | error mediana / p90 px | desacuerdo de profundidad %
+  ang       0-16 n   24292 abst   0.0%  error    0.2 /    1.1  prof   0.1%
+  ang      16-48 n   40526 abst   0.0%  error    0.5 /    3.3  prof   0.6%
+  ang      48-96 n   49867 abst   0.0%  error    0.7 /    3.2  prof   1.0%
+  ang     96-192 n   90386 abst   0.0%  error    1.1 /    5.3  prof   1.9%
+  ang       >192 n  127926 abst   0.0%  error    3.4 /   19.6  prof   8.0%
+  ang   sin sup. n  787003 abst   0.0%  error    6.0 /   39.8  prof   9.8%
+  ang-sup     0-16 n   24292 abst   0.0%  error    0.2 /    1.1  prof   0.1%
+  ang-sup    16-48 n   40526 abst   0.0%  error    0.5 /    3.3  prof   0.6%
+  ang-sup    48-96 n   49867 abst   0.0%  error    0.7 /    3.1  prof   1.0%
+  ang-sup   96-192 n   90386 abst   0.0%  error    1.2 /    5.2  prof   1.9%
+  ang-sup     >192 n  127926 abst   0.0%  error    3.0 /   19.4  prof   7.6%
+  ang-sup sin sup. n  787003 abst 787003
+  pp        0-16 n   24292 abst   0.0%  error    0.4 /    1.7  prof   0.2%
+  pp       16-48 n   40526 abst   0.0%  error    0.9 /    5.3  prof   0.8%
+  pp       48-96 n   49867 abst   0.7%  error    1.0 /    6.4  prof   1.2%
+  pp      96-192 n   90386 abst   3.1%  error    1.6 /    9.4  prof   2.2%
+  pp        >192 n  127926 abst  29.5%  error    4.4 /   18.0  prof   5.9%
+  pp    sin sup. n  787003 abst  52.1%  error    6.8 /   41.0  prof   3.6%
+  jfa1      0-16 n   24292 abst   0.0%  error    0.2 /    1.0  prof   0.1%
+  jfa1     16-48 n   40526 abst   0.0%  error    0.5 /    3.3  prof   0.6%
+  jfa1     48-96 n   49867 abst   0.0%  error    0.7 /    3.2  prof   1.0%
+  jfa1    96-192 n   90386 abst   0.0%  error    1.2 /    5.3  prof   2.0%
+  jfa1      >192 n  127926 abst   0.0%  error    3.6 /   20.2  prof   8.2%
+  jfa1  sin sup. n  787003 abst   0.0%  error    6.0 /   39.7  prof   9.7%
+  jfa9      0-16 n   24292 abst   0.0%  error    0.2 /    1.1  prof   0.1%
+  jfa9     16-48 n   40526 abst   0.0%  error    0.4 /    3.3  prof   0.6%
+  jfa9     48-96 n   49867 abst   0.1%  error    0.6 /    3.1  prof   1.0%
+  jfa9    96-192 n   90386 abst   0.6%  error    1.0 /    5.1  prof   2.0%
+  jfa9      >192 n  127926 abst  11.5%  error    3.2 /   20.4  prof   6.9%
+  jfa9  sin sup. n  787003 abst  91.7%  error    2.5 /   17.8  prof   7.6%
+Celdas REALES de una sola imagen (con movimiento): distancia 2D a la verdad de su misma superficie: 0-16: 20.9% 16-48: 18.9% 48-96: 12.3% 96-192: 8.2% >192: 1.2% sin superficie: 38.4%

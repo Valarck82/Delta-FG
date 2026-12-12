@@ -1,0 +1,28 @@
+60490: campo: observadas 459440, llevadas 155155; |z| mediana 0.61, giro p90 0.2 grados | salida cambia >2: 0.89% >16: 0.41%
+    clases de donante % (FG27 -> cTR): C:92.9->92.9 P:2.5->2.7 relleno:1.0->1.0 OCUPA:2.6->2.4 nada:0.0->0.0; pixeles que cambian de clase 0.50%
+6003: campo: observadas 570854, llevadas 309984; |z| mediana 1.46, giro p90 2.2 grados | salida cambia >2: 3.79% >16: 1.96%
+    clases de donante % (FG27 -> cTR): C:73.3->73.4 P:6.2->6.2 relleno:18.7->18.6 OCUPA:0.1->0.1 nada:0.5->0.5; pixeles que cambian de clase 0.92%
+23966: campo: observadas 565076, llevadas 244269; |z| mediana 1.01, giro p90 6.1 grados | salida cambia >2: 3.53% >16: 2.52%
+    clases de donante % (FG27 -> cTR): C:82.1->82.0 P:4.6->4.1 relleno:12.6->12.6 OCUPA:0.1->0.3 nada:0.0->0.3; pixeles que cambian de clase 1.09%
+24221: campo: observadas 714545, llevadas 296438; |z| mediana 1.46, giro p90 7.1 grados | salida cambia >2: 2.76% >16: 1.64%
+    clases de donante % (FG27 -> cTR): C:77.4->77.4 P:3.1->3.1 relleno:19.0->19.0 OCUPA:0.1->0.1 nada:0.0->0.0; pixeles que cambian de clase 0.71%
+23908: campo: observadas 643597, llevadas 297333; |z| mediana 1.09, giro p90 2.2 grados | salida cambia >2: 0.90% >16: 0.42%
+    clases de donante % (FG27 -> cTR): C:81.2->81.1 P:2.1->2.1 relleno:16.2->16.2 OCUPA:0.1->0.1 nada:0.0->0.0; pixeles que cambian de clase 0.32%
+24229: campo: observadas 559825, llevadas 334571; |z| mediana 1.33, giro p90 2.9 grados | salida cambia >2: 0.92% >16: 0.31%
+    clases de donante % (FG27 -> cTR): C:80.5->80.5 P:1.7->1.7 relleno:17.5->17.5 OCUPA:0.0->0.0 nada:0.0->0.0; pixeles que cambian de clase 0.16%
+15591: campo: observadas 675344, llevadas 244355; |z| mediana 1.32, giro p90 2.8 grados | salida cambia >2: 0.28% >16: 0.08%
+    clases de donante % (FG27 -> cTR): C:82.2->82.2 P:0.9->0.9 relleno:16.6->16.6 OCUPA:0.1->0.1 nada:0.0->0.0; pixeles que cambian de clase 0.06%
+23357: campo: observadas 575000, llevadas 156753; |z| mediana 0.82, giro p90 1.4 grados | salida cambia >2: 1.75% >16: 0.40%
+    clases de donante % (FG27 -> cTR): C:95.2->95.2 P:3.0->3.0 relleno:1.1->1.1 OCUPA:0.4->0.3 nada:0.0->0.0; pixeles que cambian de clase 0.12%
+23994: campo: observadas 716125, llevadas 295040; |z| mediana 1.46, giro p90 2.8 grados | salida cambia >2: 0.36% >16: 0.15%
+    clases de donante % (FG27 -> cTR): C:78.7->78.7 P:0.4->0.4 relleno:20.7->20.7 OCUPA:0.0->0.0 nada:0.0->0.0; pixeles que cambian de clase 0.06%
+32254: campo: observadas 658260, llevadas 193930; |z| mediana 0.85, giro p90 0.0 grados | salida cambia >2: 1.60% >16: 0.57%
+    clases de donante % (FG27 -> cTR): C:93.3->93.3 P:3.1->3.1 relleno:2.6->2.6 OCUPA:0.3->0.3 nada:0.2->0.2; pixeles que cambian de clase 0.17%
+52941: campo: observadas 771493, llevadas 200211; |z| mediana 1.03, giro p90 37.2 grados | salida cambia >2: 4.48% >16: 3.22%
+    clases de donante % (FG27 -> cTR): C:82.2->82.2 P:5.9->6.2 relleno:10.2->9.9 OCUPA:0.3->0.1 nada:0.0->0.0; pixeles que cambian de clase 1.24%
+45957: campo: observadas 929412, llevadas 265305; |z| mediana 0.82, giro p90 4.3 grados | salida cambia >2: 2.84% >16: 1.17%
+    clases de donante % (FG27 -> cTR): C:90.1->90.2 P:3.4->3.4 relleno:4.2->4.1 OCUPA:0.2->0.2 nada:0.2->0.2; pixeles que cambian de clase 0.35%
+51929: campo: observadas 2797515, llevadas 777737; |z| mediana 1.06, giro p90 0.1 grados | salida cambia >2: 3.19% >16: 1.03%
+    clases de donante % (FG27 -> cTR): C:91.7->91.7 P:4.5->4.6 relleno:2.1->2.0 OCUPA:0.8->0.8 nada:0.2->0.2; pixeles que cambian de clase 0.47%
+58641: campo: observadas 524162, llevadas 192958; |z| mediana 1.06, giro p90 6.9 grados | salida cambia >2: 2.97% >16: 1.37%
+    clases de donante % (FG27 -> cTR): C:92.4->92.4 P:5.1->5.1 relleno:1.8->1.7 OCUPA:0.2->0.2 nada:0.0->0.0; pixeles que cambian de clase 0.38%

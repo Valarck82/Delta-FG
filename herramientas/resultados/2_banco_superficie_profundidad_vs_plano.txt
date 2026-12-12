@@ -1,0 +1,14 @@
+== misma superficie por prof-igual: abstencion en la prueba 76.3% (media de capturas)
+       0-16 n   12085  error   0.3 /   1.1 px
+      16-48 n   19228  error   0.5 /   3.4 px
+      48-96 n   21862  error   0.8 /   3.5 px
+     96-192 n   37099  error   1.1 /   5.0 px
+       >192 n   42670  error   2.7 /  20.9 px
+   celdas REALES de una sola imagen, distancia a un donante de su superficie: 0-16: 20.6% 16-48: 17.6% 48-96: 9.9% 96-192: 4.7% >192: 0.5%  sin donante en los 64 mas cercanos: 46.6%
+== misma superficie por plano: abstencion en la prueba 55.7% (media de capturas)
+       0-16 n   12567  error   0.3 /   1.2 px
+      16-48 n   28783  error   1.1 /   4.3 px
+      48-96 n   43677  error   2.3 /  11.3 px
+     96-192 n   80852  error   4.3 /  27.8 px
+       >192 n   82132  error   7.6 /  40.1 px
+   celdas REALES de una sola imagen, distancia a un donante de su superficie: 0-16: 20.7% 16-48: 19.1% 48-96: 17.7% 96-192: 23.1% >192: 4.0%  sin donante en los 64 mas cercanos: 15.4%
