@@ -1,3 +1,11 @@
+DeltaFG23d = DeltaFG23c + lote 4 de rendimiento (auditoria de ChatGPT sobre FG23b, P1-P6). MISMA IMAGEN: en CPU, bit a
+bit igual a FG23 en las 8 rafagas y 32254, sin cache, con LPP.on, RELIT.off, GAIN.off, SSTS.off+SSTA.off; BIDIR.off igual
+a FG20; depuracion = normal; registro de donante identico. Detalle: NOTAS_FG23d.md.
+- La ocupacion (occ) se calcula dentro de ClearZ/SplatZ: 2 despachos y 2 barreras menos por fase que FG23b, y una
+  busqueda de source menos por celda. AGRUPAR.off de FG23c ya no existe (no hace falta); SOURCECACHE.off sigue.
+- donR solo se inicializa en las salidas tempranas; confianza, SSTS, SSTA y ganancia solo cuando pueden servir.
+Medir igual que FG23b: el tramo "splatZ" del log incluye ahora la ocupacion. Log: DeltaFG23d.log.
+
 DeltaFG23c = DeltaFG23b + lote 3 de rendimiento. MISMA IMAGEN: en CPU, bit a bit igual a FG23 en las 8 rafagas y 32254,
 con LPP.on (23357 24221 6003) y sin cache; BIDIR.off igual a FG20 (8 rafagas); depuracion = normal. Detalle: NOTAS_FG23c.md.
 - composeA ya no escribe 4 registros por pixel que la ruta normal sobrescribe (A4); RANSAC del plano del suelo mas corto (S6).

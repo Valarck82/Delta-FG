@@ -647,8 +647,9 @@ float alphaOf(float t, float cC, float cP, float u) {
 void clearZ(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= dimsZ(0))) return;
     lvZ[0][id.xy] = 0;
-#if FG21_I64
     uint2 R = grid();
+    if (all(id.xy < R)) occ[id.xy] = 0;   // OPT P1 (FG23d): antes clearOcc (mismo dominio: despacho zw0 x zh0, id < R)
+#if FG21_I64
     if (bidir() && all(id.xy < R)) {   // FG21
         uint ix = id.y * R.x + id.x;
         ownC[ix] = 0; ownP[ix] = 0; covP[ix] = 0;
@@ -680,6 +681,20 @@ void splatZ(uint3 id : SV_DispatchThreadID) {
     float al;
     float best; float2 sC; float rawP;
     sourceT(int2(id.xy), R, v, key, tp, al, best, sC, rawP);
+    {   // OPT P1 (FG23d): el escritor de splatOcc (misma fuente, misma P cruda y clave; splatZ no lee occ)
+#if CPPID_ON
+        uint occKey = keyAtT(best, rawP, phaseTime());
+#else
+        uint occKey = key;
+#endif
+        float2 toScreenOcc = float2(size) / float2(R);
+        float2 tpOcc = ((float2(id.xy) + .5) * toScreenOcc + v) / toScreenOcc - .5;
+        int2 bo = int2(floor(tpOcc));
+        [unroll] for (int jo = 0; jo < 4; jo++) {
+            int2 qo = bo + int2(jo & 1, jo >> 1);
+            if (all(qo >= 0) && all(qo < int2(R))) InterlockedMax(occ[uint2(qo)], occKey);
+        }
+    }
     int2 b = int2(floor(tp));
 #if FG21_I64
     bool bd = bidir();
@@ -2022,7 +2037,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             useS = useS && min(ad.r, min(ad.g, ad.b)) > SSTQ_A * max(ad.r, max(ad.g, ad.b)) && ad.b <= SSTQ_B * ad.r;
     }
         }
-    if (FON(2u)) {   // SSTS_ON (interruptor)
+    if (useS && FON(2u)) {   // OPT P4 (FG23d): veto puro. SSTS_ON (interruptor)
         // la busqueda (valida y de acuerdo consigo misma) dice otra luz: las rayas repetidas de un paso de cebra con la camara
         // girando enganan a la prueba de los tres sitios (en el mismo sitio de la pantalla una raya cae donde estaba otra),
         // pero la busqueda sigue a las rayas y ve que la luz no esta quieta
@@ -2034,11 +2049,12 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             // aqui en P va a C con la misma luz -> es textura (pintura que se repite), no una sombra quieta ni una que se mueve
             float2 ma = motionLinear(x);
             if (dot(ma, ma) > SSTA_MV * SSTA_MV) {   // OPT A3: sin movimiento att es falso
-                float2 qa = x - ma;
-                [unroll] for (uint ia = 0; ia < SSTA_IT; ia++) qa = x - motionLinear(qa);
                 bool aC = peak(abs(lg3(lsC) - lg3(lpAtP(x + ma)))) < SST_T;
-                bool aP = peak(abs(lg3(lsP) - lg3(lpAtC(qa)))) < SST_T;
-                att = aC && aP;
+                if (aC) {   // OPT P5 (FG23d): sin aC, att = falso sin invertir el movimiento
+                    float2 qa = x - ma;
+                    [unroll] for (uint ia = 0; ia < SSTA_IT; ia++) qa = x - motionLinear(qa);
+                    att = peak(abs(lg3(lsP) - lg3(lpAtC(qa)))) < SST_T;
+                }
             }
             if (att) useS = false;
         }
@@ -2075,12 +2091,12 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float4 gbase = lerp(gP, gC, wb);
     float3 Lb = lerp(LgP, LgC, wb);
     float3 gain = 1;   // OPT A6: la ganancia solo si la usa el relit
-    if (FON(21u) && (FON(24u) || useS)) gain = clamp((Lt + .03) / (Lb + .03), 1 / GMAX, GMAX);   // FG17Debug5 (GAIN.off; LTOPT.off: la luz optica no re-ilumina)
+    if (FON(20u) && FON(21u) && (FON(24u) || useS)) gain = clamp((Lt + .03) / (Lb + .03), 1 / GMAX, GMAX);   // FG17Debug5 (GAIN.off; LTOPT.off: la luz optica no re-ilumina)
     float4 relit = float4(gbase.rgb * gain, gbase.a);
     if (!FON(20u)) relit = og;   // FG17Debug5 (RELIT.off): geometria pura
     // --- confianza: la zona que cubre el pixel, y la de donde salen las muestras geometricas
     float trust = trustAt(x);
-    float trC = trustCAt(c), trP = trustPAt(p);
+    float trC = okC ? trustCAt(c) : 0.0, trP = okP ? trustPAt(p) : 0.0;   // OPT P3 (FG23d)
     float trS = max(trust, max((okC ? 1.0 : 0.0) * trC * wb, (okP ? 1.0 : 0.0) * trP * (1 - wb)));
     bool nvC = vC && !nearer(zsc, D), nvP = vP && !nearer(zsp, D);
     float sv1 = ((nvP && (nvC || !inC)) || (nvC && (nvP || !inP))) ? 1.0 : 0.0;

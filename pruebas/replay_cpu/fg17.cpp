@@ -647,8 +647,9 @@ float alphaOf(float t, float cC, float cP, float u) {
 void clearZ(uint3 id ) {
     if (any(id.sw_xy() >= dimsZ(0))) return;
     lvZ[0][id.sw_xy()] = 0;
-#if FG21_I64
     uint2 R = grid();
+    if (all(id.sw_xy() < R)) occ[id.sw_xy()] = 0;   // OPT P1 (FG23d): antes clearOcc (mismo dominio: despacho zw0 x zh0, id < R)
+#if FG21_I64
     if (bidir() && all(id.sw_xy() < R)) {   // FG21
         uint ix = id.y * R.x + id.x;
         ownC[ix] = 0; ownP[ix] = 0; covP[ix] = 0;
@@ -680,6 +681,20 @@ void splatZ(uint3 id ) {
     float al;
     float best; float2 sC; float rawP;
     sourceT(int2(id.sw_xy()), R, v, key, tp, al, best, sC, rawP);
+    {   // OPT P1 (FG23d): el escritor de splatOcc (misma fuente, misma P cruda y clave; splatZ no lee occ)
+#if CPPID_ON
+        uint occKey = keyAtT(best, rawP, phaseTime());
+#else
+        uint occKey = key;
+#endif
+        float2 toScreenOcc = float2(size) / float2(R);
+        float2 tpOcc = ((float2(id.sw_xy()) + .5f) * toScreenOcc + v) / toScreenOcc - .5f;
+        int2 bo = int2(hfloor(tpOcc));
+         for (int jo = 0; jo < 4; jo++) {
+            int2 qo = bo + int2(jo & 1, jo >> 1);
+            if (all(qo >= 0) && all(qo < int2(R))) InterlockedMax(occ[uint2(qo)], occKey);
+        }
+    }
     int2 b = int2(hfloor(tp));
 #if FG21_I64
     bool bd = bidir();
@@ -1837,6 +1852,7 @@ void initBypassRec(uint2 xy) {   // OPT A4: solo las salidas tempranas necesitan
     rec[1][xy] = 0;
     rec[2][xy] = 0;
     rec[3][xy] = 2u;   // ya pintado (no tocar en los pases B)
+    donR[xy] = 0u;   // OPT P2 (FG23d)
 }
 
 void composeA(uint3 id , uint lane ) {
@@ -1850,7 +1866,6 @@ void composeA(uint3 id , uint lane ) {
     if (transfer != 0 && FON(19u) && FON(1u) && !(FON(29u) && FON(23u))) { col[3][id.sw_xy()] = 0u; col[5][id.sw_xy()] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     if (FON(11u) && transfer != 0) lppD[id.sw_xy()] = 0u;
     float4 original = currColor.Load(int3(id.sw_xy(), 0));
-    donR[id.sw_xy()] = 0u;   // FG22: siempre (bypass sin registro valido; la captura lo lee tambien con BIDIR.off)
     if (reset) { initBypassRec(id.sw_xy()); result[id.sw_xy()] = original; return; }
     if (FON(10u)) {   // CUT_ON (interruptor)
     // Nova14: corte de camara que el juego no avisa (giro de 90 grados de una imagen a otra, cambio de plano en una
@@ -1962,7 +1977,7 @@ void composeA(uint3 id , uint lane ) {
             useS = useS && min(ad.x, min(ad.y, ad.z)) > SSTQ_A * max(ad.x, max(ad.y, ad.z)) && ad.z <= SSTQ_B * ad.x;
     }
         }
-    if (FON(2u)) {   // SSTS_ON (interruptor)
+    if (useS && FON(2u)) {   // OPT P4 (FG23d): veto puro. SSTS_ON (interruptor)
         // la busqueda (valida y de acuerdo consigo misma) dice otra luz: las rayas repetidas de un paso de cebra con la camara
         // girando enganan a la prueba de los tres sitios (en el mismo sitio de la pantalla una raya cae donde estaba otra),
         // pero la busqueda sigue a las rayas y ve que la luz no esta quieta
@@ -1974,11 +1989,12 @@ void composeA(uint3 id , uint lane ) {
             // aqui en P va a C con la misma luz -> es textura (pintura que se repite), no una sombra quieta ni una que se mueve
             float2 ma = motionLinear(x);
             if (dot(ma, ma) > SSTA_MV * SSTA_MV) {   // OPT A3: sin movimiento att es falso
-                float2 qa = x - ma;
-                 for (uint ia = 0; ia < SSTA_IT; ia++) qa = x - motionLinear(qa);
                 bool aC = peak(habs(lg3(lsC) - lg3(lpAtP(x + ma)))) < SST_T;
-                bool aP = peak(habs(lg3(lsP) - lg3(lpAtC(qa)))) < SST_T;
-                att = aC && aP;
+                if (aC) {   // OPT P5 (FG23d): sin aC, att = falso sin invertir el movimiento
+                    float2 qa = x - ma;
+                     for (uint ia = 0; ia < SSTA_IT; ia++) qa = x - motionLinear(qa);
+                    att = peak(habs(lg3(lsP) - lg3(lpAtC(qa)))) < SST_T;
+                }
             }
             if (att) useS = false;
         }
@@ -2015,12 +2031,12 @@ void composeA(uint3 id , uint lane ) {
     float4 gbase = lerp(gP, gC, wb);
     float3 Lb = lerp(LgP, LgC, wb);
     float3 gain = 1;   // OPT A6: la ganancia solo si la usa el relit
-    if (FON(21u) && (FON(24u) || useS)) gain = clamp((Lt + .03f) / (Lb + .03f), 1 / GMAX, GMAX);   // FG17Debug5 (GAIN.off; LTOPT.off: la luz optica no re-ilumina)
+    if (FON(20u) && FON(21u) && (FON(24u) || useS)) gain = clamp((Lt + .03f) / (Lb + .03f), 1 / GMAX, GMAX);   // FG17Debug5 (GAIN.off; LTOPT.off: la luz optica no re-ilumina)
     float4 relit = float4(gbase.sw_xyz() * gain, gbase.w);
     if (!FON(20u)) relit = og;   // FG17Debug5 (RELIT.off): geometria pura
     // --- confianza: la zona que cubre el pixel, y la de donde salen las muestras geometricas
     float trust = trustAt(x);
-    float trC = trustCAt(c), trP = trustPAt(p);
+    float trC = okC ? trustCAt(c) : 0.0f, trP = okP ? trustPAt(p) : 0.0f;   // OPT P3 (FG23d)
     float trS = max(trust, max((okC ? 1.0f : 0.0f) * trC * wb, (okP ? 1.0f : 0.0f) * trP * (1 - wb)));
     bool nvC = vC && !nearer(zsc, D), nvP = vP && !nearer(zsp, D);
     float sv1 = ((nvP && (nvC || !inC)) || (nvC && (nvP || !inP))) ? 1.0f : 0.0f;
@@ -2125,7 +2141,7 @@ void composeA(uint3 id , uint lane ) {
         uint dcl = ((nada && (vC || vP)) || holeS) ? 4u : (nada ? 0u : donor);
         bool vetoO = both > 0 && !bothS;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
         donR[id.sw_xy()] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (f32tof16(D) << 16);   // 32: registro valido
-    }
+    } else donR[id.sw_xy()] = 0u;   // OPT P2 (FG23d): sin BIDIR, registro vacio (antes lo ponia el inicio)
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;
     if (FON(1u)) {   // SXD_ON (interruptor)

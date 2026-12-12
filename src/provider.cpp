@@ -322,7 +322,7 @@ static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV",
     "BIDIR", "PROPC", "OKMV2", "COMPB2", "PDELANTE", "PBORDE", "PCAJA", "PHUECO", "PACEL",
     "IDHUECO", "IDC", "VALOPT", "BORDEID", "COVP", "OCUPA", "GEOLUZ"};   // FG22: bits 9..15 del banco 2   // FG21: 32+ = segundo banco (options bits 16+)   // FG20: SXDLUZ = bit 29 (antes el shader usaba el 30 y su .off no hacia nada), OPTID 30, ZIDENT 31   // FG19: + OCLU (26), HOLESGEO (27), HOLESEXIT (28), SXDLUZ (30)   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
 static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
-static bool gAgrupar = true, gSrcCache = true;   // FG23c: AGRUPAR.off / SOURCECACHE.off (solo proveedor)
+static bool gSrcCache = true;   // FG23c: SOURCECACHE.off (solo proveedor)
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
 constexpr UINT nInter = 15;
@@ -919,11 +919,10 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
         logmsg("interruptores: apagadas:%s (mascara %08x, banco 2 %04x); intermedios en la captura: %s", (off | off2) ? list : " ninguna", off, off2, inter ? "si" : "no");
     }
     gFeatOff = off; gFeatOff2 = off2 & 0xffffu; gInter = inter;
-    bool agr = !(sidePath("DeltaFG_interruptores\\AGRUPAR.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
     bool sca = !(sidePath("DeltaFG_interruptores\\SOURCECACHE.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    if (agr != gAgrupar || sca != gSrcCache || tick == 1)
-        logmsg("FG23c: agrupar ClearOcc+ClearZ y SplatOcc+SplatZ: %s; cache de source: %s", agr ? "si" : "no (AGRUPAR.off)", sca ? "si" : "no (SOURCECACHE.off)");
-    gAgrupar = agr; gSrcCache = sca;
+    if (sca != gSrcCache || tick == 1)
+        logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
+    gSrcCache = sca;
 }
 static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) {
     UINT W = UINT(cd.Width), H = cd.Height;
@@ -1593,29 +1592,13 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         TS(6);
         if (zpass) {   // la geometria del juego llevada al instante de esta fase (con perspectiva) y su relleno
-            if (gAgrupar) {   // FG23c (P1): occ y lvZ/covP/ownC/ownP son recursos distintos; occ solo lo leen Evid y composeA
-                cmd->SetPipelineState(h->pso[ClearOcc]);
-                dispatchSize(cmd, a.zw[0], a.zh[0]);
-                cmd->SetPipelineState(h->pso[ClearZ]);
-                dispatchZ(cmd, a, 0);
-                uavBarrier(cmd);
-                TS(7);   // con AGRUPAR: TS6-TS7 = los dos borrados, TS7-TS15 = SplatOcc + SplatZ
-                cmd->SetPipelineState(h->pso[SplatOcc]);
-                dispatchSize(cmd, a.zw[0], a.zh[0]);
-                cmd->SetPipelineState(h->pso[SplatZ]);
-                dispatchZ(cmd, a, 0);
-                uavBarrier(cmd);
-            } else {
-            run(ClearOcc, a.zw[0], a.zh[0]);   // ocupacion de P con la distancia en el instante t
-            run(SplatOcc, a.zw[0], a.zh[0]);
-            TS(7);
+            TS(7);   // FG23d (P1): occ fusionado en ClearZ/SplatZ; su coste pasa al tramo splatZ
             cmd->SetPipelineState(h->pso[ClearZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
             cmd->SetPipelineState(h->pso[SplatZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
-            }
             TS(15);
             cmd->SetPipelineState(h->pso[SplatV]);
             dispatchZ(cmd, a, 0);

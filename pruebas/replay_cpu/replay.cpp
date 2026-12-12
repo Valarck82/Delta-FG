@@ -319,7 +319,6 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     }
     uint contested = 0;
     if (zpass) {
-        dispatchPlain(clearOcc, zw[0], zh[0]); dispatchPlain(splatOcc, zw[0], zh[0]);
         pc(0, 0, 0, 7); dispatchPlain(clearZ, zw[0], zh[0]); dispatchPlain(splatZ, zw[0], zh[0]);
         if (g_stats) {   // carrera de splatV: celdas cuyo resultado depende del orden de los escritores
             auto V0 = sLV[0].v, A0 = sLA[0].v;
