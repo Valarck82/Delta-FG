@@ -181,6 +181,7 @@ static Store<float2> sMV[2];
 static Store<float> sZ[2], sLum[2][7];
 static std::vector<uint64_t> sOwnC, sOwnP, sCovP;   // FG21
 static Store<uint> sDonR;
+static Store<uint> sCS[2]; static Store<float4> sCZ, sCF;   // FG28 (CORR)
 static Store<uint> sCen[2][7], sFA[7], sFB[7], sHint, sFT, sHT, sFR[3], sFRB[3], sLZ[8], sLV[8], sLA[8], sOcc, sSelA, sSelB, sVecH,
     sEv[4], sTrT, sTrC, sTrP, sCol[6], sRec[4], sShK, sQa, sQb, sQc, sQd, sShZ, sShF, sN0, sN1, sShL, sLppD;
 static void pc(uint l, uint it, uint r, uint top) { level = l; iter = it; radius = r; lastLevel = top; }
@@ -199,6 +200,7 @@ static void allocate() {
         sFA[l].make(w, h); sFB[l].make(w, h); if (l < 3) { sFR[l].make(w, h); sFRB[l].make(w, h); } w = (w + 1) / 2; h = (h + 1) / 2; }
       sHint.make(lw[0], lh[0]); sFT.make(lw[0], lh[0]); sHT.make(lw[0], lh[0]); }
     sOwnC.assign((size_t)Rw * Rh, 0); sOwnP.assign((size_t)Rw * Rh, 0); sCovP.assign((size_t)Rw * Rh, 0); sDonR.make(W, H);
+    sCS[0].make(Rw, Rh); sCS[1].make(Rw, Rh); sCZ.make(Rw, Rh); sCF.make(Rw, Rh);   // FG28 (CORR)
     for (int s = 0; s < 2; s++) { sColor[s].make(W, H); sClean[s].make(W, H); sMV[s].make(Rw, Rh); sZ[s].make(Zw, Zh); }
 }
 static void bindAll(int i) {   // tabla de descriptores del hueco i (createImages)
@@ -221,6 +223,7 @@ static void bindAll(int i) {   // tabla de descriptores del hueco i (createImage
     sLppC.rw(lppC); sLppD.rw(lppD);
     ownC.data = sOwnC.data(); ownC.n = sOwnC.size(); ownP.data = sOwnP.data(); ownP.n = sOwnP.size();
     covP.data = sCovP.data(); covP.n = sCovP.size(); sDonR.rw(donR);
+    sCS[0].rw(corrS[0]); sCS[1].rw(corrS[1]); sCZ.rw(corrZ); sCF.rw(corrF);   // FG28 (CORR)
 }
 // ---------------------------------------------------------------- utilidades de prueba
 static void poisonU(Store<uint> &s, std::mt19937 &r) { for (auto &v : s.v) v = r(); }
@@ -320,6 +323,12 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     uint contested = 0;
     if (zpass) {
         pc(0, 0, 0, 7); dispatchPlain(clearZ, zw[0], zh[0]); dispatchPlain(splatZ, zw[0], zh[0]);
+        {   // FG28 (CORR): z observada, JFA (pasos 256..1), reunion; antes de splatV (transportP) y de composeA (relleno)
+            pc(0, 0, 0, 0); dispatchPlain(corrSeed, zw[0], zh[0]);
+            uint np = 0; for (uint st = 256; st >= 1; st /= 2) { pc(0, np, st, 0); dispatchPlain(corrJfa, zw[0], zh[0]); np++; }
+            pc(0, np, 0, 0); dispatchPlain(corrGather, zw[0], zh[0]);
+            pc(0, 0, 0, 7);
+        }
         if (g_stats) {   // carrera de splatV: celdas cuyo resultado depende del orden de los escritores
             auto V0 = sLV[0].v, A0 = sLA[0].v;
             dispatchPlain(splatV, zw[0], zh[0], 8, 8, 0); auto Vf = sLV[0].v, Af = sLA[0].v;
@@ -387,6 +396,9 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     if (getenv("FG_DUMP_LV") && zpass) {   // FG27: ocupacion de P y clave/vector/A del splat de C (rejilla del render)
         auto dmp = [&](const char *n, Store<uint> &st) { FILE *f = fopen((g_outDir + "/" + n + "_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(st.v.data(), 4, st.v.size(), f); fclose(f); };
         dmp("occ", sOcc); dmp("lvZ", sLZ[0]); dmp("lvV", sLV[0]); dmp("lvA", sLA[0]);
+    }
+    if (getenv("FG_DUMP_CORR") && zpass) {   // FG28: campo final (re, im, valido, distancia)
+        FILE *f = fopen((g_outDir + "/corrF_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sCF.v.data(), 16, sCF.v.size(), f); fclose(f);
     }
     if (getenv("FG_DUMP_DON") && zpass) {   // FG21: registro de donante de esta pareja (clase, veto, D)
         FILE *f = fopen((g_outDir + "/don_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sDonR.v.data(), 4, sDonR.v.size(), f); fclose(f);

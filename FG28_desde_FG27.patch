@@ -1,0 +1,657 @@
+--- /home/claude/work/fg27/src/deltanova.hlsl	2026-12-11 00:55:04.619256865 -0400
++++ src/deltanova.hlsl	2026-12-11 02:42:59.595830022 -0400
+@@ -79,6 +79,9 @@
+ RWStructuredBuffer<uint64_t> ownC : register(u0, space2);   // propietario de la capa C en t: clave en t | indice de origen
+ RWStructuredBuffer<uint64_t> ownP : register(u1, space2);   // propietario de la capa P en t: clave en t | clase | indice
+ RWStructuredBuffer<uint64_t> covP : register(u2, space2);   // cobertura en P: escritor de C (cercania en C | indice)
++RWTexture2D<uint>   corrS[2] : register(u4, space2);    // FG28 (CORR): donante observado mas cercano (JFA; indice de celda de P)
++RWTexture2D<float4> corrZ    : register(u6, space2);    // FG28 (CORR): razon compleja observada en las celdas de P que C ve
++RWTexture2D<float4> corrF    : register(u7, space2);    // FG28 (CORR): campo final (re, im, valido, distancia al donante)
+ RWTexture2D<uint>  donR     : register(u3, space2);   // registro de donante por pixel: clase (0-2), veto (3), D f16 (16-31)
+ SamplerState linearClamp : register(s0);
+ SamplerState pointClamp  : register(s1);
+@@ -712,6 +715,123 @@
+         }
+     }
+ }
++// FG28 (CORR): modelo unico de correspondencia P->C. El desplazamiento P->C de un punto de P es -z * m (m: su movimiento
++// P-1->P; z: numero complejo, escala y giro). z se mide donde C ve el punto (su escritor de C: z = vC / m) y se lleva a
++// lo que solo ve P desde los donantes observados de su misma superficie mas cercanos. Sustituye a la razon de tiempos
++// del juego (transporte) y a la razon 1 (relleno), que en las 14 capturas fallaban hasta un factor 2.
++#define CORR_S 320.0      // en la distancia del JFA, 10 % de cercania = 32 celdas
++#define CORR_MAXD 192.0   // sin donante de su superficie a menos de esto (celdas): sin autoridad
++float2 cmul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
++float2 cdivz(float2 a, float2 b) { float d = max(dot(b, b), 1e-12); return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / d; }
++bool corrOnT() { return bidir() && (flags & 2048u) != 0; }
++bool corrOnR() { return bidir() && (flags & 4096u) != 0; }
++bool corrAny() { return bidir() && (flags & 6144u) != 0; }
++float corrLogZ(uint2 c, uint2 R) {
++    float2 toScreen = float2(size) / float2(R);
++    return log(max(closeness(prevDepth, (float2(c) + .5) * toScreen), 1e-12));
++}
++float corrDist(uint2 p, float lzp, uint s, uint2 R) {
++    if (s == 0xffffffffu) return 1e30;
++    uint2 c = uint2(s % R.x, s / R.x);
++    float2 d = float2(c) - float2(p);
++    float dz = CORR_S * (corrLogZ(c, R) - lzp);
++    return dot(d, d) + dz * dz;
++}
++[numthreads(8, 8, 1)]
++void corrSeed(uint3 id : SV_DispatchThreadID) {   // z observada (despues de splatZ: covP completo)
++    uint2 R = grid();
++    if (any(id.xy >= R)) return;
++    corrZ[id.xy] = float4(0, 0, 0, 0);
++    corrS[0][id.xy] = 0xffffffffu;
++    if (!corrAny()) return;
++    float2 toScreen = float2(size) / float2(R);
++    float2 sq = (float2(id.xy) + .5) * toScreen;
++    float cPq = closeness(prevDepth, sq);
++    if (!(cPq > 1e-6)) return;
++    uint64_t cv = covP[id.y * R.x + id.x];
++    if (cv == 0) return;
++    float cO = asfloat(uint(cv >> 32));
++    if (!(FON2(13u) ? abs(cPq - cO) <= ZSEP * cPq : (cPq >= cO / BD_IDR && cPq <= cO * BD_IDR))) return;   // como transportP
++    float2 m = prevMotionAt(sq);
++    if (length(m) < 8 * toScreen.x) return;   // sin movimiento propio la razon no se define
++    uint ri = uint(cv & 0xffffffffu);
++    float2 vr, sCr;
++    uint kr2;
++    float br;
++    source(int2(ri % R.x, ri / R.x), R, vr, kr2, br, sCr);
++    float2 z = cdivz(vr, m);
++    float a = length(z);
++    if (!(a > .125 && a < 8)) return;
++    corrZ[id.xy] = float4(z.x, z.y, 1, 0);
++    corrS[0][id.xy] = id.y * R.x + id.x;
++}
++[numthreads(8, 8, 1)]
++void corrJfa(uint3 id : SV_DispatchThreadID) {   // radius = paso (celdas); iter = numero de pase (origen = iter & 1)
++    uint2 R = grid();
++    if (any(id.xy >= R)) return;
++    uint src = iter & 1u;
++    float lzp = corrLogZ(id.xy, R);
++    uint best = corrS[src][id.xy];
++    float bd = corrDist(id.xy, lzp, best, R);
++    int st = int(radius);
++    [unroll] for (int dy = -1; dy <= 1; dy++)
++        [unroll] for (int dx = -1; dx <= 1; dx++) {
++            if (dx == 0 && dy == 0) continue;
++            int2 n = int2(id.xy) + int2(dx, dy) * st;
++            if (any(n < 0) || any(n >= int2(R))) continue;
++            uint sn = corrS[src][uint2(n)];
++            float d = corrDist(id.xy, lzp, sn, R);
++            if (d < bd) { bd = d; best = sn; }
++        }
++    corrS[1 - src][id.xy] = best;
++}
++[numthreads(8, 8, 1)]
++void corrGather(uint3 id : SV_DispatchThreadID) {   // iter = numero de pases del JFA (donde quedo)
++    uint2 R = grid();
++    if (any(id.xy >= R)) return;
++    float4 own = corrZ[id.xy];
++    if (own.z > 0) { corrF[id.xy] = float4(own.x, own.y, 1, 0); return; }
++    corrF[id.xy] = float4(0, 0, 0, 0);
++    if (!corrAny()) return;
++    uint fin = iter & 1u;
++    uint s0 = corrS[fin][id.xy];
++    if (s0 == 0xffffffffu) return;
++    float lzp = corrLogZ(id.xy, R);
++    if (lzp < -20) return;
++    float r = max(4.0, length(float2(uint2(s0 % R.x, s0 / R.x)) - float2(id.xy)));
++    if (r > CORR_MAXD) return;
++    float lm[25], an[25];
++    uint n = 0;
++    [loop] for (int j = 0; j < 25; j++) {
++        float2 o = float2(float(j % 5) - 2, float(j / 5) - 2) * (.5 * r);
++        int2 g = clamp(int2(round(float2(id.xy) + o)), int2(0, 0), int2(R) - 1);
++        uint sj = corrS[fin][uint2(g)];
++        if (sj == 0xffffffffu) continue;
++        uint2 c = uint2(sj % R.x, sj / R.x);
++        if (abs(corrLogZ(c, R) - lzp) >= .1) continue;   // otra superficie
++        float2 z = corrZ[c].xy;
++        lm[n] = log(length(z)); an[n] = atan2(z.y, z.x); n++;
++    }
++    if (n == 0) return;
++    [loop] for (uint a = 1; a < n; a++) {
++        float v1 = lm[a], v2 = an[a];
++        int b = int(a) - 1;
++        [loop] while (b >= 0 && lm[b] > v1) { lm[b + 1] = lm[b]; b--; }
++        lm[b + 1] = v1;
++        b = int(a) - 1;
++        [loop] while (b >= 0 && an[b] > v2) { an[b + 1] = an[b]; b--; }
++        an[b + 1] = v2;
++    }
++    float L = (n & 1u) != 0 ? lm[n / 2] : .5 * (lm[n / 2 - 1] + lm[n / 2]);
++    float G = (n & 1u) != 0 ? an[n / 2] : .5 * (an[n / 2 - 1] + an[n / 2]);
++    corrF[id.xy] = float4(exp(L) * cos(G), exp(L) * sin(G), 1, r);
++}
++float2 corrMotionAt(float2 pos) {   // FG28 (CORRR): movimiento de P llevado a P->C (si hay campo); si no, el de FG27
++    float2 mp = prevMotionAt(pos);
++    if (!corrOnR()) return mp;
++    float4 f = corrF[gridCell(pos, grid())];
++    return f.z > 0 ? cmul(f.xy, mp) : mp;
++}
+ // FG26 (VELP): la velocidad con la que se lleva P hacia t es la de SU superficie entre P y C, medida en los puntos de esa
+ // superficie que C si ve (sus escritores de C: desplazamiento real P->C), no la de P-1->P por la razon de tiempos. En NTE
+ // (45957, vista lateral a 176 km/h) el suelo se movio P-1->P un 25-37 % mas que P->C: con la recta de P el fondo que
+@@ -821,7 +941,11 @@
+     bool cal = false;   // FG26 (VELP)
+     float lamQ = 1;
+     uint lcode = 0u;
+-    if (velp && kr * lm >= 8) {
++    float4 cz = corrF[uint2(q)];
++    bool corr = corrOnT() && cz.z > 0;   // FG28 (CORRT): con campo manda la correspondencia
++    float2 mE = corr ? cmul(cz.xy, m) / kr : m;   // movimiento equivalente: kr * mE = z * m
++    if (corr) { cal = true; lcode = 73u; lamQ = 1; }
++    if (velp && !corr && kr * lm >= 8) {
+         float lam = 1;
+         if (nL > 0) { lam = lsum / float(nL); cal = true; if (nLb > nL) return; }   // no siguen ni la recta calibrada
+         else if (nLb > 0) return;
+@@ -838,7 +962,7 @@
+     // pasa, mientras siga en ella: profundidad continua y mismo sentido), en pasos de <= 48 px; donde la deja (poste
+     // estrecho, borde de pantalla) sigue recta: sin evidencia no se cambia nada. La razon con la recta viaja como la
+     // de VELP. flags bit 10 (TRAY.off)
+-    if (velp && !cal && (flags & 1024u) == 0 && kr * lm >= 32) {
++    if (velp && !corr && !cal && (flags & 1024u) == 0 && kr * lm >= 32) {
+         float2 pos = sq, vel = m, acc = float2(0, 0);
+         float zprev = cPq, tau = 0;
+         bool on = true, moved = false;
+@@ -876,7 +1000,7 @@
+     [loop] for (uint is = 0; is <= 8; is++) {
+         if (is > 0 && (!FON2(8u) || cal)) break;   // FG26 (VELP): calibrada, sin busqueda de aceleracion
+         float sk = cal ? lamQ : (is == 0 ? 1.0 : 1.0 + .25 * float(is));   // 1, 1.25 .. 3
+-        float2 xs = sq - sk * kr * m;
++        float2 xs = sq - sk * kr * mE;
+         if (any(xs < 0) || any(xs >= float2(size))) { cls = 2u; sc = cal ? lcode : uint(round((sk - 1) * 16)); break; }
+         float zc = closeness(currDepth, xs);
+         bool accepted = zc > cCe * (1 + ZSEP) + 1e-6;
+@@ -887,7 +1011,7 @@
+     }
+     if (cls == 0u) return;
+     float kt = t * kr * (cal ? lamQ : (1 + float(sc) / 16));
+-    float2 xt = sq - kt * m;
++    float2 xt = sq - kt * mE;
+     uint key = keyAtT(rho * cPq, cPq, t);
+     uint lo = (cls << 30) | (velp ? ((cal ? sc : sc / 4u) << 23) : (((nGood > 0 ? 1u : 0u) << 29) | (sc << 23))) | uint(q.y * int(R.x) + q.x);
+     uint64_t me = (uint64_t(key) << 32) | uint64_t(lo);
+@@ -900,7 +1024,8 @@
+             if (any(n >= int2(R))) continue;
+             float2 sn = (float2(n) + .5) * toScreen;
+             if (abs(closeness(prevDepth, sn) - cPq) > ZSEP * cPq) continue;
+-            float2 xn = sn - kt * prevMotionAt(sn);
++            float4 czn = corrF[uint2(n)];
++            float2 xn = sn - kt * (corr ? cmul(czn.z > 0 ? czn.xy : cz.xy, prevMotionAt(sn)) / kr : prevMotionAt(sn));
+             lo2 = min(lo2, xn); hi2 = max(hi2, xn);
+         }
+     }
+@@ -1288,8 +1413,10 @@
+             float2 sq = (float2(int2(qi % R.x, qi / R.x)) + .5) * toScreen;
+             float2 m = prevMotionAt(sq);
+             float kr = kRatio();
+-            float2 pp = x + t * kr * velpF(lo) * m;   // FG26 (VELP)
+-            xsP = pp - kr * velpF(lo) * m;   // FG26 (UNILAT): donde esta ese punto en C   // el punto de P que el propietario lleva a x
++            float4 czo = corrF[uint2(qi % R.x, qi / R.x)];
++            float2 wo = (corrOnT() && czo.z > 0) ? cmul(czo.xy, m) : kr * velpF(lo) * m;   // FG28 (CORRT)
++            float2 pp = x + t * wo;   // FG26 (VELP)
++            xsP = pp - wo;   // FG26 (UNILAT): donde esta ese punto en C   // el punto de P que el propietario lleva a x
+             float cPq = closeness(prevDepth, sq);
+             DPd = keyZ(kP);
+             bool ok = all(pp >= 0) && all(pp <= float2(size)) && abs(closeness(prevDepth, pp) - cPq) <= ZSEP * cPq;   // identidad en P
+@@ -1389,9 +1516,9 @@
+     if (key != 0 && !got && !pWin) {   // hueco: el punto de P cuyo propio movimiento lo trae aqui
+ #endif
+         float2 vh = v;
+-        [unroll] for (uint k = 0; k < 3; k++) vh = prevMotionAt(x + A * vh);
++        [unroll] for (uint k = 0; k < 3; k++) vh = corrMotionAt(x + A * vh);   // FG28 (CORRR)
+         float2 p2 = x + A * vh;
+-        bool conv = length(prevMotionAt(p2) - vh) < 1.5 + .05 * length(vh);
++        bool conv = length(corrMotionAt(p2) - vh) < 1.5 + .05 * length(vh);
+         bool pin2 = all(p2 >= 0) && all(p2 <= float2(size));
+         if (pin2 && conv) {
+ 
+@@ -1473,7 +1600,7 @@
+             }
+         }
+     }
+-    if (!okmv2 && !pWin) {   // FG27: OKMV en el nucleo (sin interruptor; camino sin BIDIR)
++    if (!okmv2 && !pWin && (flags & 8192u) == 0) {   // FG27: OKMV en el nucleo (sin interruptor; camino sin BIDIR); FG28: flags bit 13 = SOLO INTERPOLADOR
+     // lo que P muestra en p tiene que haberse movido en la direccion del punto (el suelo que se acerca, algo menos por la
+     // perspectiva). La rueda que lo tapaba en P va con la camara y casi no se mueve: P no vale (rueda duplicada en el tunel
+     // a 4x: la profundidad de la rueda y del suelo que tapa es casi la misma)
+--- /home/claude/work/fg27/src/debug_provenance.hlsl	2026-12-11 00:56:22.817076736 -0400
++++ src/debug_provenance.hlsl	2026-12-11 02:42:59.597072304 -0400
+@@ -79,6 +79,9 @@
+ RWStructuredBuffer<uint64_t> ownC : register(u0, space2);   // propietario de la capa C en t: clave en t | indice de origen
+ RWStructuredBuffer<uint64_t> ownP : register(u1, space2);   // propietario de la capa P en t: clave en t | clase | indice
+ RWStructuredBuffer<uint64_t> covP : register(u2, space2);   // cobertura en P: escritor de C (cercania en C | indice)
++RWTexture2D<uint>   corrS[2] : register(u4, space2);    // FG28 (CORR): donante observado mas cercano (JFA; indice de celda de P)
++RWTexture2D<float4> corrZ    : register(u6, space2);    // FG28 (CORR): razon compleja observada en las celdas de P que C ve
++RWTexture2D<float4> corrF    : register(u7, space2);    // FG28 (CORR): campo final (re, im, valido, distancia al donante)
+ RWTexture2D<uint>  donR     : register(u3, space2);   // registro de donante por pixel: clase (0-2), veto (3), D f16 (16-31)
+ RWTexture2D<uint> dbg[5] : register(u103, space1); // final weights, gP, gC, P offset, C offset (debug only)
+ SamplerState linearClamp : register(s0);
+@@ -713,6 +716,123 @@
+         }
+     }
+ }
++// FG28 (CORR): modelo unico de correspondencia P->C. El desplazamiento P->C de un punto de P es -z * m (m: su movimiento
++// P-1->P; z: numero complejo, escala y giro). z se mide donde C ve el punto (su escritor de C: z = vC / m) y se lleva a
++// lo que solo ve P desde los donantes observados de su misma superficie mas cercanos. Sustituye a la razon de tiempos
++// del juego (transporte) y a la razon 1 (relleno), que en las 14 capturas fallaban hasta un factor 2.
++#define CORR_S 320.0      // en la distancia del JFA, 10 % de cercania = 32 celdas
++#define CORR_MAXD 192.0   // sin donante de su superficie a menos de esto (celdas): sin autoridad
++float2 cmul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
++float2 cdivz(float2 a, float2 b) { float d = max(dot(b, b), 1e-12); return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / d; }
++bool corrOnT() { return bidir() && (flags & 2048u) != 0; }
++bool corrOnR() { return bidir() && (flags & 4096u) != 0; }
++bool corrAny() { return bidir() && (flags & 6144u) != 0; }
++float corrLogZ(uint2 c, uint2 R) {
++    float2 toScreen = float2(size) / float2(R);
++    return log(max(closeness(prevDepth, (float2(c) + .5) * toScreen), 1e-12));
++}
++float corrDist(uint2 p, float lzp, uint s, uint2 R) {
++    if (s == 0xffffffffu) return 1e30;
++    uint2 c = uint2(s % R.x, s / R.x);
++    float2 d = float2(c) - float2(p);
++    float dz = CORR_S * (corrLogZ(c, R) - lzp);
++    return dot(d, d) + dz * dz;
++}
++[numthreads(8, 8, 1)]
++void corrSeed(uint3 id : SV_DispatchThreadID) {   // z observada (despues de splatZ: covP completo)
++    uint2 R = grid();
++    if (any(id.xy >= R)) return;
++    corrZ[id.xy] = float4(0, 0, 0, 0);
++    corrS[0][id.xy] = 0xffffffffu;
++    if (!corrAny()) return;
++    float2 toScreen = float2(size) / float2(R);
++    float2 sq = (float2(id.xy) + .5) * toScreen;
++    float cPq = closeness(prevDepth, sq);
++    if (!(cPq > 1e-6)) return;
++    uint64_t cv = covP[id.y * R.x + id.x];
++    if (cv == 0) return;
++    float cO = asfloat(uint(cv >> 32));
++    if (!(FON2(13u) ? abs(cPq - cO) <= ZSEP * cPq : (cPq >= cO / BD_IDR && cPq <= cO * BD_IDR))) return;   // como transportP
++    float2 m = prevMotionAt(sq);
++    if (length(m) < 8 * toScreen.x) return;   // sin movimiento propio la razon no se define
++    uint ri = uint(cv & 0xffffffffu);
++    float2 vr, sCr;
++    uint kr2;
++    float br;
++    source(int2(ri % R.x, ri / R.x), R, vr, kr2, br, sCr);
++    float2 z = cdivz(vr, m);
++    float a = length(z);
++    if (!(a > .125 && a < 8)) return;
++    corrZ[id.xy] = float4(z.x, z.y, 1, 0);
++    corrS[0][id.xy] = id.y * R.x + id.x;
++}
++[numthreads(8, 8, 1)]
++void corrJfa(uint3 id : SV_DispatchThreadID) {   // radius = paso (celdas); iter = numero de pase (origen = iter & 1)
++    uint2 R = grid();
++    if (any(id.xy >= R)) return;
++    uint src = iter & 1u;
++    float lzp = corrLogZ(id.xy, R);
++    uint best = corrS[src][id.xy];
++    float bd = corrDist(id.xy, lzp, best, R);
++    int st = int(radius);
++    [unroll] for (int dy = -1; dy <= 1; dy++)
++        [unroll] for (int dx = -1; dx <= 1; dx++) {
++            if (dx == 0 && dy == 0) continue;
++            int2 n = int2(id.xy) + int2(dx, dy) * st;
++            if (any(n < 0) || any(n >= int2(R))) continue;
++            uint sn = corrS[src][uint2(n)];
++            float d = corrDist(id.xy, lzp, sn, R);
++            if (d < bd) { bd = d; best = sn; }
++        }
++    corrS[1 - src][id.xy] = best;
++}
++[numthreads(8, 8, 1)]
++void corrGather(uint3 id : SV_DispatchThreadID) {   // iter = numero de pases del JFA (donde quedo)
++    uint2 R = grid();
++    if (any(id.xy >= R)) return;
++    float4 own = corrZ[id.xy];
++    if (own.z > 0) { corrF[id.xy] = float4(own.x, own.y, 1, 0); return; }
++    corrF[id.xy] = float4(0, 0, 0, 0);
++    if (!corrAny()) return;
++    uint fin = iter & 1u;
++    uint s0 = corrS[fin][id.xy];
++    if (s0 == 0xffffffffu) return;
++    float lzp = corrLogZ(id.xy, R);
++    if (lzp < -20) return;
++    float r = max(4.0, length(float2(uint2(s0 % R.x, s0 / R.x)) - float2(id.xy)));
++    if (r > CORR_MAXD) return;
++    float lm[25], an[25];
++    uint n = 0;
++    [loop] for (int j = 0; j < 25; j++) {
++        float2 o = float2(float(j % 5) - 2, float(j / 5) - 2) * (.5 * r);
++        int2 g = clamp(int2(round(float2(id.xy) + o)), int2(0, 0), int2(R) - 1);
++        uint sj = corrS[fin][uint2(g)];
++        if (sj == 0xffffffffu) continue;
++        uint2 c = uint2(sj % R.x, sj / R.x);
++        if (abs(corrLogZ(c, R) - lzp) >= .1) continue;   // otra superficie
++        float2 z = corrZ[c].xy;
++        lm[n] = log(length(z)); an[n] = atan2(z.y, z.x); n++;
++    }
++    if (n == 0) return;
++    [loop] for (uint a = 1; a < n; a++) {
++        float v1 = lm[a], v2 = an[a];
++        int b = int(a) - 1;
++        [loop] while (b >= 0 && lm[b] > v1) { lm[b + 1] = lm[b]; b--; }
++        lm[b + 1] = v1;
++        b = int(a) - 1;
++        [loop] while (b >= 0 && an[b] > v2) { an[b + 1] = an[b]; b--; }
++        an[b + 1] = v2;
++    }
++    float L = (n & 1u) != 0 ? lm[n / 2] : .5 * (lm[n / 2 - 1] + lm[n / 2]);
++    float G = (n & 1u) != 0 ? an[n / 2] : .5 * (an[n / 2 - 1] + an[n / 2]);
++    corrF[id.xy] = float4(exp(L) * cos(G), exp(L) * sin(G), 1, r);
++}
++float2 corrMotionAt(float2 pos) {   // FG28 (CORRR): movimiento de P llevado a P->C (si hay campo); si no, el de FG27
++    float2 mp = prevMotionAt(pos);
++    if (!corrOnR()) return mp;
++    float4 f = corrF[gridCell(pos, grid())];
++    return f.z > 0 ? cmul(f.xy, mp) : mp;
++}
+ // FG26 (VELP): la velocidad con la que se lleva P hacia t es la de SU superficie entre P y C, medida en los puntos de esa
+ // superficie que C si ve (sus escritores de C: desplazamiento real P->C), no la de P-1->P por la razon de tiempos. En NTE
+ // (45957, vista lateral a 176 km/h) el suelo se movio P-1->P un 25-37 % mas que P->C: con la recta de P el fondo que
+@@ -822,7 +942,11 @@
+     bool cal = false;   // FG26 (VELP)
+     float lamQ = 1;
+     uint lcode = 0u;
+-    if (velp && kr * lm >= 8) {
++    float4 cz = corrF[uint2(q)];
++    bool corr = corrOnT() && cz.z > 0;   // FG28 (CORRT): con campo manda la correspondencia
++    float2 mE = corr ? cmul(cz.xy, m) / kr : m;   // movimiento equivalente: kr * mE = z * m
++    if (corr) { cal = true; lcode = 73u; lamQ = 1; }
++    if (velp && !corr && kr * lm >= 8) {
+         float lam = 1;
+         if (nL > 0) { lam = lsum / float(nL); cal = true; if (nLb > nL) return; }   // no siguen ni la recta calibrada
+         else if (nLb > 0) return;
+@@ -839,7 +963,7 @@
+     // pasa, mientras siga en ella: profundidad continua y mismo sentido), en pasos de <= 48 px; donde la deja (poste
+     // estrecho, borde de pantalla) sigue recta: sin evidencia no se cambia nada. La razon con la recta viaja como la
+     // de VELP. flags bit 10 (TRAY.off)
+-    if (velp && !cal && (flags & 1024u) == 0 && kr * lm >= 32) {
++    if (velp && !corr && !cal && (flags & 1024u) == 0 && kr * lm >= 32) {
+         float2 pos = sq, vel = m, acc = float2(0, 0);
+         float zprev = cPq, tau = 0;
+         bool on = true, moved = false;
+@@ -877,7 +1001,7 @@
+     [loop] for (uint is = 0; is <= 8; is++) {
+         if (is > 0 && (!FON2(8u) || cal)) break;   // FG26 (VELP): calibrada, sin busqueda de aceleracion
+         float sk = cal ? lamQ : (is == 0 ? 1.0 : 1.0 + .25 * float(is));   // 1, 1.25 .. 3
+-        float2 xs = sq - sk * kr * m;
++        float2 xs = sq - sk * kr * mE;
+         if (any(xs < 0) || any(xs >= float2(size))) { cls = 2u; sc = cal ? lcode : uint(round((sk - 1) * 16)); break; }
+         float zc = closeness(currDepth, xs);
+         bool accepted = zc > cCe * (1 + ZSEP) + 1e-6;
+@@ -888,7 +1012,7 @@
+     }
+     if (cls == 0u) return;
+     float kt = t * kr * (cal ? lamQ : (1 + float(sc) / 16));
+-    float2 xt = sq - kt * m;
++    float2 xt = sq - kt * mE;
+     uint key = keyAtT(rho * cPq, cPq, t);
+     uint lo = (cls << 30) | (velp ? ((cal ? sc : sc / 4u) << 23) : (((nGood > 0 ? 1u : 0u) << 29) | (sc << 23))) | uint(q.y * int(R.x) + q.x);
+     uint64_t me = (uint64_t(key) << 32) | uint64_t(lo);
+@@ -901,7 +1025,8 @@
+             if (any(n >= int2(R))) continue;
+             float2 sn = (float2(n) + .5) * toScreen;
+             if (abs(closeness(prevDepth, sn) - cPq) > ZSEP * cPq) continue;
+-            float2 xn = sn - kt * prevMotionAt(sn);
++            float4 czn = corrF[uint2(n)];
++            float2 xn = sn - kt * (corr ? cmul(czn.z > 0 ? czn.xy : cz.xy, prevMotionAt(sn)) / kr : prevMotionAt(sn));
+             lo2 = min(lo2, xn); hi2 = max(hi2, xn);
+         }
+     }
+@@ -1288,8 +1413,10 @@
+             float2 sq = (float2(int2(qi % R.x, qi / R.x)) + .5) * toScreen;
+             float2 m = prevMotionAt(sq);
+             float kr = kRatio();
+-            float2 pp = x + t * kr * velpF(lo) * m;   // FG26 (VELP)
+-            xsP = pp - kr * velpF(lo) * m;   // FG26 (UNILAT): donde esta ese punto en C   // el punto de P que el propietario lleva a x
++            float4 czo = corrF[uint2(qi % R.x, qi / R.x)];
++            float2 wo = (corrOnT() && czo.z > 0) ? cmul(czo.xy, m) : kr * velpF(lo) * m;   // FG28 (CORRT)
++            float2 pp = x + t * wo;   // FG26 (VELP)
++            xsP = pp - wo;   // FG26 (UNILAT): donde esta ese punto en C   // el punto de P que el propietario lleva a x
+             float cPq = closeness(prevDepth, sq);
+             DPd = keyZ(kP);
+             bool ok = all(pp >= 0) && all(pp <= float2(size)) && abs(closeness(prevDepth, pp) - cPq) <= ZSEP * cPq;   // identidad en P
+@@ -1389,9 +1516,9 @@
+     if (key != 0 && !got && !pWin) {   // hueco: el punto de P cuyo propio movimiento lo trae aqui
+ #endif
+         float2 vh = v;
+-        [unroll] for (uint k = 0; k < 3; k++) vh = prevMotionAt(x + A * vh);
++        [unroll] for (uint k = 0; k < 3; k++) vh = corrMotionAt(x + A * vh);   // FG28 (CORRR)
+         float2 p2 = x + A * vh;
+-        bool conv = length(prevMotionAt(p2) - vh) < 1.5 + .05 * length(vh);
++        bool conv = length(corrMotionAt(p2) - vh) < 1.5 + .05 * length(vh);
+         bool pin2 = all(p2 >= 0) && all(p2 <= float2(size));
+         if (pin2 && conv) {
+ 
+@@ -1473,7 +1600,7 @@
+             }
+         }
+     }
+-    if (!okmv2 && !pWin) {   // FG27: OKMV en el nucleo (sin interruptor; camino sin BIDIR)
++    if (!okmv2 && !pWin && (flags & 8192u) == 0) {   // FG27: OKMV en el nucleo (sin interruptor; camino sin BIDIR); FG28: flags bit 13 = SOLO INTERPOLADOR
+     // lo que P muestra en p tiene que haberse movido en la direccion del punto (el suelo que se acerca, algo menos por la
+     // perspectiva). La rueda que lo tapaba en P va con la camara y casi no se mueve: P no vale (rueda duplicada en el tunel
+     // a 4x: la profundidad de la rueda y del suelo que tapa es casi la misma)
+--- /home/claude/work/fg27/src/provider.cpp	2026-12-11 01:05:09.255463010 -0400
++++ src/provider.cpp	2026-12-11 02:43:54.476946233 -0400
+@@ -55,6 +55,9 @@
+ #include "pass_shnear1.h"
+ #include "pass_shfill.h"
+ #include "pass_shmin.h"
++#include "pass_corrseed.h"   // FG28 (CORR)
++#include "pass_corrjfa.h"
++#include "pass_corrgather.h"
+ #include "pass_dbg_composea.h"
+ #include "pass_dbg_composeb.h"
+ #include "pass_dbg_shmin.h"
+@@ -214,7 +217,8 @@
+ //               u73 paso bajo (escritura), u74..77 pruebas, u78 confianza, u79/u80 confianza en C/P,
+ //               u81..86 colores, u87..90 registros, u91..100 luz pegada a la pantalla (Nova15)
+ //   UAV space2 (FG21): u0..2 propietario de C, propietario de P y cobertura en P (buffers de 64 bits), u3 registro de donante
+-constexpr UINT srvCount = 26, workCount = 108, fg21Count = 4, tableSize = srvCount + 1 + workCount + fg21Count;
++//                      (FG28) u4/u5 donante JFA, u6 z observada, u7 campo de correspondencia
++constexpr UINT srvCount = 26, workCount = 108, fg21Count = 8, tableSize = srvCount + 1 + workCount + fg21Count;
+ struct Images {
+     Tex *color[2]{}, *clean[2]{}, *mv[2]{}, *output{};
+     Tex *depth[2]{}, *lz[ZLEVELS]{}, *lv[ZLEVELS]{}, *la[ZLEVELS]{};
+@@ -232,7 +236,8 @@
+     Tex *sh[10]{};   // Nova15: shK shQa shQb shQc shQd shZ shF shN0 shN1 shL
+     Tex *dbg[5]{}; // debug only: weights, donor colors and offsets
+     Tex *lppC{}, *lppD{};   // FG16: candidato de la sombra nueva y su cambio respecto a la 14
+-    Tex *own[3]{}, *donR{};   // FG21: ownC, ownP, covP (uint64 por celda de la rejilla) y registro de donante
++    Tex *own[3]{}, *donR{};
++    Tex *corr[4]{};   // FG28 (CORR): donante JFA (2, ida y vuelta), z observada, campo final (rejilla del render)   // FG21: ownC, ownP, covP (uint64 por celda de la rejilla) y registro de donante
+     UINT hw{}, hh{}, ew{}, eh{}, qw{}, qh{}, nw{}, nh{};
+     ID3D12DescriptorHeap *heap{};
+     D3D12_RESOURCE_DESC shape[2]{};
+@@ -260,6 +265,7 @@
+         for (auto &t : dbg) drop(t);
+         for (auto &t : own) drop(t);
+         drop(donR);
++        for (auto &t : corr) drop(t);
+         drop(output);
+         drop(heap);
+     }
+@@ -288,6 +294,18 @@
+ static bool gC1 = true, gLuzSuave = true;   // FG25: C1.off, LUZSUAVE.off (flags bits 4, 5); FG27: sin LUZEXACTA (bit 3 libre)
+ static bool gVelp = true, gHueco24 = true, gUnilat = true, gLuzT = true;   // FG26: VELP.off, HUECO24.off, UNILAT.off, LUZT.off (flags bits 6-9)
+ static bool gTray = true;   // FG27: TRAY.off (flags bit 10)
++static bool gCorrT = true, gCorrR = true;   // FG28 (CORR): CORRT.off / CORRR.off (flags bits 11 y 12 = encendidos)
++static bool gSoloKey = false, gSoloFile = false;   // FG28: SOLO INTERPOLADOR (tecla 0 o SOLO_INTERPOLADOR.on)
++static bool soloOn() { return gSoloKey || gSoloFile; }
++// FG28: bits 1..13 de flags. SOLO INTERPOLADOR: todo lo nuestro apagado (los .off de todos los interruptores, OKMV del
++// nucleo incluido con el bit 13) salvo MENU y CUT, que solo dan la imagen real en menus y cortes de camara.
++static UINT switchFlags() {
++    if (soloOn()) return 2u | 4u | 16u | 32u | 64u | 128u | 256u | 512u | 1024u | 8192u;
++    return (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) |
++           (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u) | (gCorrT ? 2048u : 0u) | (gCorrR ? 4096u : 0u);
++}
++static UINT featOffNow() { return soloOn() ? ~((1u << 6) | (1u << 10)) : gFeatOff; }   // MENU (6) y CUT (10) siguen
++static UINT featOff2Now() { return soloOn() ? 0xffffu : gFeatOff2; }
+ static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
+ static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
+ constexpr UINT nInter = 15;
+@@ -324,7 +342,7 @@
+ static Burst *gBurst = nullptr;
+ enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
+             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
+-            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
++            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, CorrSeed, CorrJfa, CorrGather, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
+ constexpr UINT NTS = 17;   // FG22: + 15 (tras splatZ) y 16 (tras composeB, antes de ShMin)   // Nova10: marcas de tiempo por pareja (familias de pases)
+ struct Feature {
+     UINT kcodeGroup = 0;   // FG22: razon de intervalos de la pareja (por instancia)
+@@ -452,12 +470,15 @@
+         {p_shNear1, sizeof(p_shNear1)},
+         {p_shFill, sizeof(p_shFill)},
+         {p_shMin, sizeof(p_shMin)},
++        {p_corrSeed, sizeof(p_corrSeed)},   // FG28 (CORR)
++        {p_corrJfa, sizeof(p_corrJfa)},
++        {p_corrGather, sizeof(p_corrGather)},
+         {p_dbg_composeA, sizeof(p_dbg_composeA)},
+         {p_dbg_composeB, sizeof(p_dbg_composeB)},
+         {p_dbg_shMin, sizeof(p_dbg_shMin)},
+         {p_dbg_paint, sizeof(p_dbg_paint)},
+     };
+-    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
++    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "corrSeed", "corrJfa", "corrGather", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
+     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+     desc.pRootSignature = h.root;
+     for (UINT i = 0; i < PassCount; i++) {
+@@ -552,6 +573,7 @@
+         if (!make(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &a.lppC) || !make(W, H, DXGI_FORMAT_R32_UINT, &a.lppD)) return false;
+         for (auto &t : a.dbg) if (!make(W,H,DXGI_FORMAT_R32_UINT,&t)) return false;
+         if (!make(W, H, DXGI_FORMAT_R32_UINT, &a.donR)) return false;   // FG21
++        for (UINT k = 0; k < 4; k++) if (!make(a.zw[0], a.zh[0], k < 2 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R32G32B32A32_FLOAT, &a.corr[k])) return false;   // FG28
+         for (auto &t : a.own) {   // FG21: buffers estructurados de uint64 (una celda de la rejilla del render cada uno)
+             D3D12_RESOURCE_DESC b{};
+             b.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+@@ -670,6 +692,7 @@
+             written++;
+         }
+         uav(a.donR, U32);   // FG21: space2 u3
++        for (UINT k = 0; k < 4; k++) uav(a.corr[k], k < 2 ? U32 : DXGI_FORMAT_R32G32B32A32_FLOAT);   // FG28: space2 u4..u7
+     }
+     if (written != 2 * tableSize) {
+         logmsg("descriptores: %u escritos, esperados %u", written, 2 * tableSize);
+@@ -817,6 +840,14 @@
+         logmsg("debug vista %u: %s",gDebugView,debugViewName[gDebugView]);
+     }
+     keyWas=keyNow; sixWas=sixNow;
++    static bool zeroWas = false;   // FG28: tecla 0 = SOLO INTERPOLADOR (otra vez: vuelve todo)
++    const bool zeroNow = (GetAsyncKeyState('0') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD0) & 0x8000);
++    if (zeroNow && !zeroWas) {
++        gSoloKey = !gSoloKey;
++        logmsg("tecla 0: SOLO INTERPOLADOR %s%s", gSoloKey ? "ON (todo lo nuestro apagado salvo MENU y CUT)" : "OFF (interruptores normales)",
++               gSoloFile ? " [SOLO_INTERPOLADOR.on presente: sigue encendido]" : "");
++    }
++    zeroWas = zeroNow;
+ }
+ static bool sidePath(const char *name, wchar_t *path);
+ static void logmsg(const char *fmt, ...);
+@@ -862,6 +893,13 @@
+     if (tr != gTray || tick == 1)
+         logmsg("FG27: trayectoria de P por el campo de su superficie (TRAY): %s; sin SM 6.0, sin LUZEXACTA/IDC/BORDEID/FRANJA; OKMV y OKMV2 en el nucleo", tr ? "si" : "no");
+     gTray = tr;
++    bool ct = !(sidePath("DeltaFG_interruptores\\CORRT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
++    bool cr = !(sidePath("DeltaFG_interruptores\\CORRR.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
++    bool so = sidePath("DeltaFG_interruptores\\SOLO_INTERPOLADOR.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
++    if (ct != gCorrT || cr != gCorrR || so != gSoloFile || tick == 1)
++        logmsg("FG28: correspondencia P->C en el transporte de P (CORRT): %s; en el relleno (CORRR): %s; SOLO_INTERPOLADOR.on: %s (tecla 0: %s)",
++               ct ? "si" : "no", cr ? "si" : "no", so ? "si" : "no", gSoloKey ? "on" : "off");
++    gCorrT = ct; gCorrR = cr; gSoloFile = so;
+     if (sca != gSrcCache || tick == 1)
+         logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
+     gSrcCache = sca;
+@@ -1301,7 +1339,7 @@
+         k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect)) || (phase == 1 && paramsChanged);
+         k.transfer = format(cd.Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT ? 0 : (p->u("DLSSG.ColorBuffersHDR") ? 2 : 1);
+         if (phase == 1) featPoll();
+-        memcpy(&k.ratio, &gFeatOff, sizeof(UINT));   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
++        { UINT fo = featOffNow(); memcpy(&k.ratio, &fo, sizeof(UINT)); }   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
+     }
+     if (enabled && phase > 1) {
+         if (memcmp(rect, h->groupRect, sizeof(rect))) return h->reject("subrect changed inside real frame");
+@@ -1328,7 +1366,7 @@
+             }
+             h->kcodeGroup = kc;
+         }
+-        k.options = (k.options & 0x7700u) | (gSrcCache ? 0u : 0x800u) | 0x8000u | h->kcodeGroup | ((gFeatOff2 | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
++        k.options = (k.options & 0x7700u) | (gSrcCache ? 0u : 0x800u) | 0x8000u | h->kcodeGroup | ((featOff2Now() | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
+     }
+     if (enabled && phase == 1) { debugToggle(); burstTrigger(*h, cd, count); }
+     bool own = !p->u("DLSSG.IsRecording");
+@@ -1367,7 +1405,7 @@
+         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
+             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
+         }
+-        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
++        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | switchFlags();   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
+         bool burstNow = bu && bu->recording && !bu->full;
+         if (burstNow && phase == 1) {
+             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
+@@ -1428,7 +1466,7 @@
+         }
+         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
+-        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
++        k.flags = (zpass ? 1u : 0u) | switchFlags();   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
+         cmd->SetComputeRootSignature(h->root);
+         cmd->SetDescriptorHeaps(1, &a.heap);
+         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();
+@@ -1541,6 +1579,24 @@
+             cmd->SetPipelineState(h->pso[SplatZ]);
+             dispatchZ(cmd, a, 0);
+             uavBarrier(cmd);
++            if (!soloOn() && (gCorrT || gCorrR) && (featOff2Now() & 1u) == 0) {   // FG28 (CORR): z observada, JFA 256..1, reunion
++                cmd->SetPipelineState(h->pso[CorrSeed]);
++                dispatchZ(cmd, a, 0);
++                uavBarrier(cmd);
++                cmd->SetPipelineState(h->pso[CorrJfa]);
++                UINT np = 0;
++                for (UINT st = 256; st >= 1; st /= 2, np++) {
++                    PassConst c{0, np, st, 0};
++                    cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
++                    cmd->Dispatch((a.zw[0] + 7) / 8, (a.zh[0] + 7) / 8, 1);
++                    uavBarrier(cmd);
++                }
++                cmd->SetPipelineState(h->pso[CorrGather]);
++                PassConst c{0, np, 0, 0};
++                cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
++                cmd->Dispatch((a.zw[0] + 7) / 8, (a.zh[0] + 7) / 8, 1);
++                uavBarrier(cmd);
++            }
+             TS(15);
+             cmd->SetPipelineState(h->pso[SplatV]);
+             dispatchZ(cmd, a, 0);
+--- /home/claude/work/fg27/build.sh	2026-12-11 00:55:34.128274395 -0400
++++ build.sh	2026-12-11 02:43:54.477761983 -0400
+@@ -57,8 +57,11 @@
+     "shNear1 pass_shnear1.h p_shNear1"
+     "shFill pass_shfill.h p_shFill"
+     "shMin pass_shmin.h p_shMin"
++    "corrSeed pass_corrseed.h p_corrSeed"
++    "corrJfa pass_corrjfa.h p_corrJfa"
++    "corrGather pass_corrgather.h p_corrGather"
+ )
+-name=DeltaFG27
++name=DeltaFG28
+ tmp=$(mktemp -d)
+ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
+ (
+@@ -92,8 +95,8 @@
+     mkdir -p "$here/$name/dlssg/Interruptores_disponibles"   # FG17Debug3: un archivo vacio por interruptor, para copiar y pegar
+     for f in SSTQ SXD SSTS SSTA GSH MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
+     : > "$here/$name/dlssg/Interruptores_disponibles/INTERMEDIOS.on"
+-    for f in LPP; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
+-    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT TRAY; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
++    for f in LPP SOLO_INTERPOLADOR; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
++    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT TRAY CORRT CORRR; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
+ )
+ rm -rf -- "$tmp"
+ printf "DLL lista: %s\n" "$here/$name/dlssg/nvngx_dlssg.dll"

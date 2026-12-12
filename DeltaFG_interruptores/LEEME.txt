@@ -100,3 +100,16 @@ FG26 (autoridad geometrica; con los cuatro .off la imagen es la de FG25):
 FG27 (reglas sustituidas; detalle en NOTAS_FG27.md):
   TRAY.off         P se lleva hacia t calibrando solo con puntos de su superficie (como FG26), sin seguir su trayectoria
                    por el campo de movimiento de P. Con TRAY.off la imagen es la de FG26 (defecto A de 60490 vuelve).
+
+FG28:
+  CORRT.off        sin la correspondencia P->C en el transporte de P (vuelve la razon de tiempos del juego con VELP/TRAY/PACEL).
+  CORRR.off        sin la correspondencia P->C en el relleno de los huecos (vuelve la razon 1 de FG27).
+                   Con CORRT.off y CORRR.off la imagen es la de FG27.
+  SOLO_INTERPOLADOR.on / TECLA 0: apaga TODO lo nuestro a la vez (todos los interruptores de arriba, BIDIR incluido, y
+                   tambien el OKMV del nucleo) salvo MENU y CUT, que solo ponen la imagen real en menus y cortes de camara.
+                   Queda el interpolador base: la geometria de C llevada a t con su relleno, la busqueda optica y la mezcla.
+                   La tecla 0 lo enciende y lo apaga al momento (el log lo apunta); el archivo lo deja encendido siempre.
+                   Es igual, bit a bit en CPU, a FG26 con todos los .off copiados (captura 58641).
+                   Para saber de donde viene un defecto: misma escena, tecla 0 encendida y apagada. Si esta con la tecla 0
+                   encendida, es del interpolador base; si solo esta con ella apagada, es de lo nuestro (y se busca cual
+                   con los .off de uno en uno). Las capturas (tecla 9) guardan el estado, asi que se pueden reproducir.

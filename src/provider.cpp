@@ -55,6 +55,9 @@
 #include "pass_shnear1.h"
 #include "pass_shfill.h"
 #include "pass_shmin.h"
+#include "pass_corrseed.h"   // FG28 (CORR)
+#include "pass_corrjfa.h"
+#include "pass_corrgather.h"
 #include "pass_dbg_composea.h"
 #include "pass_dbg_composeb.h"
 #include "pass_dbg_shmin.h"
@@ -214,7 +217,8 @@ constexpr UINT ZLEVELS = 8;   // piramide de relleno de la geometria (nivel 0 = 
 //               u73 paso bajo (escritura), u74..77 pruebas, u78 confianza, u79/u80 confianza en C/P,
 //               u81..86 colores, u87..90 registros, u91..100 luz pegada a la pantalla (Nova15)
 //   UAV space2 (FG21): u0..2 propietario de C, propietario de P y cobertura en P (buffers de 64 bits), u3 registro de donante
-constexpr UINT srvCount = 26, workCount = 108, fg21Count = 4, tableSize = srvCount + 1 + workCount + fg21Count;
+//                      (FG28) u4/u5 donante JFA, u6 z observada, u7 campo de correspondencia
+constexpr UINT srvCount = 26, workCount = 108, fg21Count = 8, tableSize = srvCount + 1 + workCount + fg21Count;
 struct Images {
     Tex *color[2]{}, *clean[2]{}, *mv[2]{}, *output{};
     Tex *depth[2]{}, *lz[ZLEVELS]{}, *lv[ZLEVELS]{}, *la[ZLEVELS]{};
@@ -232,7 +236,8 @@ struct Images {
     Tex *sh[10]{};   // Nova15: shK shQa shQb shQc shQd shZ shF shN0 shN1 shL
     Tex *dbg[5]{}; // debug only: weights, donor colors and offsets
     Tex *lppC{}, *lppD{};   // FG16: candidato de la sombra nueva y su cambio respecto a la 14
-    Tex *own[3]{}, *donR{};   // FG21: ownC, ownP, covP (uint64 por celda de la rejilla) y registro de donante
+    Tex *own[3]{}, *donR{};
+    Tex *corr[4]{};   // FG28 (CORR): donante JFA (2, ida y vuelta), z observada, campo final (rejilla del render)   // FG21: ownC, ownP, covP (uint64 por celda de la rejilla) y registro de donante
     UINT hw{}, hh{}, ew{}, eh{}, qw{}, qh{}, nw{}, nh{};
     ID3D12DescriptorHeap *heap{};
     D3D12_RESOURCE_DESC shape[2]{};
@@ -260,6 +265,7 @@ struct Images {
         for (auto &t : dbg) drop(t);
         for (auto &t : own) drop(t);
         drop(donR);
+        for (auto &t : corr) drop(t);
         drop(output);
         drop(heap);
     }
@@ -288,6 +294,18 @@ static bool gLuz24 = true, gHud24 = true;   // FG24: LUZ24.off / HUD24.off (flag
 static bool gC1 = true, gLuzSuave = true;   // FG25: C1.off, LUZSUAVE.off (flags bits 4, 5); FG27: sin LUZEXACTA (bit 3 libre)
 static bool gVelp = true, gHueco24 = true, gUnilat = true, gLuzT = true;   // FG26: VELP.off, HUECO24.off, UNILAT.off, LUZT.off (flags bits 6-9)
 static bool gTray = true;   // FG27: TRAY.off (flags bit 10)
+static bool gCorrT = true, gCorrR = true;   // FG28 (CORR): CORRT.off / CORRR.off (flags bits 11 y 12 = encendidos)
+static bool gSoloKey = false, gSoloFile = false;   // FG28: SOLO INTERPOLADOR (tecla 0 o SOLO_INTERPOLADOR.on)
+static bool soloOn() { return gSoloKey || gSoloFile; }
+// FG28: bits 1..13 de flags. SOLO INTERPOLADOR: todo lo nuestro apagado (los .off de todos los interruptores, OKMV del
+// nucleo incluido con el bit 13) salvo MENU y CUT, que solo dan la imagen real en menus y cortes de camara.
+static UINT switchFlags() {
+    if (soloOn()) return 2u | 4u | 16u | 32u | 64u | 128u | 256u | 512u | 1024u | 8192u;
+    return (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) |
+           (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u) | (gCorrT ? 2048u : 0u) | (gCorrR ? 4096u : 0u);
+}
+static UINT featOffNow() { return soloOn() ? ~((1u << 6) | (1u << 10)) : gFeatOff; }   // MENU (6) y CUT (10) siguen
+static UINT featOff2Now() { return soloOn() ? 0xffffu : gFeatOff2; }
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
 constexpr UINT nInter = 15;
@@ -324,7 +342,7 @@ struct Burst {
 static Burst *gBurst = nullptr;
 enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
-            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
+            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, CorrSeed, CorrJfa, CorrGather, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
 constexpr UINT NTS = 17;   // FG22: + 15 (tras splatZ) y 16 (tras composeB, antes de ShMin)   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
     UINT kcodeGroup = 0;   // FG22: razon de intervalos de la pareja (por instancia)
@@ -452,12 +470,15 @@ static bool initPipeline(Feature &h) {
         {p_shNear1, sizeof(p_shNear1)},
         {p_shFill, sizeof(p_shFill)},
         {p_shMin, sizeof(p_shMin)},
+        {p_corrSeed, sizeof(p_corrSeed)},   // FG28 (CORR)
+        {p_corrJfa, sizeof(p_corrJfa)},
+        {p_corrGather, sizeof(p_corrGather)},
         {p_dbg_composeA, sizeof(p_dbg_composeA)},
         {p_dbg_composeB, sizeof(p_dbg_composeB)},
         {p_dbg_shMin, sizeof(p_dbg_shMin)},
         {p_dbg_paint, sizeof(p_dbg_paint)},
     };
-    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
+    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "corrSeed", "corrJfa", "corrGather", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = h.root;
     for (UINT i = 0; i < PassCount; i++) {
@@ -552,6 +573,7 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         if (!make(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &a.lppC) || !make(W, H, DXGI_FORMAT_R32_UINT, &a.lppD)) return false;
         for (auto &t : a.dbg) if (!make(W,H,DXGI_FORMAT_R32_UINT,&t)) return false;
         if (!make(W, H, DXGI_FORMAT_R32_UINT, &a.donR)) return false;   // FG21
+        for (UINT k = 0; k < 4; k++) if (!make(a.zw[0], a.zh[0], k < 2 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R32G32B32A32_FLOAT, &a.corr[k])) return false;   // FG28
         for (auto &t : a.own) {   // FG21: buffers estructurados de uint64 (una celda de la rejilla del render cada uno)
             D3D12_RESOURCE_DESC b{};
             b.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -670,6 +692,7 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
             written++;
         }
         uav(a.donR, U32);   // FG21: space2 u3
+        for (UINT k = 0; k < 4; k++) uav(a.corr[k], k < 2 ? U32 : DXGI_FORMAT_R32G32B32A32_FLOAT);   // FG28: space2 u4..u7
     }
     if (written != 2 * tableSize) {
         logmsg("descriptores: %u escritos, esperados %u", written, 2 * tableSize);
@@ -817,6 +840,14 @@ static void debugToggle() {
         logmsg("debug vista %u: %s",gDebugView,debugViewName[gDebugView]);
     }
     keyWas=keyNow; sixWas=sixNow;
+    static bool zeroWas = false;   // FG28: tecla 0 = SOLO INTERPOLADOR (otra vez: vuelve todo)
+    const bool zeroNow = (GetAsyncKeyState('0') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD0) & 0x8000);
+    if (zeroNow && !zeroWas) {
+        gSoloKey = !gSoloKey;
+        logmsg("tecla 0: SOLO INTERPOLADOR %s%s", gSoloKey ? "ON (todo lo nuestro apagado salvo MENU y CUT)" : "OFF (interruptores normales)",
+               gSoloFile ? " [SOLO_INTERPOLADOR.on presente: sigue encendido]" : "");
+    }
+    zeroWas = zeroNow;
 }
 static bool sidePath(const char *name, wchar_t *path);
 static void logmsg(const char *fmt, ...);
@@ -862,6 +893,13 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
     if (tr != gTray || tick == 1)
         logmsg("FG27: trayectoria de P por el campo de su superficie (TRAY): %s; sin SM 6.0, sin LUZEXACTA/IDC/BORDEID/FRANJA; OKMV y OKMV2 en el nucleo", tr ? "si" : "no");
     gTray = tr;
+    bool ct = !(sidePath("DeltaFG_interruptores\\CORRT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    bool cr = !(sidePath("DeltaFG_interruptores\\CORRR.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    bool so = sidePath("DeltaFG_interruptores\\SOLO_INTERPOLADOR.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    if (ct != gCorrT || cr != gCorrR || so != gSoloFile || tick == 1)
+        logmsg("FG28: correspondencia P->C en el transporte de P (CORRT): %s; en el relleno (CORRR): %s; SOLO_INTERPOLADOR.on: %s (tecla 0: %s)",
+               ct ? "si" : "no", cr ? "si" : "no", so ? "si" : "no", gSoloKey ? "on" : "off");
+    gCorrT = ct; gCorrR = cr; gSoloFile = so;
     if (sca != gSrcCache || tick == 1)
         logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
     gSrcCache = sca;
@@ -1301,7 +1339,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect)) || (phase == 1 && paramsChanged);
         k.transfer = format(cd.Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT ? 0 : (p->u("DLSSG.ColorBuffersHDR") ? 2 : 1);
         if (phase == 1) featPoll();
-        memcpy(&k.ratio, &gFeatOff, sizeof(UINT));   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
+        { UINT fo = featOffNow(); memcpy(&k.ratio, &fo, sizeof(UINT)); }   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
     }
     if (enabled && phase > 1) {
         if (memcmp(rect, h->groupRect, sizeof(rect))) return h->reject("subrect changed inside real frame");
@@ -1328,7 +1366,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             }
             h->kcodeGroup = kc;
         }
-        k.options = (k.options & 0x7700u) | (gSrcCache ? 0u : 0x800u) | 0x8000u | h->kcodeGroup | ((gFeatOff2 | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
+        k.options = (k.options & 0x7700u) | (gSrcCache ? 0u : 0x800u) | 0x8000u | h->kcodeGroup | ((featOff2Now() | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
     }
     if (enabled && phase == 1) { debugToggle(); burstTrigger(*h, cd, count); }
     bool own = !p->u("DLSSG.IsRecording");
@@ -1367,7 +1405,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
-        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
+        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | switchFlags();   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
@@ -1428,7 +1466,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
-        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
+        k.flags = (zpass ? 1u : 0u) | switchFlags();   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
         cmd->SetComputeRootSignature(h->root);
         cmd->SetDescriptorHeaps(1, &a.heap);
         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();
@@ -1541,6 +1579,24 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             cmd->SetPipelineState(h->pso[SplatZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
+            if (!soloOn() && (gCorrT || gCorrR) && (featOff2Now() & 1u) == 0) {   // FG28 (CORR): z observada, JFA 256..1, reunion
+                cmd->SetPipelineState(h->pso[CorrSeed]);
+                dispatchZ(cmd, a, 0);
+                uavBarrier(cmd);
+                cmd->SetPipelineState(h->pso[CorrJfa]);
+                UINT np = 0;
+                for (UINT st = 256; st >= 1; st /= 2, np++) {
+                    PassConst c{0, np, st, 0};
+                    cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
+                    cmd->Dispatch((a.zw[0] + 7) / 8, (a.zh[0] + 7) / 8, 1);
+                    uavBarrier(cmd);
+                }
+                cmd->SetPipelineState(h->pso[CorrGather]);
+                PassConst c{0, np, 0, 0};
+                cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
+                cmd->Dispatch((a.zw[0] + 7) / 8, (a.zh[0] + 7) / 8, 1);
+                uavBarrier(cmd);
+            }
             TS(15);
             cmd->SetPipelineState(h->pso[SplatV]);
             dispatchZ(cmd, a, 0);

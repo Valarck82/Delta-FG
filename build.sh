@@ -57,8 +57,11 @@ passes=(
     "shNear1 pass_shnear1.h p_shNear1"
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
+    "corrSeed pass_corrseed.h p_corrSeed"
+    "corrJfa pass_corrjfa.h p_corrJfa"
+    "corrGather pass_corrgather.h p_corrGather"
 )
-name=DeltaFG27
+name=DeltaFG28
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
@@ -92,8 +95,8 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
     mkdir -p "$here/$name/dlssg/Interruptores_disponibles"   # FG17Debug3: un archivo vacio por interruptor, para copiar y pegar
     for f in SSTQ SXD SSTS SSTA GSH MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
     : > "$here/$name/dlssg/Interruptores_disponibles/INTERMEDIOS.on"
-    for f in LPP; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
-    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT TRAY; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
+    for f in LPP SOLO_INTERPOLADOR; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
+    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT TRAY CORRT CORRR; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
 )
 rm -rf -- "$tmp"
 printf "DLL lista: %s\n" "$here/$name/dlssg/nvngx_dlssg.dll"

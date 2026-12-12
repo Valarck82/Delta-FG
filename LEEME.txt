@@ -1,3 +1,12 @@
+DeltaFG28 = DeltaFG27 + modelo unico de correspondencia P->C (CORR) + boton SOLO INTERPOLADOR. Detalle: NOTAS_FG28.md.
+- TECLA 0 (o SOLO_INTERPOLADOR.on): apaga todo lo nuestro a la vez (salvo MENU y CUT) y deja el interpolador base.
+  Otra vez la 0: vuelve todo. Sirve para saber si un defecto es del interpolador o de lo que hemos anadido.
+- CORR: el transporte de P y el relleno usan la misma correspondencia P->C (escala y giro medidos donde C ve el punto y
+  llevados por su superficie). Costuras del relleno en el replay: 1,5 -> 0,4 px de mediana (p90 13,5 -> 3,4).
+  CORRT.off / CORRR.off lo quitan (con los dos, igual que FG27).
+- Medir en el juego: transparencias y pintura junto a la moto y al personaje, con la tecla 0 encendida y apagada; el
+  defecto A (guardarrail cercano), postes y vehiculos saliendo por el borde; el coste (tramo splatZ del log). Log: DeltaFG28.log.
+
 DeltaFG27 = DeltaFG26 + una regla sustituida (TRAY) + limpieza de codigo muerto. Detalle: NOTAS_FG27.md.
 - Rayas del guardarrail en el cielo (60490): las celdas de P que C no ve ya no se llevan a t en linea recta con su
   vector (salian de la pantalla); se sigue su trayectoria por el campo de movimiento de P. Postes y furgonetas del
