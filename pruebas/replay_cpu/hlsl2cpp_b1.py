@@ -21,7 +21,7 @@ n_before = len(re.findall(r'(?<![\w.])(?:\d+\.\d*|\.\d+|\d+(?=[eE][+-]?\d))(?:[e
 s = re.sub(r'(?<![\w.])((?:\d+\.\d*|\.\d+|\d+(?=[eE][+-]?\d))(?:[eE][+-]?\d+)?)(?![\w.])', r'\1f', s)
 sys.stderr.write(f'literales float con sufijo: {n_before}\n')
 # instrumentacion de la carrera de splatV (sin efecto con g_splatJ = -1): permite ejecutar una instruccion de escritura j cada vez
-key_line = 'if (all(q >= 0) && all(q < int2(R)) && lvZ[0][uint2(q)] == key) {'
+key_line = 'if (all(q >= 0) && all(q < int2(R))) {\n#if FG21_I64\n            if (own1)'
 assert s.count(key_line) == 1
 s = s.replace(key_line, 'if (g_splatJ >= 0 && j != g_splatJ) continue;\n        ' + key_line)
 print('#include "' + (sys.argv[2] if len(sys.argv) > 2 else 'hlslgpu.h') + '"\n' + s)

@@ -638,9 +638,7 @@ void clearZ(uint3 id : SV_DispatchThreadID) {
     }
 #endif
 }
-void sourceT(int2 r, uint2 R, out float2 v, out uint key, out float2 target, out float al) {
-    float best;
-    float2 sC;
+void sourceT(int2 r, uint2 R, out float2 v, out uint key, out float2 target, out float al, out float best, out float2 sC) {
     source(r, R, v, key, best, sC);
     float t = phaseTime();
     float cPp = closeness(prevDepth, sC + v);
@@ -662,7 +660,8 @@ void splatZ(uint3 id : SV_DispatchThreadID) {
     float2 v, tp;
     uint key;
     float al;
-    sourceT(int2(id.xy), R, v, key, tp, al);
+    float best; float2 sC;
+    sourceT(int2(id.xy), R, v, key, tp, al, best, sC);
     int2 b = int2(floor(tp));
 #if FG21_I64
     bool bd = bidir();
@@ -679,13 +678,13 @@ void splatZ(uint3 id : SV_DispatchThreadID) {
     }
 #if FG21_I64
     if (bd) {   // FG21 (A): mapa de cobertura EN P: cada escritor de C marca su punto de P (gana el mas cercano en C)
-        float2 vv, sC;
-        uint kk;
-        float best;
-        source(int2(id.xy), R, vv, kk, best, sC);
         float2 toScreen = float2(size) / float2(R);
-        int2 bp = int2(floor((sC + vv) / toScreen - .5));
+        int2 bp = int2(floor((sC + v) / toScreen - .5));
         uint64_t mc = (uint64_t(asuint(best)) << 32) | uint64_t(id.y * R.x + id.x);
+        if (FON2(13u)) {   // FG22 (COVP): la cercania que P ve en el punto de P del escritor, si es de su superficie (banda de identidad)
+            float cPw = closeness(prevDepth, sC + v);
+            mc = (cPw >= best / BD_IDR && cPw <= best * BD_IDR) ? ((uint64_t(asuint(cPw)) << 32) | uint64_t(id.y * R.x + id.x)) : 0;
+        }
         [unroll] for (int j2 = 0; j2 < 4; j2++) {
             int2 q = bp + int2(j2 & 1, j2 >> 1);
             if (all(q >= 0) && all(q < int2(R))) InterlockedMax(covP[uint(q.y) * R.x + uint(q.x)], mc);
@@ -701,7 +700,7 @@ void splatZ(uint3 id : SV_DispatchThreadID) {
 // leer con C). Propietario: clave en t (64 bits: 32 de cercania | clase, velocidad comprobada, indice).
 void transportP(int2 q, uint2 R) {
     float kr = kRatio();
-    if (kr <= 0) return;
+    if (kr <= 0 || R.x * R.y > 8388608u) return;   // FG22: el indice del propietario de P tiene 23 bits
     float2 toScreen = float2(size) / float2(R);
     float2 sq = (float2(q) + .5) * toScreen;
     float cPq = closeness(prevDepth, sq);
@@ -709,7 +708,7 @@ void transportP(int2 q, uint2 R) {
     uint64_t cv = covP[uint(q.y) * R.x + uint(q.x)];
     if (cv != 0) {
         float cO = asfloat(uint(cv >> 32));
-        if (cPq >= cO / BD_IDR && cPq <= cO * BD_IDR) return;   // representado por C
+        if (FON2(13u) ? abs(cPq - cO) <= ZSEP * cPq : (cPq >= cO / BD_IDR && cPq <= cO * BD_IDR)) return;   // representado por C
     }
     float2 m = prevMotionAt(sq);
     float lm = length(m);
@@ -727,14 +726,14 @@ void transportP(int2 q, uint2 R) {
             uint64_t c2 = covP[uint(n.y) * R.x + uint(n.x)];
             if (c2 == 0) continue;
             float cOn = asfloat(uint(c2 >> 32));
-            if (!(cn >= cOn / BD_IDR && cn <= cOn * BD_IDR)) continue;
+            if (FON2(13u) ? !(abs(cn - cOn) <= ZSEP * cn) : !(cn >= cOn / BD_IDR && cn <= cOn * BD_IDR)) continue;
             uint ri = uint(c2 & 0xffffffffu);   // vecino certificado: su escritor de C
             float2 vr, sCr;
             uint kr2;
             float br;
             source(int2(ri % R.x, ri / R.x), R, vr, kr2, br, sCr);
             if (length(vr - kr * mn) < 2 + .25 * kr * length(mn)) nGood++; else nBad++;
-            rsum += cOn / max(cn, 1e-7);
+            rsum += (FON2(13u) ? br : cOn) / max(cn, 1e-7);   // razon C/P (con COVP, cOn ya es de P)
             nR++;
         }
     if (nS < 3 || nA * 2 < nS) return;   // (B) velocidad sin apoyo de la misma superficie
@@ -788,7 +787,8 @@ void splatV(uint3 id : SV_DispatchThreadID) {
     float2 v, tp;
     uint key;
     float al;
-    sourceT(int2(id.xy), R, v, key, tp, al);
+    float best; float2 sC;
+    sourceT(int2(id.xy), R, v, key, tp, al, best, sC);
     int2 b = int2(floor(tp));
 #if FG21_I64
     bool own1 = bidir() && FON2(1u);
@@ -796,10 +796,12 @@ void splatV(uint3 id : SV_DispatchThreadID) {
 #endif
     [unroll] for (int j = 0; j < 4; j++) {
         int2 q = b + int2(j & 1, j >> 1);
-        if (all(q >= 0) && all(q < int2(R)) && lvZ[0][uint2(q)] == key) {
+        if (all(q >= 0) && all(q < int2(R))) {
 #if FG21_I64
-            if (own1 && ownC[uint(q.y) * R.x + uint(q.x)] != me) continue;   // FG21 (PROPC): solo el propietario (carrera lvV/lvA)
+            if (own1) { if (ownC[uint(q.y) * R.x + uint(q.x)] != me) continue; }
+            else
 #endif
+            { if (lvZ[0][uint2(q)] != key) continue; }
             lvV[0][uint2(q)] = packFlow(v);
             lvA[0][uint2(q)] = asuint(al);
         }
@@ -1111,6 +1113,27 @@ bool nearer(float a, float D) { return max(D, 1e-7) * (1 + NEAR) < max(a, 1e-7);
 #define LUMW float3(.3, .59, .11)
 // geometria del juego en el pixel x (como DeltaLS20/LS25: perspectiva, re-anclaje, ocupacion, huecos con el movimiento
 // propio de P)
+// FG22 (BORDEID): en una discontinuidad, el bilineal del donante solo con los taps de su superficie (cercania de su
+// punto) y pesos renormalizados; en el interior (los cuatro taps de la misma superficie) el bilineal de siempre
+float4 srcId(bool useHUD, bool isC, float2 s) {
+    float z0 = isC ? closeness(currDepth, s) : closeness(prevDepth, s);
+    float2 u = s - .5;
+    int2 i0 = int2(floor(u));
+    float2 f = u - float2(i0);
+    float4 acc = float4(0, 0, 0, 0);
+    float W = 0;
+    bool all4 = true;
+    [unroll] for (uint j = 0; j < 4; j++) {
+        int2 o = int2(j & 1, j >> 1);
+        int2 tp = clamp(i0 + o, int2(0, 0), int2(size) - 1);
+        float zt = isC ? closeness(currDepth, float2(tp) + .5) : closeness(prevDepth, float2(tp) + .5);
+        float w = (o.x != 0 ? f.x : 1 - f.x) * (o.y != 0 ? f.y : 1 - f.y);
+        if (abs(zt - z0) <= ZSEP * max(z0, 1e-7)) { acc += w * (isC ? loadC(useHUD, tp) : loadP(useHUD, tp)); W += w; }
+        else all4 = false;
+    }
+    if (all4 || !(W > 0)) return isC ? srcC(useHUD, s) : srcP(useHUD, s);
+    return acc / W;
+}
 void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, out float4 og, out bool okC, out bool okP,
                 out float D, out uint key, out float2 c, out float2 p, out bool exitHole, out bool exitOk, out uint donor) {
     uint2 R = grid();
@@ -1139,17 +1162,16 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     // trayectoria de la clave (keyAtT limita la razon a [1/PERSPMAX, PERSPMAX]); antes got aprobaba C aunque el
     // re-anclaje fallara y c cayera en otra superficie (estructuras finas, vegetacion)
     bool gotOk = got && (!FON(31u) || (sC >= D / PERSPMAX && sC <= D * PERSPMAX));
-    okC = key != 0 && cin && (gotOk || sC <= D * (1 + ZSEP) + 1e-6);
+    bool idc = bidir() && FON2(10u);   // FG22 (IDC): la alternativa del OR tambien con el limite del modelo de la clave
+    okC = key != 0 && cin && (gotOk || (sC <= D * (1 + ZSEP) + 1e-6 && (!idc || sC >= D / PERSPMAX - 1e-6)));
     okP = key != 0 && pin && sP <= D * (1 + ZSEP) + 1e-6 && sP >= D * (1 - ZSEP) - 1e-6;
     if (got) {   // ocupacion: en P ese sitio no lo tapa algo de C mas cercano
         uint kp = occ[gridCell(p, R)];
         float Dp = kp != 0 ? keyZ(kp) : 0;
-        okP = pin && kp != 0 && Dp <= D * (1 + ZSEP) + 1e-6;
+        okP = pin && kp != 0 && Dp <= D * (1 + ZSEP) + 1e-6 && (!idc || (sP >= D / PERSPMAX - 1e-6 && sP <= D * PERSPMAX + 1e-6));
     }
-    gC = srcC(useHUD, c);
-    gP = srcP(useHUD, p);
     donor = got ? 1u : (key != 0 ? 3u : 0u);   // FG21: 1 C directo, 2 P directo, 3 relleno (hueco), 0 nada
-    bool pWin = false, ocUsed = false;
+    bool pWin = false, ocUsed = false, exVeto = false;   // FG22: EXH veto por identidad (no se reabre)
     float DPd = 0;
     float2 pPd = float2(0, 0);
 #if FG21_I64
@@ -1170,7 +1192,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
                 float2 mx = motionLinear(x);
                 ok = !(zx > DPd * (1 + 2 * ZSEP) + 1e-6 && dot(mx, mx) < 16.0);
             }
-            if (ok && !got) {   // hueco de muestreo (a menos de 2 celdas por los dos lados hay escritores de C de la misma
+            if (ok && !got && FON2(7u)) {   // hueco de muestreo (a menos de 2 celdas por los dos lados hay escritores de C de la misma
                 // superficie): el relleno de C es el bueno; P solo en huecos de verdad (desoclusion, salida)
                 bool gapH = false, gapV = false;
                 [unroll] for (uint ax = 0; ax < 2; ax++) {
@@ -1183,6 +1205,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
                         if (zb < 0 && kb != 0 && (kb & 1u) == 0) zb = keyZ(kb);
                     }
                     bool g = za > 0 && zb > 0 && abs(za - zb) <= ZSEP * max(za, zb);
+                    if (FON2(9u) && DPd > max(za, zb) * (1 + 2 * ZSEP) + 1e-6) g = false;   // FG22 (IDHUECO): P delante
                     if (ax == 0) gapH = g; else gapV = g;
                 }
                 if (FON2(7u) && (gapH || gapV)) ok = false;
@@ -1245,8 +1268,9 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             // con la de x0 segun el modelo de la clave); antes aceptaba algo ~3 veces mas cercano (restos de la furgoneta)
             float zx0 = keyZ(lvZ[0][r0]), zpe = pine ? closeness(prevDepth, pe) : 0;
             bool exhId = !FON(31u) || (zpe >= zx0 / PERSPMAX && zpe <= zx0 * PERSPMAX);
+            exVeto = ex0 && ok1 && pine && mvok && !exhId;
             if (ex0 && ok1 && pine && mvok && exhId) {
-                gP = srcP(useHUD, pe);
+
                 okP = true;
                 okC = false;
                 p = pe;
@@ -1264,8 +1288,10 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
         float2 p2 = x + A * vh;
         bool conv = length(prevMotionAt(p2) - vh) < 1.5 + .05 * length(vh);
         bool pin2 = all(p2 >= 0) && all(p2 <= float2(size));
+        if (idc && (exVeto || !(closeness(prevDepth, p2) >= D / PERSPMAX - 1e-6 && closeness(prevDepth, p2) <= D * PERSPMAX + 1e-6)))
+            conv = false;   // FG22 (IDC): converger no prueba identidad; lo que EXH veto no vuelve por aqui
         if (pin2 && conv) {
-            gP = srcP(useHUD, p2);
+
             okP = true;
             okC = false;
             p = p2;
@@ -1298,7 +1324,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             float pr = dot(prevMotionAt(pe), vb) / max(dot(vb, vb), 1.0);
             bool mvok = dot(vb, vb) < 64 || (pr > EXH_LO && pr < EXH_HI);
             if (fnd && pine && mvok && zp <= bz * (1 + 2 * ZSEP) + 1e-6 && zp >= bz * (1 - 2 * ZSEP) - 1e-6) {
-                gP = srcP(useHUD, pe);
+
                 okP = true;
                 okC = false;
                 p = pe;
@@ -1310,7 +1336,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
 #if EXH_ON
     if (pWin && exUsed && FON2(5u)) pWin = false;   // PBORDE: en la salida por el borde, EXH certificado manda (respaldo)
 #endif
-    if (pWin) { gP = srcP(useHUD, pPd); p = pPd; okP = true; okC = false; D = DPd; donor = 2u; }
+    if (pWin) { p = pPd; okP = true; okC = false; D = DPd; donor = 2u; }
 #endif
     bool okmv2 = bidir() && FON2(2u);
     if (okmv2 && FON(5u)) {   // FG21 (OKMV2): se valida con pruebas que no eligieron el donante
@@ -1370,6 +1396,12 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     if (!okC && !okP) {
         gC = loadC(useHUD, int2(x));
         gP = loadP(useHUD, int2(x));
+    } else if (bidir() && FON2(12u)) {   // FG22 (BORDEID)
+        gC = okC ? srcId(useHUD, true, c) : srcC(useHUD, c);
+        gP = okP ? srcId(useHUD, false, p) : srcP(useHUD, p);
+    } else {
+        gC = srcC(useHUD, c);
+        gP = srcP(useHUD, p);
     }
     if (okC && okP) wC = lerp(wC, tn, saturate((peak(abs(gC.rgb - gP.rgb)) - LIGHT) / LIGHT));
     og = lerp(gP, gC, wC);
@@ -1780,7 +1812,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     rec[1][id.xy] = 0;
     rec[2][id.xy] = 0;
     rec[3][id.xy] = 2u;   // ya pintado (no tocar en los pases B)
-    if (bidir()) donR[id.xy] = 0u;   // FG21: los pixeles que salen antes (HUD, reset...) no dejan el registro de la pareja anterior
+    donR[id.xy] = 0u;   // FG22: siempre (bypass sin registro valido; la captura lo lee tambien con BIDIR.off)
     if (reset) { result[id.xy] = original; return; }
     if (FON(10u)) {   // CUT_ON (interruptor)
     // Nova14: corte de camara que el juego no avisa (giro de 90 grados de una imagen a otra, cambio de plano en una
@@ -2019,7 +2051,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
     if (bidir()) {   // FG21: registro de donante para composeB (clase 4 = optica impuesta en el hueco)
         uint dcl = ((nada && (vC || vP)) || holeS) ? 4u : (nada ? 0u : donor);
-        donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (f32tof16(D) << 16);
+        bool vetoO = both > 0 && !bothS;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
+        donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (f32tof16(D) << 16);   // 32: registro valido
     }
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;
@@ -2175,21 +2208,13 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
         bA[k2] = Araw;
         bI[k2] = Araw + r1.y;
         bU[k2] = u0 * (1 - g0 * sameTex);
-        bDon[k2] = bidir() ? donR[q2] : 0u;   // FG21
+        bDon[k2] = (bidir() && FON2(3u)) ? donR[q2] : 0u;   // FG21
     }
     GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= size)) return;
     uint fl = rec[3][id.xy];
     if (fl & 2u) return;
     float U = 0, A = 0, inner = 0;
-    [unroll] for (int ey = 0; ey <= 2; ey++)
-        [unroll] for (int ex = 0; ex <= 2; ex++) {
-            uint kk = (lid.y + ey) * 10 + lid.x + ex;
-            U += bU[kk];
-            A += bA[kk];
-            inner += bI[kk];
-        }
-    U *= 1.0 / 9.0; A *= 1.0 / 9.0; inner *= 1.0 / 9.0;
     if (bidir() && FON2(3u)) {   // FG21 (COMPB2): solo vecinos de la misma SUPERFICIE (clase de donante y profundidad en t),
         // no del mismo escritor (eso cambiaria el nucleo de un pixel a otro: shimmering); un pixel vetado no recupera peso
         uint kc = (lid.y + 1) * 10 + lid.x + 1, d0 = bDon[kc];
@@ -2197,12 +2222,23 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
         [unroll] for (int fy = 0; fy <= 2; fy++)
             [unroll] for (int fx = 0; fx <= 2; fx++) {
                 uint kk = (lid.y + fy) * 10 + lid.x + fx, dn = bDon[kk];
-                if ((dn & 7u) == (d0 & 7u) && abs(f16tof32(dn >> 16) - D0) <= ZSEP * max(D0, 1e-4)) {
+                if ((dn & 7u) == (d0 & 7u) && abs(f16tof32(dn >> 16) - D0) <= ZSEP * max(D0, 1e-4) &&
+                    (!FON2(11u) || (dn & 32u) != 0 || kk == kc)) {   // FG22 (VALOPT): sin registro valido no es vecino
                     su += bU[kk]; sa += bA[kk]; si += bI[kk]; sn += 1;
                 }
             }
         U = su / sn; A = sa / sn; inner = si / sn;
         if ((d0 & 8u) != 0) U = min(U, bU[kc]);   // vetado: el suavizado solo puede bajar su peso
+        if (FON2(11u) && (d0 & 16u) != 0) A = min(A, bA[kc]);   // FG22 (VALOPT): veto optico, tampoco sube A
+    } else {
+        [unroll] for (int ey = 0; ey <= 2; ey++)
+            [unroll] for (int ex = 0; ex <= 2; ex++) {
+                uint kk = (lid.y + ey) * 10 + lid.x + ex;
+                U += bU[kk];
+                A += bA[kk];
+                inner += bI[kk];
+            }
+        U *= 1.0 / 9.0; A *= 1.0 / 9.0; inner *= 1.0 / 9.0;
     }
     float4 og = loadColor(0, id.xy), relit = loadColor(1, id.xy), o15 = loadColor(2, id.xy);
     float4 innerC = lerp(relit, o15, inner);
@@ -2233,8 +2269,10 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
     }
     { float3 sxc; float sxw = sxdSoft(id.xy, sxc); outc = float4(lerp(outc.rgb, sxc, sxw), outc.a); }   // FG17Debug4 (SXDSUAVE)
     result[id.xy] = outc;
-    float4 lc = lppC[id.xy];   // FG16: cuanto cambiaria la sombra nueva respecto a la 14
-    if (lc.a >= 0) lppD[id.xy] = asuint(peak(abs(lc.rgb - outc.rgb)));
+    if (FON(11u) && transfer != 0) {
+        float4 lc = lppC[id.xy];
+        if (lc.a >= 0) lppD[id.xy] = asuint(peak(abs(lc.rgb - outc.rgb)));
+    }
 }
 // FG16: la sombra nueva solo donde cambia como una sombra entera (media 5x5 del cambio respecto a la 14 >= LPP_MINCH)
 [numthreads(8, 8, 1)]

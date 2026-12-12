@@ -1,3 +1,8 @@
+DeltaFG22 = DeltaFG21b + lote 2 exacto de ChatGPT + LPP APAGADO por defecto (los fragmentos oscuros de la sombra de la
+moto que encontraste en el juego; confirmado en el banco) + correcciones de identidad con interruptor (IDHUECO, VALOPT,
+COVP encendidos; IDC y BORDEID apagados, se encienden con IDC.on / BORDEID.on) + tiempos separados (splatZ, splatV,
+composeB, shMin). LPP.on vuelve a encender LPP. FRANJA.off viene ya creado. Detalle en NOTAS_FG22.md. Log: DeltaFG22.log.
+
 DeltaFG21b = DeltaFG21 + lote 1 de optimizaciones exactas de la auditoria de rendimiento de ChatGPT (21 fichas: A1 A2 A3
 A5 A6 A8 A9 B1 B4 B6 B7 C1 C2 G1 G2 G3 O1 S1 S2 S3 S5). Misma imagen: en CPU, bit a bit igual a DeltaFG21 (BIDIR encendido)
 y a FG20 (BIDIR.off) en las 8 rafagas; depuracion = normal. La ganancia en ms hay que medirla en el juego (sin

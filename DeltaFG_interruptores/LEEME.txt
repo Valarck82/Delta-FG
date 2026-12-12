@@ -2,7 +2,7 @@ DeltaFG21 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se lee
 
 Esta carpeta debe estar JUNTO a nvngx_dlssg.dll (build.sh la copia a dlssg/).
 Para APAGAR una funcion, crea aqui un archivo vacio NOMBRE.off. Para encenderla, borralo o renombralo.
-Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ablacion encendidos = como FG17); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG21.log) apunta cada cambio
+Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ablacion encendidos = como FG17); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG22.log) apunta cada cambio
 ("interruptores: apagadas: ...") y cada captura guarda la mascara en su manifiesto (constants, palabra 11).
 
   SSTQ      luz quieta solo con forma de sombra
@@ -62,6 +62,13 @@ FG21 - SEGUNDO BANCO (bits 16..31 de options; mismo sistema de archivos .off; la
   PHUECO    P no ocupa huecos de muestreo de una o dos celdas entre escritores de C de la misma superficie
   PACEL     si C contradice la recta (el objeto ya no esta donde lo dejaria la velocidad de P), la menor aceleracion
             con la que sale de la pantalla o queda tapado en C (furgoneta que sale acelerando por la perspectiva)
+
+FG22 - por defecto APAGADOS (se encienden con un archivo X.on en DeltaFG_interruptores): LPP, IDC, BORDEID
+  IDHUECO  (bit 9)  PHUECO no veta a P si P es claramente mas cercano que el hueco
+  IDC      (bit 10) identidad estricta de C y del relleno generico (empeora vallas en el banco: probar en el juego)
+  VALOPT   (bit 11) composeB: solo vecinos con registro valido; el veto optico no se suaviza
+  BORDEID  (bit 12) bilineal del donante solo con los taps de su superficie en los bordes (bordes mas dentados)
+  COVP     (bit 13) cobertura en P con la profundidad de P del mismo instante (y la banda de identidad)
 
 Carpeta Interruptores_disponibles (junto a esta): un archivo vacio por interruptor. Para apagar uno, copialo aqui;
 para encenderlo, borralo de aqui. INTERMEDIOS.on se copia igual (activa la captura de intermedios).

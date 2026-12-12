@@ -319,7 +319,8 @@ constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 2
 enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4, SlotInter = 5 };
 // FG17Debug2: interruptores en tiempo de ejecucion (carpeta DeltaFG_interruptores junto a la DLL: NOMBRE.off apaga la funcion)
 static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV", "MENU", "EXH", "EXW", "EXHRA", "CUT", "LPP", "GEOPLT", "AGREE", "KABS", "MINCH", "LPPPLANO", "FRANJA", "FOLPLANO", "SXDSUAVE", "RELIT", "GAIN", "WB", "SST", "LTOPT", "HOLES", "OCLU", "HOLESGEO", "HOLESEXIT", "SXDLUZ", "OPTID", "ZIDENT",
-    "BIDIR", "PROPC", "OKMV2", "COMPB2", "PDELANTE", "PBORDE", "PCAJA", "PHUECO", "PACEL"};   // FG21: 32+ = segundo banco (options bits 16+)   // FG20: SXDLUZ = bit 29 (antes el shader usaba el 30 y su .off no hacia nada), OPTID 30, ZIDENT 31   // FG19: + OCLU (26), HOLESGEO (27), HOLESEXIT (28), SXDLUZ (30)   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
+    "BIDIR", "PROPC", "OKMV2", "COMPB2", "PDELANTE", "PBORDE", "PCAJA", "PHUECO", "PACEL",
+    "IDHUECO", "IDC", "VALOPT", "BORDEID", "COVP"};   // FG22: bits 9..13 del banco 2   // FG21: 32+ = segundo banco (options bits 16+)   // FG20: SXDLUZ = bit 29 (antes el shader usaba el 30 y su .off no hacia nada), OPTID 30, ZIDENT 31   // FG19: + OCLU (26), HOLESGEO (27), HOLESEXIT (28), SXDLUZ (30)   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
 static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
@@ -358,8 +359,10 @@ static Burst *gBurst = nullptr;
 enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
             ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
-constexpr UINT NTS = 15;   // Nova10: marcas de tiempo por pareja (familias de pases)
+constexpr UINT NTS = 17;   // FG22: + 15 (tras splatZ) y 16 (tras composeB, antes de ShMin)   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
+    UINT kcodeGroup = 0;   // FG22: razon de intervalos de la pareja (por instancia)
+    bool sm66 = false;     // FG22: camino SM 6.6 de esta instancia
     UINT id{}, feature = 11;
     ID3D12Device *device{};
     ID3D12RootSignature *root{};
@@ -405,6 +408,7 @@ struct Feature {
 };
 static bool gSM66 = false;   // FG21: camino SM 6.6 (atomicos de 64 bits: BIDIR) o 6.0 (FG20)
 static bool initPipeline(Feature &h) {
+    struct Sm66Out { Feature &f; ~Sm66Out() { f.sm66 = gSM66; } } sm66Out{h};   // FG22: se guarda en la instancia al salir
     {   // FG21: SM 6.6 + Int64ShaderOps (los atomicos de 64 bits en buffers son obligatorios en 6.6); si no, camino 6.0
         D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_6};
         D3D12_FEATURE_DATA_D3D12_OPTIONS1 o1{};
@@ -790,6 +794,9 @@ static void pollTimer(Feature &h) {
         // 11 pruebas+confianza, 12 composeA, 13 composeB, 14 salida
         double fm[NTS - 1];
         for (UINT q = 0; q + 1 < NTS; q++) fm[q] = span(int(q), int(q + 1));
+        // FG22: huecos libres de fm (0, 13, 14, 15; no se imprimian): clearZ+splatZ, splatV, composeB solo, ShMin
+        double xs[4] = {span(7, 15), span(15, 8), span(12, 16), span(16, 13)};
+        fm[0] = xs[0]; fm[13] = xs[1]; fm[14] = xs[2]; fm[15] = xs[3];
         double ms[4] = {span(0, 1), span(1, 6), span(6, 13), span(13, 14)};
         D3D12_RANGE none{0, 0};
         h.timerReadback->Unmap(0, &none);
@@ -802,6 +809,9 @@ static void pollTimer(Feature &h) {
                        "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
                        h.timerFrame, h.timerPhase, h.timerCount, fm[1], fm[2], fm[3], fm[4], fm[5], fm[6], fm[7], fm[8],
                        fm[9], fm[10], fm[11], fm[12]);
+            if (h.timerLogs < 400)
+                logmsg("gpuMs separado frame=%u fase=%u/%u splatZ=%.3f splatV=%.3f composeB_solo=%.3f shMin=%.3f",
+                       h.timerFrame, h.timerPhase, h.timerCount, fm[0], fm[13], fm[14], fm[15]);
         }
         bool pair = h.timerPhase == 1;
         double *s = pair ? h.sumPair : h.sum;
@@ -823,6 +833,8 @@ static void pollTimer(Feature &h) {
                    "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
                    h.sumPairN, fp[1] / n, fp[2] / n, fp[3] / n, fp[4] / n, fp[5] / n, fp[6] / n, fp[7] / n, fp[8] / n,
                    fp[9] / n, fp[10] / n, fp[11] / n, fp[12] / n);
+            logmsg("media separada (fase con busqueda, n=%u): splatZ=%.3f splatV=%.3f composeB_solo=%.3f shMin=%.3f",
+                   h.sumPairN, fp[0] / n, fp[13] / n, fp[14] / n, fp[15] / n);
         }
     }
     h.timerPending = false;
@@ -895,6 +907,11 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
         snprintf(name, sizeof(name), "DeltaFG_interruptores\\%s.off", gFeatNames[b]);
         if (sidePath(name, path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) { if (b < 32) off |= 1u << b; else off2 |= 1u << (b - 32); }
     }
+    // FG22: LPP apagado por defecto (fragmentos oscuros en la sombra de la moto); LPP.on lo enciende
+    if (!(sidePath("DeltaFG_interruptores\\LPP.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off |= 1u << 11;
+    // FG22: IDC y BORDEID tambien apagados por defecto (en el banco: vallas mas rotas / bordes mas dentados); X.on los enciende
+    if (!(sidePath("DeltaFG_interruptores\\IDC.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off2 |= 1u << 10;
+    if (!(sidePath("DeltaFG_interruptores\\BORDEID.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off2 |= 1u << 12;
     bool inter = sidePath("DeltaFG_interruptores\\INTERMEDIOS.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
     if (off != gFeatOff || off2 != gFeatOff2 || inter != gInter || tick == 1) {
         char list[768] = ""; for (UINT b = 0; b < sizeof(gFeatNames) / sizeof(gFeatNames[0]); b++) if ((b < 32 ? off >> b : off2 >> (b - 32)) & 1u) { strcat(list, " "); strcat(list, gFeatNames[b]); }
@@ -1356,16 +1373,15 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
     burstPoll(*h);
     if (enabled && phase == 1) realFrameTick(h->frames + 1);   // Nova13: antes de la rafaga (el cazador lo usa)
     if (enabled) {   // FG21: segundo banco (options 16..31) y dt(P->C)/dt(Q->P) en options 0..7 (codigo/64; 0 = sin transporte de P)
-        static UINT kcodeGroup = 0;
         if (phase == 1) {
             UINT kc = 0;
             if (gLastIv > 0 && gPrevIv > 0 && !gStutterNow && !gPrevStutter && h->valid && !k.reset) {
                 const float r = gLastIv / gPrevIv;
                 if (r >= .25f && r <= 3.9f) kc = UINT(r * 64.f + .5f);
             }
-            kcodeGroup = kc;
+            h->kcodeGroup = kc;
         }
-        k.options = (k.options & 0xff00u) | kcodeGroup | ((gFeatOff2 | (gSM66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado
+        k.options = (k.options & 0x7f00u) | 0x8000u | h->kcodeGroup | ((gFeatOff2 | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
     }
     if (enabled && phase == 1) { debugToggle(); burstTrigger(*h, cd, count); }
     bool own = !p->u("DLSSG.IsRecording");
@@ -1478,6 +1494,9 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             uavBarrier(cmd);
         };
         auto TS = [&](UINT q) { if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, q); };
+        UINT offNow = 0;
+        memcpy(&offNow, &k.ratio, sizeof(offNow));
+        const bool lppSkip = ((offNow >> 11) & 1u) != 0 && !gInter && !gDebugProvenance;   // FG22: LPP apagado: sin sus pases
         texState(cmd, a.half[1 - i], a.halfRead[1 - i], true);
         texState(cmd, a.lp[1 - i], a.lpRead[1 - i], true);
         if (phase == 1) {
@@ -1534,12 +1553,14 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             if (zpass && !k.reset) {   // Nova15: luz pegada a la pantalla (no depende del instante)
                 run(ShClear, 1, 1);
                 run(ShEvid, a.hw, a.hh);
-                run(ShQuad, a.qw, a.qh);
-                run(ShBlurH, a.qw, a.qh);
-                run(ShBlurV, a.qw, a.qh);
-                run(ShNear0, a.nw, a.nh);
-                run(ShNear1, a.nw, a.nh);
-                run(ShFill, a.qw, a.qh);
+                if (!lppSkip) {   // FG22: solo los lee lppApply (LPP)
+                    run(ShQuad, a.qw, a.qh);
+                    run(ShBlurH, a.qw, a.qh);
+                    run(ShBlurV, a.qw, a.qh);
+                    run(ShNear0, a.nw, a.nh);
+                    run(ShNear1, a.nw, a.nh);
+                    run(ShFill, a.qw, a.qh);
+                }
             }
         }
         else { TS(2); TS(3); TS(4); }
@@ -1569,6 +1590,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             cmd->SetPipelineState(h->pso[SplatZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
+            TS(15);
             cmd->SetPipelineState(h->pso[SplatV]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
@@ -1584,7 +1606,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 uavBarrier(cmd);
             }
         }
-        else { TS(7); TS(8); }
+        else { TS(7); TS(15); TS(8); }
         TS(9);
         run(GenVec, a.hw, a.hh);
         TS(10);
@@ -1597,7 +1619,8 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         run(gDebugProvenance ? DebugComposeA : ComposeA, k.w, k.h);
         TS(12);
         if (zpass) run(gDebugProvenance ? DebugComposeB : ComposeB, k.w, k.h);
-        if (zpass && !k.reset) run(gDebugProvenance ? DebugShMin : ShMin, k.w, k.h);   // FG16: la sombra nueva solo donde cambia como una sombra entera
+        TS(16);   // FG22: composeB sin ShMin
+        if (zpass && !k.reset && !lppSkip && k.transfer != 0) run(gDebugProvenance ? DebugShMin : ShMin, k.w, k.h);   // FG16: la sombra nueva solo donde cambia como una sombra entera
         TS(13);
         if (burstNow && bu->pairs > 0) {   // LS24: cada imagen inventada, para comparar con el banco
             Slot s{};

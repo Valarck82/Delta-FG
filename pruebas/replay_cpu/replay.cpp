@@ -269,7 +269,7 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     {   // FG21: segundo banco (options 16..31) y razon de intervalos (options 0..7) si la captura no la trae
         uint off2 = (uint)strtoul(getenv("FG_OFF2") ? getenv("FG_OFF2") : "0", nullptr, 0), on2 = (uint)strtoul(getenv("FG_ON2") ? getenv("FG_ON2") : "0", nullptr, 0);
         options = (options & 0xffffu) | ((((options >> 16) | off2) & ~on2) << 16);
-        if ((options & 255u) == 0) options |= (uint)strtoul(getenv("FG_KCODE") ? getenv("FG_KCODE") : "64", nullptr, 0) & 255u;
+        if ((options & 0x8000u) == 0 && (options & 255u) == 0) options |= (uint)strtoul(getenv("FG_KCODE") ? getenv("FG_KCODE") : "64", nullptr, 0) & 255u;
     }
     if (fidx > 0 && fidx != g_resetAt && (reset != g_konst[8] || cleanPair != g_konst[12] || flags != g_konst[13] || cleanCurr != g_konst[14]))
         fprintf(stderr, "aviso: constantes del replay distintas de la captura en la imagen %d\n", fidx);
