@@ -1,0 +1,49 @@
+Banco24, 8 escenas, 3 imagenes por escena. Columnas: nucleo, borde, luz cerca, suelo (MAE en codigos de 10 bits), malos % (>40 codigos), temporal.
+q_base = FG24 (C1.off + LUZSUAVE.off); q_q1 = solo inversa exacta; q_q4 = solo candidatos ponderados; f25def = FG25 de serie (C1 + LUZSUAVE); f25geo = FG25 + GEOLUZ.off
+
+run            escena      nucleo   borde luz cerca   suelo  malos% temporal
+q_base         recta         7.82   32.56   20.21    9.51    3.27     8.68
+q_base         curva        13.50   49.71   30.07   21.20    6.16    13.17
+q_base         rejilla      14.06   56.90   29.56   14.60    8.16    14.34
+q_base         inclinada    29.25   91.71   58.67   30.02   18.01    27.46
+q_base         penumbra      9.48   17.05   22.69    9.92    5.51    10.73
+q_base         mundo        10.15   27.92   17.29   12.16    5.80    10.12
+q_base         lenta         1.80   34.15    4.09    8.62    2.49     3.29
+q_base         afin         18.45   61.24   38.63   17.94    9.93    18.19
+q_base         MEDIA        13.06   46.41   27.65   15.50    7.42    13.25
+q_q1           recta         3.03   36.34   11.80    8.79    3.84     4.71
+q_q1           curva        12.14   54.65   26.18   20.94    6.22    12.10
+q_q1           rejilla      11.94   61.82   23.55   14.23    8.61    12.69
+q_q1           inclinada    29.06   98.78   56.69   29.94   17.05    27.56
+q_q1           penumbra      6.22   19.13   17.10    9.53    7.02     9.19
+q_q1           mundo         9.28   28.92   16.57   11.75    6.02     9.40
+q_q1           lenta         1.59   37.35    3.67    8.60    2.88     3.31
+q_q1           afin         16.37   66.63   30.47   17.44   10.42    16.45
+q_q1           MEDIA        11.20   50.45   23.25   15.15    7.76    11.93
+q_q4           recta         7.75   30.63   20.24    9.50    2.99     8.50
+q_q4           curva        13.41   47.32   29.96   21.17    5.90    12.94
+q_q4           rejilla      14.02   55.34   29.34   14.57    8.38    14.19
+q_q4           inclinada    28.67   89.45   58.29   29.95   17.34    26.92
+q_q4           penumbra      9.23   16.36   22.64    9.88    4.98    10.38
+q_q4           mundo        10.08   27.42   17.30   12.14    5.70    10.03
+q_q4           lenta         1.79   30.23    4.06    8.60    2.16     3.06
+q_q4           afin         18.36   59.67   38.59   17.91   10.20    17.99
+q_q4           MEDIA        12.91   44.55   27.55   15.47    7.21    13.00
+f25def         recta         7.75   30.63   20.24    9.50    2.99     8.50
+f25def         curva        13.41   47.32   29.96   21.17    5.90    12.94
+f25def         rejilla      14.02   55.34   29.34   14.57    8.38    14.19
+f25def         inclinada    28.67   89.45   58.29   29.95   17.34    26.92
+f25def         penumbra      9.23   16.36   22.64    9.88    4.98    10.38
+f25def         mundo        10.09   27.42   17.30   12.14    5.70    10.03
+f25def         lenta         1.79   30.23    4.06    8.60    2.16     3.06
+f25def         afin         18.36   59.67   38.59   17.91   10.20    17.99
+f25def         MEDIA        12.91   44.55   27.55   15.47    7.21    13.00
+f25geo         recta         7.75   30.63   20.24    9.49    2.99     8.50
+f25geo         curva        13.41   47.32   29.96   21.17    5.90    12.94
+f25geo         rejilla      14.02   55.35   29.32   14.56    8.39    14.20
+f25geo         inclinada    28.80   89.46   58.41   29.96   17.38    27.04
+f25geo         penumbra      9.24   16.36   22.64    9.87    4.98    10.38
+f25geo         mundo        10.12   27.47   17.30   12.14    5.72    10.06
+f25geo         lenta         1.78   30.23    4.06    8.60    2.16     3.06
+f25geo         afin         18.36   59.67   38.58   17.91   10.20    17.99
+f25geo         MEDIA        12.93   44.56   27.56   15.46    7.22    13.02

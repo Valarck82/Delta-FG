@@ -2098,40 +2098,7 @@ void composeA(uint3 id , uint lane ) {
     // imagenes) manda dentro de la zona (probado lo contrario, que la muestra de P mande: algo peor)
     if (exitHole && okP) singleTerm = 1;
     }
-    bool fineSh = false;
-    float fineW = 0;
-    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u) {   // FG22b (GEOLUZ fina)
-        float zpx = closeness(prevDepth, x), zcx = closeness(currDepth, x);
-        if (habs(zpx - D) <= ZSEP * D && habs(zcx - D) <= ZSEP * D) {
-        float zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
-        float3 mPx = float3(0, 0, 0), mCx = float3(0, 0, 0), mPd = float3(0, 0, 0), mCd = float3(0, 0, 0);
-        float nPx = 0, nCx = 0, nPd = 0, nCd = 0;
-         for (int fy = -1; fy <= 1; fy++)
-             for (int fx = -1; fx <= 1; fx++) {
-                float2 o = float2(fx, fy) * 2, a2 = x + o, bp = p + o, bc = c + o;
-                if (habs(((fx == 0 && fy == 0) ? zpx : closeness(prevDepth, a2)) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).sw_xyz(); nPx += 1; }
-                if (habs(((fx == 0 && fy == 0) ? zcx : closeness(currDepth, a2)) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).sw_xyz(); nCx += 1; }
-                if (habs(((fx == 0 && fy == 0) ? zpd : closeness(prevDepth, bp)) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).sw_xyz(); nPd += 1; }
-                if (habs(((fx == 0 && fy == 0) ? zcd : closeness(currDepth, bc)) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).sw_xyz(); nCd += 1; }
-            }
-        if (nPx > 0 && nCx > 0 && nPd > 0 && nCd > 0) {
-            mPx /= nPx; mCx /= nCx; mPd /= nPd; mCd /= nCd;
-            bool stX = peak(habs(lg3(mPx) - lg3(mCx))) < SST_T, stD = peak(habs(lg3(mPd) - lg3(mCd))) < SST_T;
-            if (stX && stD) {
-            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
-            // con color de sombra (como SSTB): todo mas oscuro y el azul baja menos que el rojo, o al reves al salir de ella. Las
-            // rayas de un paso de cebra (blanco sobre gris: cambio sin tinte) o una raya amarilla no lo cumplen
-            // solo oscurecer (sombra quieta), con peso continuo (sin motas: la regla no se enciende y apaga pixel a pixel)
-            float wF = saturate((-max(dl.x, max(dl.y, dl.z)) - SSTB_A) / .1f) * saturate((dl.z - dl.x - SSTB_B) / .1f);
-            if (wF > 0) {
-                og = float4(lerp(og.sw_xyz(), og.sw_xyz() * clamp((Lx + .03f) / (Ld + .03f), 1 / GMAX, GMAX), wF), og.w);
-                fineW = wF; Uraw *= 1 - wF; fineSh = wF > .5f; vetoU = vetoU || fineSh;
-            }
-            }
-        }
-        }
-    }
-    // FG24 (LUZ24): luz del suelo por razones de la misma porcion de suelo (ver aplicar_fg24_luz.py)
+    // FG24 (LUZ24; FG25: decidido antes de GEOLUZ fina, que donde manda LUZ24 ya no corre): luz del suelo por razones de la misma porcion de suelo (ver aplicar_fg24_luz.py)
     bool luz24 = false;
     if (bidir() && (flags & 2u) == 0 && FON(20u) && FON(21u) && (okP || okC) && donor != 5u && lppOnPlane(x)) {   // en el suelo
         float cCx = closeness(currDepth, x), cPx = closeness(prevDepth, x);
@@ -2182,6 +2149,7 @@ void composeA(uint3 id , uint lane ) {
         bool sig = max(habs(dot(d1, LUMW)), max(habs(dot(d2, LUMW)), habs(dot(q, LUMW)))) > 0;
         float3 a24 = 0, b24 = 0;
         bool got24 = false;
+        if (sig && shp24) {   // FG25 (neutral): sin cambio de luz o sin forma de sombra got24 acaba en falso: sin desempate
         // desempate por la apariencia en x (P y C en x, si son la misma superficie): no da el valor (la textura en x es
         // otra), solo elige entre candidatos exactos
         float3 lx = 0; float nx = 0;
@@ -2210,6 +2178,15 @@ void composeA(uint3 id , uint lane ) {
             }
             a24 = ca[0]; b24 = cb[0];
              for (uint k2 = 1; k2 < 4; k2++) if (k2 == bi) { a24 = ca[k2]; b24 = cb[k2]; }
+            if ((flags & 32u) == 0 && nx > 0) {   // FG25 (LUZSUAVE): mezcla ponderada (e^(-(s - mejor)/0,05)): continua
+                float3 sa = 0, sb = 0; float sw = 0;
+                 for (uint k3 = 0; k3 < 4; k3++) if (k3 < nc) {
+                    float s3 = habs(dot(ca[k3], LUMW) - eP) + habs(dot(cb[k3], LUMW) - eC) + cs[k3];
+                    float w3 = hexp(-(s3 - best) / .05f);
+                    sa += w3 * ca[k3]; sb += w3 * cb[k3]; sw += w3;
+                }
+                a24 = sa / sw; b24 = sb / sw;
+            }
             // las dos razones de acuerdo: mezcla en t (sombra que se mueve un poco: medio camino)
             if (v1 && v2 && (bi == 0 || bi == 1) && habs(dot(d1 - (d2 + q), LUMW)) < .2f) { a24 = lerp(d2 + q, d1, t); b24 = lerp(d2, d1 - q, t); }
             got24 = v1 || v2 || (nx > 0 && habs(dot(q, LUMW)) > 0);   // sin ninguna razon en x y sin cambio en los donantes: la ruta anterior
@@ -2220,13 +2197,52 @@ void composeA(uint3 id , uint lane ) {
             float sd = v1 ? habs(dot(d1, LUMW) - eP) : 1e9f, s0 = habs(eP) + .15f;
             a24 = (v1 && (nx == 0 || sd <= s0)) ? d1 : 0; got24 = nx > 0 || (v1 && habs(dot(d1, LUMW)) < .02f);
         }
+        }
         // solo donde hay un cambio de luz cerca (si no, la ruta de siempre) y con forma de sombra (ver arriba)
         got24 = got24 && sig && shp24;
         if (got24) {
             float wq = (okP && okC) ? t : (okC ? 1.0f : 0.0f);
             float3 lP = gP.sw_xyz() * hexp(clamp(a24, -1.5f, 1.5f)), lC = gC.sw_xyz() * hexp(clamp(b24, -1.5f, 1.5f));
+            if ((flags & 8u) != 0) {   // FG25 (LUZEXACTA, bit 3 = encendida; de serie apagada): la razon se mide en hlog(I + 0,03) (el dominio mas coherente entre
+                // materiales en 23908): se aplica en el mismo dominio, (g + 0,03) e^a - 0,03 (antes g e^a: sesgo 0,03 (1 - e^a))
+                lP = max((gP.sw_xyz() + .03f) * hexp(clamp(a24, -1.5f, 1.5f)) - .03f, 0);
+                lC = max((gC.sw_xyz() + .03f) * hexp(clamp(b24, -1.5f, 1.5f)) - .03f, 0);
+            }
             float4 l24 = float4(lerp(lP, lC, wq), lerp(gP.w, gC.w, wq));
             og = l24; relit = l24; luz24 = true;
+        }
+    }
+    bool fineSh = false;
+    float fineW = 0;
+    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u && !luz24) {   // FG22b (GEOLUZ fina); FG25: no donde manda LUZ24
+        float zpx = closeness(prevDepth, x), zcx = closeness(currDepth, x);
+        if (habs(zpx - D) <= ZSEP * D && habs(zcx - D) <= ZSEP * D) {
+        float zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
+        float3 mPx = float3(0, 0, 0), mCx = float3(0, 0, 0), mPd = float3(0, 0, 0), mCd = float3(0, 0, 0);
+        float nPx = 0, nCx = 0, nPd = 0, nCd = 0;
+         for (int fy = -1; fy <= 1; fy++)
+             for (int fx = -1; fx <= 1; fx++) {
+                float2 o = float2(fx, fy) * 2, a2 = x + o, bp = p + o, bc = c + o;
+                if (habs(((fx == 0 && fy == 0) ? zpx : closeness(prevDepth, a2)) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).sw_xyz(); nPx += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zcx : closeness(currDepth, a2)) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).sw_xyz(); nCx += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zpd : closeness(prevDepth, bp)) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).sw_xyz(); nPd += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zcd : closeness(currDepth, bc)) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).sw_xyz(); nCd += 1; }
+            }
+        if (nPx > 0 && nCx > 0 && nPd > 0 && nCd > 0) {
+            mPx /= nPx; mCx /= nCx; mPd /= nPd; mCd /= nCd;
+            bool stX = peak(habs(lg3(mPx) - lg3(mCx))) < SST_T, stD = peak(habs(lg3(mPd) - lg3(mCd))) < SST_T;
+            if (stX && stD) {
+            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
+            // con color de sombra (como SSTB): todo mas oscuro y el azul baja menos que el rojo, o al reves al salir de ella. Las
+            // rayas de un paso de cebra (blanco sobre gris: cambio sin tinte) o una raya amarilla no lo cumplen
+            // solo oscurecer (sombra quieta), con peso continuo (sin motas: la regla no se enciende y apaga pixel a pixel)
+            float wF = saturate((-max(dl.x, max(dl.y, dl.z)) - SSTB_A) / .1f) * saturate((dl.z - dl.x - SSTB_B) / .1f);
+            if (wF > 0) {
+                og = float4(lerp(og.sw_xyz(), og.sw_xyz() * clamp((Lx + .03f) / (Ld + .03f), 1 / GMAX, GMAX), wF), og.w);
+                fineW = wF; Uraw *= 1 - wF; fineSh = wF > .5f; vetoU = vetoU || fineSh;
+            }
+            }
+        }
         }
     }
     storeColor(0, id.sw_xy(), og);
@@ -2445,7 +2461,7 @@ void composeB(uint3 id , uint3 gid , uint3 lid , uint lane ) {
             }
         U = su / sn; A = sa / sn; inner = si / sn;
         if ((d0 & 8u) != 0) U = min(U, bU[kc]);   // vetado: el suavizado solo puede bajar su peso
-        if (FON2(11u) && (d0 & 16u) != 0) A = min(A, bA[kc]);   // FG22 (VALOPT): veto optico, tampoco sube A
+        if (FON2(11u) && (d0 & 16u) != 0) { A = min(A, bA[kc]); if ((flags & 16u) == 0) inner = min(inner, bI[kc]); }   // FG25 (C1): inner tampoco   // FG22 (VALOPT): veto optico, tampoco sube A
     } else {
          for (int ey = 0; ey <= 2; ey++)
              for (int ex = 0; ex <= 2; ex++) {

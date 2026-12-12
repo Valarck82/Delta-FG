@@ -40,6 +40,10 @@ SCENES = {
     'curva':      dict(v=.40, lat=.06, sway=6.0, drift=8.0, grid=False, lines=True),
     'rejilla':    dict(v=.35, lat=.02, sway=5.0, drift=4.0, grid=True, lines=False),
     'inclinada':  dict(v=.35, lat=.08, sway=10.0, drift=28.0, grid=True, lines=False),
+    'penumbra':   dict(v=.45, lat=0.0, sway=4.0, drift=0.0, grid=False, lines=True, pen=14.0),
+    'mundo':      dict(v=.45, lat=.02, sway=4.0, drift=2.0, grid=False, lines=True, poste=True),
+    'lenta':      dict(v=.04, lat=0.0, sway=3.0, drift=0.0, grid=True, lines=False),
+    'afin':       dict(v=.40, lat=.03, sway=5.0, drift=4.0, grid=True, lines=False, afin=True),
 }
 KSH = np.array([.40, .45, .58], np.float32)   # atenuacion de la sombra (azulada)
 
@@ -106,7 +110,7 @@ def shadow_field(x, y, t, sc):
     def ell(cx, cy, rx, ry):
         return np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2)
     d = []
-    pen = 3.0
+    pen = sc.get('pen', 3.0)
     r = ell(sx + 330, sy + 170, 260, 95); d.append((1 - r) * 95)              # rueda
     r = ell(sx + 520, sy + 40, 230, 60); d.append((1 - r) * 60)               # cuerpo
     r = ell(sx + 700, sy - 30, 120, 45); d.append((1 - r) * 45)               # piloto
@@ -122,10 +126,22 @@ def shadow_field(x, y, t, sc):
     return np.clip(dd / pen + .5, 0, 1).astype(np.float32)
 
 
+def world_shadow(xs, ys, t, sc):
+    yy = np.maximum(ys - YH, 1e-3); Zc = F * HC / yy; Xc = (xs - CX) * Zc / F
+    Xw, Zw = Xc + .5 * sc['lat'] * t * t, Zc + sc['v'] * t
+    d = np.abs(np.mod(Zw + .8 * Xw, 7.0) - 3.5)   # bandas oblicuas de 0,5 m cada 7 m (postes)
+    return np.clip((.25 - d) / .03 + .5, 0, 1).astype(np.float32)
+
+
 def render(xs, ys, t, sc):
     rgb, clo, mv = ground(xs, ys, t, sc)
     sh = shadow_field(xs, ys, t, sc)
-    rgb = rgb * np.exp(sh[..., None] * np.log(KSH))
+    if sc.get('poste'):
+        sh = np.maximum(sh, world_shadow(xs, ys, t, sc))
+    if sc.get('afin'):   # modelo medido en NTE (23908): la sombra multiplica (I + 0,03)
+        rgb = (rgb + .03) * np.exp(sh[..., None] * np.log(KSH)) - .03
+    else:
+        rgb = rgb * np.exp(sh[..., None] * np.log(KSH))
     m, bcol, o = bike_mask(xs, ys, t, sc)
     o1 = bike_offset(t - 1, sc)
     rgb = np.where(m[..., None], bcol, rgb)

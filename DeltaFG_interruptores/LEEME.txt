@@ -86,3 +86,8 @@ FG23c/FG23d, solo rendimiento (no cambian la imagen; sirven para medir y como re
 FG24 (calidad; con los dos .off la imagen es la de FG23d):
   LUZ24.off        sin la luz del suelo por razones (vuelve la reiluminacion por mapas gruesos de FG23d).
   HUD24.off        HUD como antes (se copia el pixel de C si el HUD se ve en C).
+
+FG25 (calidad):
+  LUZSUAVE.off     candidatos de LUZ24 sin ponderar (como FG24).
+  C1.off           el veto optico solo limita A (como FG24).
+  LUZEXACTA.on     reconstruccion de LUZ24 en el dominio de la medida (apagada de serie; ver NOTAS_FG25.md).

@@ -1,3 +1,10 @@
+DeltaFG25 = DeltaFG24 + reorganizacion neutral (misma imagen) + dos mejoras pequenas de calidad con interruptor.
+- Candidatos de LUZ24 ponderados (LUZSUAVE.off para quitarlo): bordes y estabilidad algo mejores en el banco.
+- C1 (C1.off para quitarlo): la optica vetada no vuelve por el suavizado; cambio casi invisible.
+- LUZEXACTA.on (opcional, apagada de serie): sombra interior mas exacta pero bordes peores en el banco; para probar.
+- Con C1.off + LUZSUAVE.off es FG24 bit a bit. Detalle y tablas: NOTAS_FG25.md, BANCO24_FG25_por_escena.txt.
+Log: DeltaFG25.log.
+
 DeltaFG24 = DeltaFG23d + LUZ24 (sombra de la moto) + HUD24 (velocimetro). Detalle en NOTAS_FG24.md.
 - LUZ24: la luz del suelo se mide comparando la misma porcion de suelo en P y en C (resolucion completa) en lugar de
   mapas gruesos: sombra entera, partes finas (manillar) y sin trozos claros junto a la rueda en el banco nuevo.

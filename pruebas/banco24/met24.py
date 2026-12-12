@@ -8,7 +8,7 @@ cache={}
 print(f"{'run':14s} {'escena':10s} {'nucleo':>7s} {'borde':>7s} {'luz cerca':>9s} {'suelo':>7s} {'malos%':>7s} {'temporal':>8s}")
 for run in sys.argv[1:]:
     tot=[]
-    for sc in ['recta','curva','rejilla','inclinada']:
+    for sc in ['recta','curva','rejilla','inclinada','penumbra','mundo','lenta','afin']:
         d=f'/home/claude/runs24/{run}/{sc}'
         if not os.path.exists(d+'/out_1.raw'): continue
         rows=[]

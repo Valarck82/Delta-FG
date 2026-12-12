@@ -324,6 +324,7 @@ static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV",
 static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
 static bool gSrcCache = true;   // FG23c: SOURCECACHE.off (solo proveedor)
 static bool gLuz24 = true, gHud24 = true;   // FG24: LUZ24.off / HUD24.off (flags bits 1 y 2)
+static bool gLuzExacta = false, gC1 = true, gLuzSuave = true;   // FG25: LUZEXACTA.on, C1.off, LUZSUAVE.off (flags bits 3, 4, 5)
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
 constexpr UINT nInter = 15;
@@ -926,6 +927,12 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
     if (l24 != gLuz24 || h24 != gHud24 || tick == 1)
         logmsg("FG24: luz del suelo por razones (LUZ24): %s; HUD sobre el fondo (HUD24): %s", l24 ? "si" : "no (LUZ24.off)", h24 ? "si" : "no (HUD24.off)");
     gLuz24 = l24; gHud24 = h24;
+    bool lx = sidePath("DeltaFG_interruptores\\LUZEXACTA.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    bool c1 = !(sidePath("DeltaFG_interruptores\\C1.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    bool ls = !(sidePath("DeltaFG_interruptores\\LUZSUAVE.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    if (lx != gLuzExacta || c1 != gC1 || ls != gLuzSuave || tick == 1)
+        logmsg("FG25: candidatos ponderados (LUZSUAVE): %s; inner con veto (C1): %s; inversa exacta (LUZEXACTA): %s", ls ? "si" : "no", c1 ? "si" : "no", lx ? "si (LUZEXACTA.on)" : "no");
+    gLuzExacta = lx; gC1 = c1; gLuzSuave = ls;
     if (sca != gSrcCache || tick == 1)
         logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
     gSrcCache = sca;
@@ -1431,7 +1438,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
-        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u);   // FG24: bits 1-2 = LUZ24.off / HUD24.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
+        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u);   // FG24/FG25: bits 1-5 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
@@ -1492,7 +1499,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
-        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u);   // FG24: bits 1-2 = LUZ24.off / HUD24.off
+        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u);   // FG24/FG25: bits 1-5 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off
         cmd->SetComputeRootSignature(h->root);
         cmd->SetDescriptorHeaps(1, &a.heap);
         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();
