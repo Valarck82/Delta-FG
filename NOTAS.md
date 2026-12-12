@@ -151,3 +151,19 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 ## 10 (medicion)
 - Igual que la 09 en imagen. provider.cpp: 15 marcas de tiempo por pareja (NTS) en vez de 5; log "gpuMs detalle" y
   "media detalle" por familia de pases; muestreo cada 31 imagenes reales en vez de 61.
+
+## 11
+- Rafaga 577 (paso de cebra, moto quieta, camara girando 77-350 px/imagen): rayas rotas en rombos. Causa: SST2 (luz quieta,
+  prueba de tres sitios) se dispara por el patron repetido (P(x) y C(x) leen rayas distintas con la misma luz en grande; el
+  cambio blanco/gris pasa la prueba de forma) -> SSTF fuerza U=1 con la luz equivocada. Y lo que quedaba: SSTB (sombra que
+  se mueve) con el asfalto azulado (raya -> asfalto parece "mas oscuro y mas azul").
+- SSTS_ON: si la busqueda vale en las dos imagenes (bothS) y su luz difiere de la quieta > .10 (log) -> no hay luz quieta.
+- SSTA_ON: luz pegada al suelo: lpC(x) ~ lpP(x+M(x)) y lpP(x) ~ lpC(q) con q+M(q)=x (2 pasos), |M| > 4 px -> no hay luz
+  quieta ni sombra que se mueve (att tambien en SSTB).
+- Banco (pixeles de 577 que se apartan de la geometria > .15 en la zona del paso): 36047/24637/238/3051/37085/33922 ->
+  725/418/238/1313/1503/969 (lo que queda: huecos junto al personaje). Solo SSTA: 3867/3216/...; solo SSTS deja rombos
+  con mucho giro (pares 4 y 5: venian de SSTB).
+- Simulador con verdad 10->11: igual en nn, s86, mb, rn, y60, r60, am, s41 (+-.0002); cw_3/cw_4 mejor; cw_1 "peor"
+  (.0956->.1012) pero es la verdad de dos pasos con el giro acelerando: la imagen real esta desplazada respecto a la
+  interpolacion lineal y los rombos (mezcla) la tapan por casualidad. Visualmente 11 = rayas limpias.
+- Lo contrario (vetar cuando la luz NO va pegada al suelo): deja los rombos. Shader = banco (.0052 en la zona).

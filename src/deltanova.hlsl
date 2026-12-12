@@ -1,4 +1,4 @@
-// DeltaNova10: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova11: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -694,6 +694,15 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #endif
 #define SSTQ_A 0.35
 #define SSTQ_B 1.3
+#ifndef SSTS_ON
+#define SSTS_ON 1      // luz quieta: si la busqueda vale en las dos imagenes, tiene que estar de acuerdo con ella
+#endif
+#define SSTS_T 0.10
+#ifndef SSTA_ON
+#define SSTA_ON 1      // luz quieta: no si la luz del pixel va pegada al suelo (textura que se repite: paso de cebra)
+#endif
+#define SSTA_MV 4.0    // solo con movimiento (px)
+#define SSTA_IT 2      // pasos para encontrar a donde va en C lo que P tenia en el pixel
 #ifndef GSH_ON
 #define GSH_ON 1       // re-iluminar con una sola muestra solo con forma de sombra
 #endif
@@ -1108,11 +1117,29 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             useS = useS && min(ad.r, min(ad.g, ad.b)) > SSTQ_A * max(ad.r, max(ad.g, ad.b)) && ad.b <= SSTQ_B * ad.r;
 #endif
         }
+#if SSTS_ON
+        // la busqueda (valida y de acuerdo consigo misma) dice otra luz: las rayas repetidas de un paso de cebra con la camara
+        // girando enganan a la prueba de los tres sitios (en el mismo sitio de la pantalla una raya cae donde estaba otra),
+        // pero la busqueda sigue a las rayas y ve que la luz no esta quieta
+        if (bothS && peak(abs(lg3(Ls) - lg3(lerp(LsP, LsC, t)))) > SSTS_T) useS = false;
+#endif
+        bool att = false;
+#if SSTA_ON
+        {   // la luz del pixel va pegada al suelo: lo que habia aqui en C venia de x+M en P con la misma luz, y lo que habia
+            // aqui en P va a C con la misma luz -> es textura (pintura que se repite), no una sombra quieta ni una que se mueve
+            float2 ma = motionLinear(x), qa = x - ma;
+            [unroll] for (uint ia = 0; ia < SSTA_IT; ia++) qa = x - motionLinear(qa);
+            bool aC = peak(abs(lg3(lsC) - lg3(lpAtP(x + ma)))) < SST_T;
+            bool aP = peak(abs(lg3(lsP) - lg3(lpAtC(qa)))) < SST_T;
+            att = aC && aP && dot(ma, ma) > SSTA_MV * SSTA_MV;
+            if (att) useS = false;
+        }
+#endif
         // sombra que se mueve o cambia de forma (la moto gira): las fuentes del juego no estan quietas, pero en el pixel P y C
         // tienen la misma luz, la busqueda (comprobada) dice lo mismo, y el cambio respecto a las muestras del juego tiene el
         // color de una sombra (todo mas oscuro y mas azulado, o al reves al salir de ella). Una raya blanca (gris, sin tinte)
         // o amarilla (el azul no baja) no lo cumple
-        if (!useS && cX && okC && okP && vC && vP && peak(abs(lg3(LsP) - lg3(LsC))) < SST_T &&
+        if (!useS && !att && cX && okC && okP && vC && vP && peak(abs(lg3(LsP) - lg3(LsC))) < SST_T &&
             peak(abs(lg3(lerp(LsP, LsC, t)) - lg3(Ls))) < SST_T) {
             float3 dl = lg3(Ls) - lg3(lerp(LgP, LgC, t));
             bool dk = max(dl.r, max(dl.g, dl.b)) < -SSTB_A && dl.b - dl.r > SSTB_B;
