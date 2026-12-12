@@ -131,3 +131,7 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 ## FG19 (10 dic 2026)
 
 - FG18 + `OCLU` (26), `HOLESGEO` (27), `HOLESEXIT` (28), `SXDLUZ` (30). Todos apagados = FG18 exacta. Las 32 vistas y todos los interruptores se conservan.
+
+## FG20 (10 dic 2026)
+
+- `SXDLUZ` pasa al bit 29 (en FG19 el shader leía el 30). `OPTID` (30), `ZIDENT` (31). OPTID+ZIDENT apagados = FG19.

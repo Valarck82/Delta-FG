@@ -34,3 +34,28 @@ Ráfagas: 23357 (rueda transparente, SXD off), 23908 (franja amarilla), 23966/23
    SXD.off (la original 0,85 %). 23994 (cebra): las astillas blancas bajo la rueda estan en las tres variantes -> no son SXD,
    son el hueco detras de la rueda (pendiente). Banco de las pruebas pedidas: OKMV.off y EXH.off apenas cambian la media
    luna; EXH.off vuelve a romper la raya amarilla de abajo (EXH es necesario: el arreglo de holeS se apoya en el).
+9. FG20 (sobre FG19, sin probar en juego):
+   - ERROR MIO corregido: en FG19 SXDLUZ usaba el bit 30 en el shader pero su nombre estaba en la posicion 29 del
+     proveedor -> SXDLUZ.off no hacia nada. FG20: SXDLUZ = bit 29.
+   - ZIDENT (31, informe H de ChatGPT): got ya no aprueba C si la cercania en c es imposible para la clave
+     (fuera de [1/PERSPMAX, PERSPMAX] = el mismo modelo de keyAtT; no el +-10 % entre instantes).
+   - OPTID (30, informe I): holeS solo si las dos muestras opticas no son de algo mas cercano (nvC/nvP, ya calculados).
+   - Efecto: 6003 1,5 %, 23357 0,76 %, 23908 0,45 %, 15591 0,07 %. Sin regresiones visibles en marcas, vallas, media luna
+     ni raya amarilla; mejoras pequenas, no espectaculares. Con OPTID y ZIDENT apagados = FG19 exacta.
+10. FG20, tras la auditoria de ChatGPT de FG19:
+   - (1) SXDLUZ.off: corregido (bit 29 en shader y proveedor).
+   - (2) SXDLUZ respeta las ablaciones: SST.off la apaga (es luz quieta), GAIN.off -> ganancia 1, RELIT.off -> geometria.
+   - (5) HOLESEXIT solo donde EXH certifico la muestra (exitOk = exUsed, nueva salida de geoResolve), no toda salida
+     detectada. 23908 y 23357 identicos (sus salidas ya estaban resueltas); 24221 rayas limpias; 23966 furgoneta un poco
+     mas limpia (sigue rota).
+   - Pendiente: (4) OCLU acepta y OKMV puede vetar despues (contratos distintos); medir. Q1 propietario del splat, D
+     (vetos y suavizado), E/F/G: sin cambios.
+11. Hipotesis EXH de ChatGPT (donante prolongado de otra superficie ~3x mas cercana) PROBADA con 23966: comprobacion de
+   identidad de profundidad en EXH (bajo ZIDENT): cambia 0,18 % en 23966, 0,4 % en 6003, ~0 en 23908/24221. La furgoneta
+   sigue igual de rota -> EXH no es la causa principal. Causa real: la furgoneta solo existe en P (en C ya salio de la
+   pantalla); el splat se hace con escritores de C, asi que en t la furgoneta es un hueco relleno con trozos. Arreglo de
+   fondo = transportar P hacia delante con su propio movimiento (cambio de arquitectura, pendiente). Se mantiene la
+   comprobacion EXH como contrato (ZIDENT).
+12. Revision de fallos evidentes: mapa nombre->bit de los 32 interruptores coherente en los dos shaders (script
+   pruebas/comprobar_interruptores.py, pedido por ChatGPT). Comparaciones '<= size' en coordenadas continuas: borde de la
+   imagen, no es un fallo evidente. Siguiente candidato de codigo evidente: propietario unico en splatV (Q1/C).

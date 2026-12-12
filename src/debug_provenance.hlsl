@@ -949,7 +949,7 @@ bool nearer(float a, float D) { return max(D, 1e-7) * (1 + NEAR) < max(a, 1e-7);
 // geometria del juego en el pixel x (como DeltaLS20/LS25: perspectiva, re-anclaje, ocupacion, huecos con el movimiento
 // propio de P)
 void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, out float4 og, out bool okC, out bool okP,
-                out float D, out uint key, out float2 c, out float2 p, out bool exitHole) {
+                out float D, out uint key, out float2 c, out float2 p, out bool exitHole, out bool exitOk) {
     uint2 R = grid();
     uint2 r = gridCell(x, R);
     key = lvZ[0][r];
@@ -971,7 +971,11 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     p = c + v;
     bool cin = all(c >= 0) && all(c <= float2(size)), pin = all(p >= 0) && all(p <= float2(size));
     float sC = closeness(currDepth, c), sP = closeness(prevDepth, p);
-    okC = key != 0 && cin && (got || sC <= D * (1 + ZSEP) + 1e-6);
+    // FG20 (ZIDENT): un escritor directo (got) no certifica la lectura de C si su cercania alli es imposible para la
+    // trayectoria de la clave (keyAtT limita la razon a [1/PERSPMAX, PERSPMAX]); antes got aprobaba C aunque el
+    // re-anclaje fallara y c cayera en otra superficie (estructuras finas, vegetacion)
+    bool gotOk = got && (!FON(31u) || (sC >= D / PERSPMAX && sC <= D * PERSPMAX));
+    okC = key != 0 && cin && (gotOk || sC <= D * (1 + ZSEP) + 1e-6);
     okP = key != 0 && pin && sP <= D * (1 + ZSEP) + 1e-6 && sP >= D * (1 - ZSEP) - 1e-6;
     if (got) {   // ocupacion: en P ese sitio no lo tapa algo de C mas cercano
         uint kp = occ[gridCell(p, R)];
@@ -985,7 +989,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     // en la direccion de su vector (hacia P, donde estan los puntos validos) hasta la primera celda valida x0; si su punto
     // de C sale por el borde, el desplazamiento a P de x0 se prolonga con el de x1 (el suelo acelera por la perspectiva:
     // el movimiento propio de P, a velocidad constante, se queda corto y salta)
-    bool exUsed = false;
+    bool exUsed = false; exitOk = false;
     exitHole = false;
     bool ocCand = false; float2 ocPe = 0;   // FG17Debug7 (OCLU): prolongacion de EXH para huecos interiores
     if (key != 0 && !got && dot(v, v) > 64 && FON(7u)) {
@@ -1028,12 +1032,16 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             bool mvok = dot(v0, v0) < 64 || (pr > EXH_LO && pr < EXH_HI);
             exitHole = ex0;   // sale por el borde de C (con o sin muestra prolongada)
             ocCand = !ex0 && ok1 && pine && mvok; ocPe = pe;   // FG17Debug7 (OCLU)
-            if (ex0 && ok1 && pine && mvok) {
+            // FG20 (ZIDENT): el donante prolongado tiene que ser de la superficie de su vecino (profundidad en P compatible
+            // con la de x0 segun el modelo de la clave); antes aceptaba algo ~3 veces mas cercano (restos de la furgoneta)
+            float zx0 = keyZ(lvZ[0][r0]), zpe = pine ? closeness(prevDepth, pe) : 0;
+            bool exhId = !FON(31u) || (zpe >= zx0 / PERSPMAX && zpe <= zx0 * PERSPMAX);
+            if (ex0 && ok1 && pine && mvok && exhId) {
                 gP = srcP(useHUD, pe);
                 okP = true;
                 okC = false;
                 p = pe;
-                exUsed = true;
+                exUsed = true; exitOk = true;
             }
         }
     }
@@ -1630,7 +1638,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     uint key;
     float2 c, p;
     bool exitHole;
-    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole);
+    bool exitOk;   // FG20: la salida por el borde se resolvio con la muestra EXH certificada
+    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole, exitOk);
     dbg[1][id.xy] = debugRGB(gP.rgb); dbg[2][id.xy] = debugRGB(gC.rgb);
     dbg[3][id.xy] = packFlow(p-x); dbg[4][id.xy] = packFlow(c-x);
     // --- busqueda: validez y luz en grande
@@ -1792,7 +1801,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         }
         if (!occNear) holeS = false;
     }
-    holeS = holeS && (!FON(28u) || !exitHole);
+    holeS = holeS && (!FON(28u) || !(exitHole && exitOk));   // FG20: solo donde EXH certifico la muestra (antes: toda salida detectada)
+    holeS = holeS && (!FON(30u) || (nvC && nvP));   // FG20 (OPTID): la busqueda impuesta tiene que ser de la misma superficie
     rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u) |
                        (geoOnly ? DBG_GEO_FLAG : 0u) | (useS ? DBG_SST_FLAG : 0u) |
                        (okP ? DBG_GP : 0u) | (okC ? DBG_GC : 0u) | (vP ? DBG_OP : 0u) | (vC ? DBG_OC : 0u) |
@@ -1821,13 +1831,14 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             float3 Lsb = lerp(LsP, LsC, t);
             float dCh = mean3(abs(lg3(Lsb) - lg3(LgC))), dPh = mean3(abs(lg3(Lsb) - lg3(LgP)));
             bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
-            if (clr && confP && agree && FON(30u)) {   // FG17Debug7 (SXDLUZ): SXD replanteado como LUZ, no como color de un extremo
+            if (clr && confP && agree && FON(29u) && FON(23u)) {   // FG20: SST.off apaga tambien esta luz quieta   // FG17Debug7 (SXDLUZ): SXD replanteado como LUZ, no como color de un extremo
                 // la decision de SXD (la sombra va con la pantalla aqui) no dice si en t ya llego: en vez de copiar P o C
                 // entero, la textura de la geometria (gbase) con la luz quieta de este sitio de la pantalla en P y C mezclada
                 // en t; el relit pasa a mandar aqui (sin optica) y composeB lo suaviza con los vecinos (sin costuras)
                 float3 Lsx = lerp(lpAtP(x), lpAtC(x), t);
                 float3 gx = clamp((Lsx + .03) / (Lb + .03), 1 / GMAX, GMAX);
-                storeColor(1, id.xy, float4(gbase.rgb * gx, gbase.a));
+                if (!FON(21u)) gx = 1;   // FG20: GAIN.off
+                storeColor(1, id.xy, FON(20u) ? float4(gbase.rgb * gx, gbase.a) : og);   // FG20: RELIT.off
                 rec[0][id.xy] = pack2(texRaw, 1.0);
                 rec[1][id.xy] = pack2(0.0, 0.0);
                 rec[2][id.xy] = pack2(0.0, unpack2(rec[2][id.xy]).y);

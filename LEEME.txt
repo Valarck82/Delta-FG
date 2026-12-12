@@ -1,3 +1,12 @@
+DeltaFG20 = FG19 + dos contratos de identidad (informe de ChatGPT, H e I) + correccion de un error de FG19:
+- SXDLUZ.off no hacia nada en FG19 (bit distinto en shader y proveedor). Corregido.
+- ZIDENT: el escritor directo de la geometria ya no aprueba la muestra de C si su profundidad alli es imposible para su
+  trayectoria (cortes en estructuras finas y vegetacion).
+- OPTID: la busqueda solo se impone en un hueco si sus dos muestras no son de una superficie mas cercana (marcas).
+- SXDLUZ respeta SST.off (la apaga), GAIN.off y RELIT.off (auditoria de ChatGPT sobre FG19).
+- HOLESEXIT solo donde EXH certifico la muestra (antes: toda salida detectada aunque EXH fallara).
+Con OPTID y ZIDENT apagados la imagen es la de FG19 salvo esos dos contratos corregidos. Recomendado: FRANJA.off. Log: DeltaFG20.log.
+
 DeltaFG19 = FG18 (Debug6 + 5 optimizaciones exactas de ChatGPT) + los arreglos del bloque 5 de Claude:
 - holeS ya no impone la busqueda donde la geometria resolvio el hueco: HOLESEXIT (salida por el borde de abajo) y HOLESGEO
   (lejos de objetos mas cercanos). Rayas amarillas/blancas rotas abajo de la pantalla: limpias (rafagas 23908, 24221).

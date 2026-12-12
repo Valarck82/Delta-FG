@@ -950,7 +950,7 @@ bool nearer(float a, float D) { return max(D, 1e-7f) * (1 + NEAR) < max(a, 1e-7f
 // geometria del juego en el pixel x (como DeltaLS20/LS25: perspectiva, re-anclaje, ocupacion, huecos con el movimiento
 // propio de P)
 void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &og, bool &okC, bool &okP,
-                float &D, uint &key, float2 &c, float2 &p, bool &exitHole) {
+                float &D, uint &key, float2 &c, float2 &p, bool &exitHole, bool &exitOk) {
     uint2 R = grid();
     uint2 r = gridCell(x, R);
     key = lvZ[0][r];
@@ -972,7 +972,11 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
     p = c + v;
     bool cin = all(c >= 0) && all(c <= float2(size)), pin = all(p >= 0) && all(p <= float2(size));
     float sC = closeness(currDepth, c), sP = closeness(prevDepth, p);
-    okC = key != 0 && cin && (got || sC <= D * (1 + ZSEP) + 1e-6f);
+    // FG20 (ZIDENT): un escritor directo (got) no certifica la lectura de C si su cercania alli es imposible para la
+    // trayectoria de la clave (keyAtT limita la razon a [1/PERSPMAX, PERSPMAX]); antes got aprobaba C aunque el
+    // re-anclaje fallara y c cayera en otra superficie (estructuras finas, vegetacion)
+    bool gotOk = got && (!FON(31u) || (sC >= D / PERSPMAX && sC <= D * PERSPMAX));
+    okC = key != 0 && cin && (gotOk || sC <= D * (1 + ZSEP) + 1e-6f);
     okP = key != 0 && pin && sP <= D * (1 + ZSEP) + 1e-6f && sP >= D * (1 - ZSEP) - 1e-6f;
     if (got) {   // ocupacion: en P ese sitio no lo tapa algo de C mas cercano
         uint kp = occ[gridCell(p, R)];
@@ -986,7 +990,7 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
     // en la direccion de su vector (hacia P, donde estan los puntos validos) hasta la primera celda valida x0; si su punto
     // de C sale por el borde, el desplazamiento a P de x0 se prolonga con el de x1 (el suelo acelera por la perspectiva:
     // el movimiento propio de P, a velocidad constante, se queda corto y salta)
-    bool exUsed = false;
+    bool exUsed = false; exitOk = false;
     exitHole = false;
     bool ocCand = false; float2 ocPe = 0;   // FG17Debug7 (OCLU): prolongacion de EXH para huecos interiores
     if (key != 0 && !got && dot(v, v) > 64 && FON(7u)) {
@@ -1029,12 +1033,16 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
             bool mvok = dot(v0, v0) < 64 || (pr > EXH_LO && pr < EXH_HI);
             exitHole = ex0;   // sale por el borde de C (con o sin muestra prolongada)
             ocCand = !ex0 && ok1 && pine && mvok; ocPe = pe;   // FG17Debug7 (OCLU)
-            if (ex0 && ok1 && pine && mvok) {
+            // FG20 (ZIDENT): el donante prolongado tiene que ser de la superficie de su vecino (profundidad en P compatible
+            // con la de x0 segun el modelo de la clave); antes aceptaba algo ~3 veces mas cercano (restos de la furgoneta)
+            float zx0 = keyZ(lvZ[0][r0]), zpe = pine ? closeness(prevDepth, pe) : 0;
+            bool exhId = !FON(31u) || (zpe >= zx0 / PERSPMAX && zpe <= zx0 * PERSPMAX);
+            if (ex0 && ok1 && pine && mvok && exhId) {
                 gP = srcP(useHUD, pe);
                 okP = true;
                 okC = false;
                 p = pe;
-                exUsed = true;
+                exUsed = true; exitOk = true;
             }
         }
     }
@@ -1566,7 +1574,8 @@ void composeA(uint3 id , uint lane ) {
     uint key;
     float2 c, p;
     bool exitHole;
-    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole);
+    bool exitOk;   // FG20: la salida por el borde se resolvio con la muestra EXH certificada
+    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole, exitOk);
     // --- busqueda: validez y luz en grande
     bool inC = inside(sc), inP = inside(sp);
     float zsc = closeness(currDepth, sc), zsp = closeness(prevDepth, sp);
@@ -1726,7 +1735,8 @@ void composeA(uint3 id , uint lane ) {
         }
         if (!occNear) holeS = false;
     }
-    holeS = holeS && (!FON(28u) || !exitHole);
+    holeS = holeS && (!FON(28u) || !(exitHole && exitOk));   // FG20: solo donde EXH certifico la muestra (antes: toda salida detectada)
+    holeS = holeS && (!FON(30u) || (nvC && nvP));   // FG20 (OPTID): la busqueda impuesta tiene que ser de la misma superficie
     rec[3][id.sw_xy()] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;
@@ -1752,13 +1762,14 @@ void composeA(uint3 id , uint lane ) {
             float3 Lsb = lerp(LsP, LsC, t);
             float dCh = mean3(habs(lg3(Lsb) - lg3(LgC))), dPh = mean3(habs(lg3(Lsb) - lg3(LgP)));
             bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
-            if (clr && confP && agree && FON(30u)) {   // FG17Debug7 (SXDLUZ): SXD replanteado como LUZ, no como color de un extremo
+            if (clr && confP && agree && FON(29u) && FON(23u)) {   // FG20: SST.off apaga tambien esta luz quieta   // FG17Debug7 (SXDLUZ): SXD replanteado como LUZ, no como color de un extremo
                 // la decision de SXD (la sombra va con la pantalla aqui) no dice si en t ya llego: en vez de copiar P o C
                 // entero, la textura de la geometria (gbase) con la luz quieta de este sitio de la pantalla en P y C mezclada
                 // en t; el relit pasa a mandar aqui (sin optica) y composeB lo suaviza con los vecinos (sin costuras)
                 float3 Lsx = lerp(lpAtP(x), lpAtC(x), t);
                 float3 gx = clamp((Lsx + .03f) / (Lb + .03f), 1 / GMAX, GMAX);
-                storeColor(1, id.sw_xy(), float4(gbase.sw_xyz() * gx, gbase.w));
+                if (!FON(21u)) gx = 1;   // FG20: GAIN.off
+                storeColor(1, id.sw_xy(), FON(20u) ? float4(gbase.sw_xyz() * gx, gbase.w) : og);   // FG20: RELIT.off
                 rec[0][id.sw_xy()] = pack2(texRaw, 1.0f);
                 rec[1][id.sw_xy()] = pack2(0.0f, 0.0f);
                 rec[2][id.sw_xy()] = pack2(0.0f, unpack2(rec[2][id.sw_xy()]).y);
