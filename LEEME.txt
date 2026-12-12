@@ -1,19 +1,19 @@
-DeltaNova11 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova12 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova11/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova12/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova11.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova12.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
-Que cambia respecto a la 10:
-- Paso de cebra (rayas blancas que se repiten) con la camara girando rapido: las rayas ya no se rompen en rombos.
-  Causa: la prueba de "luz quieta en la pantalla" (la de la sombra de la moto) se enganaba, porque en el mismo sitio de
-  la pantalla una raya cae justo donde estaba otra, y creia que era una sombra quieta. Ahora no se usa esa luz si:
-  1) la busqueda (que sigue a las rayas) dice otra luz, o
-  2) la luz del pixel va pegada al suelo (lo que habia en ese sitio se mueve con el suelo y conserva su luz: es pintura,
-     no sombra). Esto tambien vale para la "sombra que se mueve".
-- La sombra de la moto y las demas sombras quedan igual (medido en 2287, 6186, 6441, 5992, 16495, 16496, 34531, 34173).
-- Sigue midiendo los tiempos de GPU igual que la 10 (log DeltaNova11.log, "gpuMs detalle" y "media detalle").
+Que cambia respecto a la 11:
+- Sombra de la moto sobre rayas pintadas cuando la moto gira o la camara la sigue (cuadricula amarilla, carriles): antes
+  se mezclaban punto a punto dos formas de la sombra y el borde salia roto, con trozos de raya iluminados dentro de la
+  sombra. Ahora, donde un trozo de suelo entra o sale de la sombra entre las dos imagenes reales, se mira si el suelo que
+  hay en ese mismo sitio de la pantalla hizo el mismo cambio (comparando el mismo trozo de suelo en las dos imagenes, la
+  pintura se anula) y se toma tal cual la imagen real que toca (la de antes o la de despues), sin mezclar.
+- Medido contra la imagen real del juego en su instante real: sombra de la moto girando sobre la cuadricula 78.9 -> 79.9 %
+  y 81.5 -> 87.7 %; cuadricula amarilla 82.4 -> 83.3 % y 86.0 -> 87.2 %; el resto igual (+-0.2).
+- Sigue midiendo los tiempos de GPU igual que la 10 y la 11 (log DeltaNova12.log).

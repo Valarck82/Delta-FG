@@ -1,4 +1,4 @@
-// DeltaNova11: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova12: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -694,6 +694,12 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #endif
 #define SSTQ_A 0.35
 #define SSTQ_B 1.3
+#ifndef SXD_ON
+#define SXD_ON 1       // la porcion de suelo entra o sale de una sombra que va con la pantalla (moto girando sobre rayas):
+#endif                 // se toma la muestra del juego del estado que toca (P o C), sin re-iluminar
+#define SXD_G 0.30     // cambio de luz minimo (log, media de los tres colores) de la porcion de suelo entre P y C
+#define SXD_X 0.20     // cambio del suelo que esta en este sitio de la pantalla
+#define SXD_K 1.5      // decision clara: |cambio| > K*SXD_X (o < SXD_X/2 para "sin cambio")
 #ifndef SSTS_ON
 #define SSTS_ON 1      // luz quieta: si la busqueda vale en las dos imagenes, tiene que estar de acuerdo con ella
 #endif
@@ -735,6 +741,7 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 float3 lpAtP(float2 s) { return lpP.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
 float3 lpAtC(float2 s) { return lpC.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
 float3 lg3(float3 a) { return log(a + .03); }
+float mean3(float3 a) { return (a.r + a.g + a.b) * (1.0 / 3.0); }
 bool inside(float2 s) { return all(s >= 0) && all(s < float2(size)); }
 uint2 edims() { return dimsOf(trT); }
 void evidence(float2 x, float t, out float un, out float at) {
@@ -1209,6 +1216,32 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
     bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR;
     rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
+#if SXD_ON
+    // la porcion de suelo de este pixel cambia de luz entre P y C (entra en una sombra o sale de ella; comparando la MISMA
+    // porcion de suelo en las dos imagenes, la pintura se anula). Si la sombra va con la pantalla (la camara sigue a la
+    // moto y el suelo resbala por debajo), en t esta en el estado de C si el suelo que hay en ESTE sitio de la pantalla en C
+    // hizo el mismo cambio, y si no, en el de P. Solo decisiones claras, confirmadas desde P (el suelo que hay aqui en P).
+    // Se toma la muestra del juego de ese estado tal cual: su textura y su luz son las buenas (sin mezclar dos sombras
+    // pixel a pixel, que rompia el borde de la sombra sobre las rayas pintadas)
+    if (okC && okP) {
+        float dGs = mean3(lg3(LgC) - lg3(LgP));
+        bool ent = dGs < -SXD_G, sal = dGs > SXD_G;
+        if (ent || sal) {
+            float2 mS = motionLinear(x);
+            float dCx = mean3(lg3(lpAtC(x)) - lg3(lpAtP(x + mS)));   // el suelo que esta aqui en C (respecto a P)
+            float dPx = mean3(lg3(lpAtP(x)) - lg3(lpAtC(x - mS)));   // el suelo que esta aqui en P (respecto a C)
+            bool sxC = ent ? (dCx < -SXD_X) : (dCx > SXD_X);
+            bool clr = sxC ? abs(dCx) > SXD_K * SXD_X : abs(dCx) < .5 * SXD_X;
+            bool confP = sxC ? abs(dPx) < SXD_X : abs(dPx) > .5 * SXD_X;
+            // y la luz de la busqueda (si vale en las dos imagenes) no lleva la contraria: esta al menos tan cerca de la del
+            // estado elegido como de la del otro (con la camara girando alrededor de la moto la sombra no va con la pantalla)
+            float3 Lsb = lerp(LsP, LsC, t);
+            float dCh = mean3(abs(lg3(Lsb) - lg3(LgC))), dPh = mean3(abs(lg3(Lsb) - lg3(LgP)));
+            bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
+            if (clr && confP && agree) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = 2u; }
+        }
+    }
+#endif
 }
 // pase B: textura comparada en 5x5 -> peso de la busqueda donde la geometria no explica lo que se ve; pesos suavizados
 // 3x3 y mezcla final. Todo en memoria compartida (bloque 8x8 con 3 pixeles de margen).

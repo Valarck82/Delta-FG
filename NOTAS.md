@@ -167,3 +167,23 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
   (.0956->.1012) pero es la verdad de dos pasos con el giro acelerando: la imagen real esta desplazada respecto a la
   interpolacion lineal y los rombos (mezcla) la tapan por casualidad. Visualmente 11 = rayas limpias.
 - Lo contrario (vetar cuando la luz NO va pegada al suelo): deja los rombos. Shader = banco (.0052 en la zona).
+
+## 12
+- Medicion nueva: en el instante real de la imagen del medio (t*, tstar.py; a fps altos las imagenes reales no salen a
+  intervalos iguales). Oraculo: con la luz verdadera la sombra llega a 91-95 %; lo que falla es la luz en t.
+- SXD_ON (al final de composeA, escribe el resultado y marca rec[3]=2): las dos muestras del juego validas y su luz
+  (media de los tres colores, log) cambia > .30 entre P y C. Cambio del suelo que esta en x en C: dCx = lg lpC(x) -
+  lg lpP(x+m); en P: dPx = lg lpP(x) - lg lpC(x-m). Entra en sombra (dG<0): estado de C si dCx < -.2; sale (dG>0): C si
+  dCx > .2; si no, P. Solo decisiones claras (|dCx| > 1.5*.2, o < .1 para P), confirmadas desde P (|dPx| < .2 si C, > .1
+  si P) y sin que la luz de la busqueda (si vale) lleve la contraria. Se escribe gC o gP tal cual.
+- Banco a t*: m290_3 78.9->79.9, m290_4 81.5->87.7, y60_2 82.4->83.3, y60_3 86.0->87.2, mb1 95.1->94.9, mb2 94.0->93.8,
+  w11 =, rn1 -.2. Sin la puerta de la busqueda: m290_3 81.6 pero mb1 94.3 (la camara girando alrededor de la moto: la
+  sombra no va con la pantalla). Lo contrario (elegir el otro estado): mucho peor en todo.
+- Probado y no adoptado: luz con flujo DIS sobre la imagen borrosa, SNAP (luz de una sola imagen), LF/LF2 (campos de luz
+  sin pintura: rompen la imagen), sombra que va con el objeto (V del objeto mas cercano por homografia: peor),
+  coherencia por zona (igual), HOLEX2 (mezclado).
+- Shader = banco (emulador, t=.5): .0043-.0055.
+- En desarrollo (banco nova10 SXS, no esta en el shader): sombra fina que barre el suelo (la porcion de suelo esta
+  iluminada en P y en C, pero el suelo que hay en x en C entro en sombra y el de x en P estaba en sombra): oscurecer con
+  el factor medido en esos dos trozos de suelo. Sombra +0.4 a +2.4 (y60, m290_1) pero sin la comprobacion de que las dos
+  medidas coinciden oscurece bordes de pintura (y60 zona .067 -> .211), y con ella nn2 (30 fps) empeora (.0219 -> .0222).
