@@ -1,4 +1,4 @@
-// DeltaNova06: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova07: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -689,6 +689,11 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define STEX 0.5
 #define SST_T 0.16     // luz quieta en pantalla: P y C con la misma luz en el mismo sitio (log)
 #define SSTD_T 0.35    // y tan distinta de la de las muestras del juego que manda aunque la zona parezca pegada (log)
+#ifndef SSTQ_ON
+#define SSTQ_ON 1      // luz quieta solo con forma de sombra en los tres colores
+#endif
+#define SSTQ_A 0.35
+#define SSTQ_B 1.3
 #ifndef MENU_ON
 #define MENU_ON 1      // menu encima del juego: solo la busqueda
 #endif
@@ -1070,6 +1075,12 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             float3 Lref = (okC && okP) ? lerp(LgP, LgC, t) : (okC ? LgC : LgP);
             float3 dd = lg3(Ls) - lg3(Lref);
             useS = useS && (max(dd.r, max(dd.g, dd.b)) < -SSTP_T || min(dd.r, min(dd.g, dd.b)) > SSTP_T);
+#if SSTQ_ON
+            // y en proporcion de sombra: el color que menos cambia, al menos un 35 % del que mas; el azul no mas de 1.3
+            // veces el rojo (una raya amarilla que pasa: el azul casi no cambia; una blanca sobre rojo: el rojo casi no)
+            float3 ad = abs(dd);
+            useS = useS && min(ad.r, min(ad.g, ad.b)) > SSTQ_A * max(ad.r, max(ad.g, ad.b)) && ad.b <= SSTQ_B * ad.r;
+#endif
         }
         // sombra que se mueve o cambia de forma (la moto gira): las fuentes del juego no estan quietas, pero en el pixel P y C
         // tienen la misma luz, la busqueda (comprobada) dice lo mismo, y el cambio respecto a las muestras del juego tiene el
@@ -1081,6 +1092,10 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             bool dk = max(dl.r, max(dl.g, dl.b)) < -SSTB_A && dl.b - dl.r > SSTB_B;
             bool br = min(dl.r, min(dl.g, dl.b)) > SSTB_A && dl.r - dl.b > SSTB_B;
             useS = dk || br;
+#if SSTQ_ON
+            float3 adl = abs(dl);   // y con forma de sombra (una raya amarilla: el azul casi no cambia)
+            useS = useS && min(adl.r, min(adl.g, adl.b)) > SSTQ_A * max(adl.r, max(adl.g, adl.b));
+#endif
         }
         difS = max(dP, dC);
         if (useS) { Lt = Ls; hasL = true; }

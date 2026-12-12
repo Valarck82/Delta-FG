@@ -112,3 +112,19 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
   Geometria pura en lo que sale por el borde: peor. Pixel quieto del mismo material (SMAT): peor. Forma de sombra en la
   luz quieta (SSTQ): igual. SST2 con "o" en vez de "y" en las fuentes: peor. SSTD .25/.5: igual.
 - Visto (6148, 45 grados por imagen): con la 05 las piernas ya no salen transparentes en el simulador.
+
+## 07 (en pruebas)
+- Capturas nuevas del usuario con la 06 (60 fps, imagen con HUD): w16 (23316) y w24 (23324) andando sobre la cuadricula
+  amarilla girando la camara; m53 (23153) moto a 30 fps; 23287 menu de ajustes; 23059 pantalla de inicio. Puntos de
+  prueba del HUD: 8 de 8 jugando, 0 en los menus (el modo menu no salta jugando).
+- Las lineas del suelo rotas al pasar rapido: con solo la geometria salen enteras; las rompe la re-iluminacion. De ella,
+  la parte de la luz quieta (SST2) se enganaba con la pintura amarilla (cambio de luz con el azul casi quieto).
+- SSTQ_ON: luz quieta solo si el cambio tiene forma de sombra (el color que menos cambia >= 35 % del que mas; azul <= 1.3
+  rojo). Simulador con verdad: y60_3 .0499->.0489, y60_4 .0639->.0621, w24_1 .1768->.1748, w16_2 .1510->.1469; el resto
+  igual (nn_2, r60, c60, am, s41, s86, m43, moto, por, c30).
+- Probado y NO adoptado (banco con verdad): EPS 30, DEL .06, INF (.08,.2), DELU (.02,.06): igual. STEX 0, SRC apagado:
+  igual. Sin HOLES: peor. Sin re-iluminar nada: lineas mejor, sombra de la moto mucho peor.
+- La misma prueba de forma (el que menos cambia >= 35 % del que mas) tambien en la sombra que se mueve (SSTB): la raya
+  amarilla pasaba como "sombra azulada". Simulador: y60_3 .0489->.0474, y60_4 .0621->.0612, w24_1 .1748->.1745,
+  w16_2 .1469->.1462; el resto igual. Quitar SSTB del todo mejoraba las lineas igual pero empeoraba la sombra (2287,
+  16495, 620); con la prueba de forma, la sombra queda igual.

@@ -1,18 +1,16 @@
-DeltaNova06 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova07 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova06/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova07/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova06.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova07.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
-Que cambia respecto a la 05:
-- Menu: cuando la imagen que se ve no es la escena del juego (menu a pantalla completa encima), la profundidad y el
-  movimiento del juego son de la escena tapada: ahi se usa solo la busqueda en la imagen (como DeltaLS).
-- Lo que sale por abajo de la pantalla: ahi manda la busqueda en la imagen (comprobada en las dos imagenes) en vez de
-  la muestra sola de la imagen anterior. Mejora poco (mas en la cuadricula amarilla).
-- Captura (tecla 9): ahora guarda tambien la imagen que se ve (con HUD o menu). Cada rafaga ocupa algo mas (~280 MB).
-Queda: sombra algo inestable a alta velocidad, lineas del suelo al pasar rapido (borde de la sombra sobre rayas
-pintadas, detras de la rueda trasera).
+Que cambia respecto a la 06:
+- Lineas pintadas del suelo al pasar rapido (cuadricula amarilla): la "luz que va con la pantalla" (la de la sombra de
+  la moto) se enganaba con la pintura amarilla y re-iluminaba las rayas, que salian a trozos. Ahora solo se acepta si el
+  cambio de color tiene forma de sombra (los tres colores bajan o suben juntos). En tus capturas a 60 fps de la
+  cuadricula: error de 0.0499 a 0.0474 y de 0.1510 a 0.1462; la sombra de la moto queda igual.
+Queda: sombra algo inestable a alta velocidad, detras de la rueda trasera, garbling del menu.
