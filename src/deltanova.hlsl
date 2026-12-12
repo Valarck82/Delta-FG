@@ -1,4 +1,4 @@
-// DeltaNova07: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova08: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -694,6 +694,10 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #endif
 #define SSTQ_A 0.35
 #define SSTQ_B 1.3
+#ifndef GSH_ON
+#define GSH_ON 1       // re-iluminar con una sola muestra solo con forma de sombra
+#endif
+#define GSH_K 0.2
 #ifndef MENU_ON
 #define MENU_ON 1      // menu encima del juego: solo la busqueda
 #endif
@@ -1127,6 +1131,18 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float gm = both * (1 - ramp(peak(abs(gC.rgb - gP.rgb)), GEOC_A, GEOC_B)) * (useS ? 0.0 : 1.0);
     Uraw *= 1 - gm;
     if (useS && difS > SSTD_T) Uraw = 1;   // la luz quieta comprobada (y fuerte) manda aunque la zona parezca pegada
+#if GSH_ON
+    // con una sola muestra del juego (franja junto a lo que se mueve: el fondo que aparece al lado del personaje), la luz
+    // de la busqueda solo vale si el cambio tiene forma de sombra (los tres colores juntos y en proporcion parecida). Si
+    // no, la busqueda esta leyendo otro material (el asfalto gris que sigue al personaje sobre una raya amarilla del fondo)
+    // y re-iluminar con eso deja la raya medio borrada (mancha amarilla transparente)
+    {
+        float3 dg = lg3(Lt) - lg3(Lb), ag = abs(dg);
+        bool shp = (max(dg.r, max(dg.g, dg.b)) < 0 || min(dg.r, min(dg.g, dg.b)) > 0) &&
+                   min(ag.r, min(ag.g, ag.b)) > GSH_K * max(ag.r, max(ag.g, ag.b));
+        if (oneC + oneP > 0 && max(ag.r, max(ag.g, ag.b)) > .06 && !shp) Uraw = 0;
+    }
+#endif
     float singleTerm = (oneC + oneP) * (oneC * trC + oneP * trP) * sv1;
 #if EXW_ON
     // lo que sale por el borde de C: la muestra de P sola no se puede comprobar; la busqueda (comprobada en las dos

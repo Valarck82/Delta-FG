@@ -41,7 +41,7 @@ passes=(
     "composeA pass_composea.h p_composeA"
     "composeB pass_composeb.h p_composeB"
 )
-name=DeltaNova07
+name=DeltaNova08
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl} "$tmp/"
 (

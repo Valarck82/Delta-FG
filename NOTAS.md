@@ -128,3 +128,12 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
   amarilla pasaba como "sombra azulada". Simulador: y60_3 .0489->.0474, y60_4 .0621->.0612, w24_1 .1748->.1745,
   w16_2 .1469->.1462; el resto igual. Quitar SSTB del todo mejoraba las lineas igual pero empeoraba la sombra (2287,
   16495, 620); con la prueba de forma, la sombra queda igual.
+
+## 08
+- GSH_ON: con una sola muestra del juego, Uraw=0 si el cambio de luz (Lt contra Lb) no tiene forma de sombra (signo
+  comun y el que menos cambia >= 20 % del que mas). Rafaga 31154 (giro violento, 300-550 px/imagen): la mancha amarilla
+  transparente junto al brazo desaparece en el simulador. Simulador con verdad 07->08: y60_3 .0474->.0471, y60_4
+  .0612->.0605, w24_1 igual (mejor %), s86_3 mejor; algo peor (+.0001): am_3, s41_3, m43_1, moto_1, w16_2.
+- En todos los pixeles (no solo una muestra) ayuda mas en la cuadricula pero empeora la sombra que gira (620) y 2287.
+  Lo contrario (solo re-iluminar cuando NO tiene forma de sombra): peor en todo.
+- Probado sin mejora: dilatar el punto mas cercano 5x5/7x7 (pelo), HSRC/SRCS/HOLES/NOUU en las franjas.

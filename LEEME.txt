@@ -1,16 +1,17 @@
-DeltaNova07 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova08 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova07/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova08/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova07.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova08.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
-Que cambia respecto a la 06:
-- Lineas pintadas del suelo al pasar rapido (cuadricula amarilla): la "luz que va con la pantalla" (la de la sombra de
-  la moto) se enganaba con la pintura amarilla y re-iluminaba las rayas, que salian a trozos. Ahora solo se acepta si el
-  cambio de color tiene forma de sombra (los tres colores bajan o suben juntos). En tus capturas a 60 fps de la
-  cuadricula: error de 0.0499 a 0.0474 y de 0.1510 a 0.1462; la sombra de la moto queda igual.
-Queda: sombra algo inestable a alta velocidad, detras de la rueda trasera, garbling del menu.
+Que cambia respecto a la 07:
+- Mancha amarilla medio transparente junto al personaje al girar la camara (tu rafaga 31154): en la franja de al lado
+  del personaje (fondo que solo se ve en una de las dos imagenes) la busqueda seguia al personaje y leia asfalto gris; el
+  generador lo tomaba como "luz" y borraba a medias la raya amarilla del fondo. Ahora, con una sola imagen, solo se
+  re-ilumina si el cambio tiene forma de sombra (los tres colores juntos). En el simulador la mancha desaparece y las
+  rayas llegan limpias hasta el personaje. Medidas: cuadricula .0474->.0471 y .0612->.0605; el resto igual.
+Queda: pelo fino algo transparente al girar rapido, detras de la rueda trasera, garbling de la pantalla de inicio.
