@@ -1,19 +1,22 @@
-DeltaNova12 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova13 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova12/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova13/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova12.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova13.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
-Que cambia respecto a la 11:
-- Sombra de la moto sobre rayas pintadas cuando la moto gira o la camara la sigue (cuadricula amarilla, carriles): antes
-  se mezclaban punto a punto dos formas de la sombra y el borde salia roto, con trozos de raya iluminados dentro de la
-  sombra. Ahora, donde un trozo de suelo entra o sale de la sombra entre las dos imagenes reales, se mira si el suelo que
-  hay en ese mismo sitio de la pantalla hizo el mismo cambio (comparando el mismo trozo de suelo en las dos imagenes, la
-  pintura se anula) y se toma tal cual la imagen real que toca (la de antes o la de despues), sin mezclar.
-- Medido contra la imagen real del juego en su instante real: sombra de la moto girando sobre la cuadricula 78.9 -> 79.9 %
-  y 81.5 -> 87.7 %; cuadricula amarilla 82.4 -> 83.3 % y 86.0 -> 87.2 %; el resto igual (+-0.2).
-- Sigue midiendo los tiempos de GPU igual que la 10 y la 11 (log DeltaNova12.log).
+Que cambia respecto a la 12:
+- Menus, listas que se desplazan, pantalla de inicio: la busqueda ahora mira la imagen que SE VE. Antes miraba la imagen
+  sin HUD (el fondo quieto detras del menu) y no veia moverse el menu: salia el texto doble y rayas arriba y abajo de las
+  cajas blancas. Si la imagen sin HUD no coincide con la que se ve (menu encima, o el juego la da de otro momento en un
+  tiron), se busca en la que se ve. En el juego normal (con HUD encima de la escena) no cambia nada.
+- Tirones: el log apunta cada imagen real que tarda mucho mas de lo normal ("tiron N: la imagen real X tardo Y ms (lo
+  normal: Z ms)").
+- Tecla 8 = cazador de tirones: prepara una rafaga que empieza SOLA en el proximo tiron, con la imagen de antes del tiron.
+  Otra vez la 8 la desarma. La tecla 9 sigue igual (rafaga enseguida).
+- Rafagas mas pequenas: 5 parejas (antes 7) y la primera es la imagen real de justo antes de pulsar (antes se perdia).
+  Cada rafaga apunta el tiempo entre imagenes reales de cada pareja.
+- Todo lo de la 12 sigue (sombra de la moto sobre rayas pintadas).

@@ -1,10 +1,10 @@
-// DeltaNova12: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaNova13: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaNova12"
+#define LS_NAME "DeltaNova13"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -19,6 +19,7 @@
 // (census) + brillo; el vector del juego es solo un candidato mas. La busqueda se hace una vez por pareja de
 // imagenes reales; cada fotograma inventado solo pinta. Sin variables de entorno: el diagnostico va al log.
 // Base ABI/plumbing: DeltaMFG03 (Win64 D3D12 feature-provider ABI; todo el trabajo usa la lista del host).
+#include <algorithm>
 #include "pass_halfdown.h"
 #include "pass_lpbox.h"
 #include "pass_lumalevel0.h"
@@ -251,7 +252,7 @@ static bool sidePath(const char *name, wchar_t *path) {
     end[1 + strlen(name)] = 0;
     return true;
 }
-constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 35;   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
+constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 25;   // Nova13: 5 parejas (la primera es la imagen anterior, sin inventada): capturas mas pequenas   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
 enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4 };
 struct Slot {
     UINT kind, pair, phase, count, frame, reset, clean;
@@ -268,6 +269,9 @@ struct Burst {
     UINT64 serial{}, size{}, used{};
     UINT wait{}, pairs{}, maxPairs{capPairs}, n{}, session{}, tick{};
     bool armed{}, recording{}, done{}, signaled{}, failed{}, full{};
+    bool hunt{};            // Nova13: cazador de tirones (tecla 8): empieza sola en el proximo tiron
+    float iv[capPairs]{}, med[capPairs]{};   // Nova13: tiempo entre imagenes reales de cada pareja y lo normal (ms)
+    UINT stut[capPairs]{}, prevPair[capPairs]{};
     HANDLE thread{};
     volatile LONG busy{};
     UINT konst[capPairs][16]{};
@@ -645,19 +649,61 @@ static void pollTimer(Feature &h) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Nova13: tiempo entre imagenes reales (reloj de la CPU al llegar cada imagen real) y tirones. Un tiron: la imagen tarda
+// mas de 2.5 veces lo normal (mediana de las ultimas 64) y al menos 20 ms mas. Va al log y a las rafagas.
+static LARGE_INTEGER gQpf{};
+static LONGLONG gLastReal = 0;
+static float gIv[64]{}, gLastIv = 0, gMedIv = 0;
+static UINT gIvN = 0, gStutters = 0;
+static bool gStutterNow = false;
+static void realFrameTick(UINT frame) {
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    if (!gQpf.QuadPart) QueryPerformanceFrequency(&gQpf);
+    gStutterNow = false;
+    gLastIv = 0;
+    if (gLastReal && gQpf.QuadPart) {
+        float iv = float(double(now.QuadPart - gLastReal) * 1000.0 / double(gQpf.QuadPart));
+        gLastIv = iv;
+        UINT n = gIvN < 64 ? gIvN : 64;
+        if (n >= 16) {
+            float tmp[64];
+            memcpy(tmp, gIv, sizeof(float) * n);
+            std::nth_element(tmp, tmp + n / 2, tmp + n);
+            gMedIv = tmp[n / 2];
+            gStutterNow = iv > 2.5f * gMedIv && iv > gMedIv + 20.f && iv < 5000.f;
+        }
+        if (iv < 5000.f) { gIv[gIvN % 64] = iv; gIvN++; }
+        if (gStutterNow && (++gStutters <= 50 || gStutters % 20 == 0))
+            logmsg("tiron %u: la imagen real %u tardo %.1f ms (lo normal: %.1f ms)", gStutters, frame, iv, gMedIv);
+    }
+    gLastReal = now.QuadPart;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // LS11: rafaga. El archivo DeltaFG_captura.txt (se mira cada 30 evaluaciones) la arranca.
 // Nova04: tambien la tecla 9 (la de arriba o la del teclado numerico), al pulsarla.
 static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) {
     UINT W = UINT(cd.Width), H = cd.Height;
-    static bool keyWas = false;
+    static bool keyWas = false, key8Was = false;
     bool keyNow = (GetAsyncKeyState('9') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD9) & 0x8000);
     bool keyHit = keyNow && !keyWas;
     keyWas = keyNow;
+    // Nova13: tecla 8 = cazador de tirones: la rafaga se prepara y empieza SOLA en el proximo tiron (con la imagen de
+    // antes del tiron). Otra vez la 8: se desarma. La 9 mientras caza: rafaga normal enseguida.
+    bool k8 = (GetAsyncKeyState('8') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD8) & 0x8000);
+    bool huntHit = k8 && !key8Was;
+    key8Was = k8;
+    if (h.burst && h.burst->hunt && (huntHit || keyHit)) {
+        h.burst->hunt = false;
+        if (huntHit) { logmsg("captura: cazador de tirones desarmado"); return; }
+    }
     if (h.burst && (h.burst->armed || h.burst->recording || h.burst->done || h.burst->thread)) {
-        if (keyHit) logmsg("captura: tecla 9 ignorada (aun se esta haciendo o escribiendo la anterior)");
+        if (keyHit || huntHit) logmsg("captura: tecla ignorada (aun se esta haciendo o escribiendo la anterior)");
         return;
     }
-    if (!keyHit) {
+    if (huntHit) logmsg("captura: tecla 8 (cazador de tirones)");
+    else if (!keyHit) {
         static UINT tick = 0;
         if (++tick % 30) return;
         wchar_t trig[MAX_PATH];
@@ -709,11 +755,18 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         }
     }
     b.session = UINT(GetTickCount64() / 1000 % 1000000);
-    b.armed = true;
-    b.wait = fresh ? capWait : 1;   // la reserva puede dar un tiron: se espera a que la camara siga normal
     b.pairs = b.n = 0;
     b.used = 0;
     b.failed = b.full = false;
+    if (huntHit) {
+        b.hunt = true;
+        b.armed = false;
+        logmsg("captura: cazador de tirones armado (rafaga %u, %llu MB): se graba sola en el proximo tiron", b.session,
+               (unsigned long long)(b.size >> 20));
+        return;
+    }
+    b.armed = true;
+    b.wait = fresh ? capWait : 1;   // la reserva puede dar un tiron: se espera a que la camara siga normal
     logmsg("captura: rafaga %u preparada (%llu MB); empieza en %u imagenes reales", b.session,
            (unsigned long long)(b.size >> 20), b.wait);
 }
@@ -769,6 +822,7 @@ static void burstWrite(Burst &b, const BYTE *base) {
         fprintf(head, "\n");
         fprintf(head, "profundidad %u invertida=%u subrect=%u,%u near=%g far=%g\n", q, b.zinfo[q][0], b.zinfo[q][1], b.zinfo[q][2],
                 b.zplanes[q][0], b.zplanes[q][1]);
+        fprintf(head, "tiempo %u ms=%.2f normal=%.2f tiron=%u anterior=%u\n", q, b.iv[q], b.med[q], b.stut[q], b.prevPair[q]);
     }
     for (UINT j = 0; j < b.n; j++) {
         const Slot &s = b.slot[j];
@@ -898,6 +952,7 @@ API(CreateFeature)(Cmd *cmd, UINT feature, Params *p, Feature **out) {
     settings(h, p);
     *out = h;
     logmsg("CreateFeature: feature=%u pipeline ready", h->id);
+    gLastReal = 0;   // Nova13: el tiempo hasta la primera imagen de un FG nuevo no es un tiron
     return ok;
 }
 API(ReleaseFeature)(Feature *h) {
@@ -1070,6 +1125,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
     }
     if (phase == 1) pollTimer(*h);   // como en DeltaMFG03: solo al empezar una pareja
     burstPoll(*h);
+    if (enabled && phase == 1) realFrameTick(h->frames + 1);   // Nova13: antes de la rafaga (el cazador lo usa)
     if (enabled && phase == 1) burstTrigger(*h, cd, count);
     bool own = !p->u("DLSSG.IsRecording");
     if (own) {
@@ -1095,19 +1151,53 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         // LS11: rafaga: al empezar cada pareja, la imagen real (sin HUD si la hay) y el movimiento del juego
         Burst *bu = h->burst;
+        bool startNow = false;
         if (bu && phase == 1 && bu->armed) {
             if (bu->wait) bu->wait--;
-            else { bu->armed = false; bu->recording = true; }
+            else { bu->armed = false; bu->recording = true; startNow = true; }
+        }
+        if (bu && phase == 1 && bu->hunt && gStutterNow) {   // Nova13: cazador de tirones
+            bu->hunt = false; bu->recording = true; startNow = true;
+            logmsg("captura: tiron de %.1f ms (lo normal %.1f ms): rafaga %u empieza", gLastIv, gMedIv, bu->session);
         }
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
+            // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
+            // tiene su P (antes se perdia la primera; con el cazador es la imagen de antes del tiron). Sin inventada.
+            if (startNow && bu->pairs == 0 && h->valid && bu->maxPairs > 1) {
+                UINT q = bu->pairs++, j = i ^ 1u;
+                memcpy(bu->konst[q], &k, sizeof(k));
+                bu->iv[q] = 0; bu->med[q] = gMedIv; bu->stut[q] = 0; bu->prevPair[q] = 1;
+                Slot s{};
+                s.pair = q; s.phase = phase; s.count = count; s.frame = h->frames - 1; s.reset = 0; s.clean = h->lastClean;
+                s.kind = SlotReal;
+                burstCopy(*h, cmd, h->lastClean ? a.clean[j] : a.color[j], readState, 1.f, 1.f, k.w, k.h, s);
+                if (h->lastClean) {
+                    s.kind = SlotRealHUD;
+                    burstCopy(*h, cmd, a.color[j], readState, 1.f, 1.f, k.w, k.h, s);
+                }
+                s.kind = SlotMotion;
+                auto md = a.mv[j]->GetDesc();
+                burstCopy(*h, cmd, a.mv[j], readState, float(md.Width) * k.mw / k.w, float(md.Height) * k.mh / k.h, k.w, k.h, s);
+                if (h->lastDepth && a.depth[j]) {
+                    bu->zinfo[q][0] = p->u("DLSSG.DepthInverted");
+                    bu->zinfo[q][1] = p->u("DLSSG.DepthSubrectWidth");
+                    bu->zinfo[q][2] = p->u("DLSSG.DepthSubrectHeight");
+                    bu->zinfo[q][3] = 1;
+                    bu->zplanes[q][0] = p->f("DLSSG.CameraNear", 0);
+                    bu->zplanes[q][1] = p->f("DLSSG.CameraFar", 0);
+                    s.kind = SlotDepth;
+                    burstCopy(*h, cmd, a.depth[j], readState, 1.f, 1.f, k.w, k.h, s);
+                }
+            }
             if (bu->pairs >= bu->maxPairs) { bu->recording = false; bu->done = true; burstNow = false; }
             else {
                 UINT q = bu->pairs++;
                 memcpy(bu->konst[q], &k, sizeof(k));
+                bu->iv[q] = gLastIv; bu->med[q] = gMedIv; bu->stut[q] = gStutterNow ? 1u : 0u; bu->prevPair[q] = 0;
                 Slot s{};
                 s.pair = q; s.phase = phase; s.count = count; s.frame = h->frames; s.reset = k.reset; s.clean = useClean;
                 s.kind = SlotReal;

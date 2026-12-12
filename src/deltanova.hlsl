@@ -1,4 +1,4 @@
-// DeltaNova12: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova13: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -129,14 +129,31 @@ float floatBilinear(RWTexture2D<uint> t, float2 p, float scale) {   // textura d
 
 // ===============================================================================================================
 // Media resolucion y paso bajo (una vez por pareja)
+groupshared uint hdMatch[8];
 [numthreads(8, 8, 1)]
-void halfDown(uint3 id : SV_DispatchThreadID) {
+void halfDown(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
+    // Nova13: la busqueda se hace sobre lo que se VE. Con imagen sin HUD, se usa la limpia solo si esta imagen la
+    // cumple (los mismos 8 puntos de prueba que el pintado, que entonces usara las limpias); si no (menu, lista de
+    // recompensas, pantalla de inicio: todo lo que se mueve esta en el HUD), la que se ve. Antes la busqueda miraba el
+    // fondo quieto del menu y daba vectores 0: el menu salia mezclado (texto doble, rayas arriba y abajo de las cajas)
+    bool clean = false;
+    if (cleanCurr) {
+        if (lane < 8) {
+            uint2 loc = uint2((float2((lane % 4) + .5, (lane / 4) + .5) * float2(.25, .5)) * float2(size));
+            float3 c = currColor.Load(int3(loc, 0)).rgb;
+            hdMatch[lane] = peak(abs(c - currClean.Load(int3(loc, 0)).rgb)) <= .007 + .012 * peak(abs(c)) ? 1u : 0u;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        uint n = 0;
+        [unroll] for (uint i = 0; i < 8; i++) n += hdMatch[i];
+        clean = n >= 6;
+    }
     uint2 hs = hsize();
     if (any(id.xy >= hs)) return;
     float4 acc = float4(0, 0, 0, 0);
     [unroll] for (uint j = 0; j < 4; j++) {
         int2 q = min(int2(id.xy * 2 + uint2(j & 1u, j >> 1)), int2(size) - 1);
-        acc += cleanCurr ? currClean.Load(int3(q, 0)) : currColor.Load(int3(q, 0));
+        acc += clean ? currClean.Load(int3(q, 0)) : currColor.Load(int3(q, 0));
     }
     halfW[id.xy] = acc * .25;
 }

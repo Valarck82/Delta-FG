@@ -187,3 +187,17 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
   iluminada en P y en C, pero el suelo que hay en x en C entro en sombra y el de x en P estaba en sombra): oscurecer con
   el factor medido en esos dos trozos de suelo. Sombra +0.4 a +2.4 (y60, m290_1) pero sin la comprobacion de que las dos
   medidas coinciden oscurece bordes de pintura (y60 zona .067 -> .211), y con ella nn2 (30 fps) empeora (.0219 -> .0222).
+
+## 13
+- Causa del garbling de menus (captura 7080, menu Graficos a 1440p; video de la lista de recompensas): halfDown hacia la
+  busqueda con la imagen limpia (sin HUD) siempre que el juego la diera; en un menu la limpia es el fondo quieto -> vectores
+  0 -> en el modo menu (solo busqueda) se mezclaban las dos posiciones del menu (texto doble, rayado arriba/abajo de las
+  cajas blancas). El emulador con HUD (expraf/export con HUD=1: PH/CH, cleanPair=cleanCurr=1) reproduce la GPU (.0003).
+- halfDown: la limpia solo si ESTA imagen cumple la prueba de 8 puntos (>= 6, la del pintado); si no, la que se ve.
+  Emulador: el menu sale en su sitio (sin texto doble); quedan algunos huecos en letras y rayitas entre filas (el panel es
+  translucido: fondo quieto + texto que se mueve). Juego con HUD (mb, m290, y60, w11, rn, r60 con HUD=1): igual que la 12.
+- provider: realFrameTick (QPC por imagen real; tiron = > 2.5x mediana de 64 y > +20 ms; log), tecla 8 (cazador),
+  pareja anterior al empezar (a.*[i^1], sin inventada), capBudget 25, "tiempo q ms= normal= tiron= anterior=" en la cabecera.
+- Hipotesis a comprobar con el cazador: los tirones y las cinematicas rompen la imagen porque la imagen sin HUD no es del
+  mismo momento que la que se ve (o falta) -> la prueba de 8 puntos falla y el pintado usa la que se ve, pero la busqueda
+  usaba la limpia. La 13 ya lo cubre si es eso.
