@@ -1,3 +1,9 @@
+DeltaFG23b = DeltaFG23 + solo optimizaciones exactas (auditoria ampliada de FG22 + auditoria de FG23 de ChatGPT).
+MISMA IMAGEN que DeltaFG23: en CPU, bit a bit igual en las 8 rafagas y en 32254; con LPP.on igual (23357 24221 6003);
+con BIDIR.off igual a FG20 (8 rafagas). Mismos interruptores y mismos valores por defecto que FG23. Detalle en NOTAS_FG23b.md.
+Para medir: mismo recorrido, misma resolucion, mismos interruptores, SIN INTERMEDIOS.on; comparar las lineas "media gpuMs",
+"media detalle" y "media separada" de DeltaFG23.log contra DeltaFG23b.log. Log: DeltaFG23b.log.
+
 DeltaFG23 = DeltaFG22 + dos arreglos de los artefactos del juego (detalle en NOTAS_FG23.md):
 - OCUPA: la rueda delantera ya no se ve transparente de lado (la rueda gira y abria huecos en su propia silueta).
 - GEOLUZ: la sombra de la moto vuelve a salir en las imagenes generadas con LPP apagado (parpadeo). GEOPLT dependia de LPP.

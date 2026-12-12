@@ -57,3 +57,16 @@ a bit en las 8 rafagas y en 32254. Depuracion = normal (32254, 23357).
 - Sombra: costura en el borde de la zona corregida; KABS/ShEvid se podrian retirar si LPP queda apagado para siempre.
 - Una captura en juego de FG23 con INTERMEDIOS.on en la escena de la rueda delantera (vista de lado) y otra donde la sombra
   parpadee, para cerrar los dos casos con datos de GPU.
+
+## Revision de las auditorias ChatGPT (ampliacion FG22 + FG23), 10 dic 15:xx
+- Lote de rendimiento (cache de source en selA empaquetada, FRANJA clear, SXD legado, SSTA, HOLESGEO OR temprano,
+  evidence, ShEvid solo historia con LPP apagado, OCUPA/GEOLUZ P1-P4): pruebas/opt_auditoria/aplicar.sh.
+  Identico bit a bit a FG23 en 8 rafagas + 32254; LPP.on identico (23357 24221 6003); BIDIR.off = FG20 (8, mascara LPP on).
+  DXC cs_6_6/cs_6_0 y DLL compilan. Bit SOURCECACHE: options bit 11 (FON2(14u) es OCUPA). Sin medida GPU.
+- Banco sintetico de sombras (referencia exacta): GEOLUZ(a) (geoOnly && !useS) ayuda poco en estrechas; GEOLUZ(b) fina
+  mejora nucleo en giro/rayas pero empeora estrecha_fija (19.3->25.5) y el residuo temporal de rayas (+5%).
+  LPP original sigue muy por delante en sombras estrechas moviles (nucleo 77/72 vs 121/142).
+- Q1 (OCUPA pierde color por fl&4): cierto en codigo, 0.003 % de pixeles en 32254/23357/6003, 0 >16 codigos.
+- Q2 (composeB devuelve peso a la sombra fina): cierto en codigo; vetoU con wF>0 cambia 0.011 % en 32254. No explica la costura.
+- OCUPA elige 0.93 % de pixeles en 32254 (clase 5 de donR).
+- GEOLUZ fina no respeta GAIN.off/RELIT.off (contrato de ablacion); SST.off apaga tambien SXDLUZ (FON(29)&&FON(23)).

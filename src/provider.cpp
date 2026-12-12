@@ -1552,7 +1552,13 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             if (!zpass || k.reset) run(ShClear, 1, 1);   // FG17: sin geometria o reset: borra la historia de KABS (shClear con reset)
             if (zpass && !k.reset) {   // Nova15: luz pegada a la pantalla (no depende del instante)
                 run(ShClear, 1, 1);
-                run(ShEvid, a.hw, a.hh);
+                if (lppSkip) {
+                    PassConst c{0, 1, 0, 0};
+                    cmd->SetPipelineState(h->pso[ShEvid]);
+                    cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
+                    cmd->Dispatch((a.hw + 7) / 8, (a.hh + 7) / 8, 1);
+                    uavBarrier(cmd);
+                } else run(ShEvid, a.hw, a.hh);
                 if (!lppSkip) {   // FG22: solo los lee lppApply (LPP)
                     run(ShQuad, a.qw, a.qh);
                     run(ShBlurH, a.qw, a.qh);

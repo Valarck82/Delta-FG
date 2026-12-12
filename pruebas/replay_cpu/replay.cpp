@@ -309,9 +309,13 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     if (!zpass || kreset) dispatchPlain(shClear, 1, 1, 1, 1);
     if (zpass && !kreset) {
         dispatchPlain(shClear, 1, 1, 1, 1);
+        pc(0, FON(11u) ? 0 : 1, 0, 0);
         dispatchFib(shEvid, (hw + 7) / 8, (hh + 7) / 8, 8, 8);
+        pc(0, 0, 0, 0);
+        if (FON(11u)) {
         dispatchPlain(shQuad, qw, qh); dispatchPlain(shBlurH, qw, qh); dispatchPlain(shBlurV, qw, qh);
         dispatchPlain(shNear0, nw, nh); dispatchPlain(shNear1, nw, nh); dispatchPlain(shFill, qw, qh);
+        }
     }
     uint contested = 0;
     if (zpass) {

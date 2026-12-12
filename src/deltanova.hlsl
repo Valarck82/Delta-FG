@@ -527,7 +527,7 @@ uint2 gridCell(float2 screen, uint2 R) {   // celda de la rejilla del render baj
     return uint2(clamp(int2(max(screen, float2(0, 0)) * float2(R) / float2(size)), int2(0, 0), int2(R) - 1));
 }
 // el punto de C que va a esta celda: el mas cercano de 3x3 (bordes del objeto de delante)
-void source(int2 r, uint2 R, out float2 v, out uint key, out float best, out float2 sC) {
+void sourceRaw(int2 r, uint2 R, out float2 v, out uint key, out float best, out float2 sC, out int2 chosen) {
     float2 toScreen = float2(size) / float2(R);
     best = -1;
     int2 bestN = r;
@@ -537,9 +537,22 @@ void source(int2 r, uint2 R, out float2 v, out uint key, out float best, out flo
             float z = closeness(currDepth, (float2(n) + .5) * toScreen);
             if (z > best) { best = z; bestN = n; }
         }
+    chosen = bestN;
     v = motionAt(bestN);
     key = asuint(saturate(best) + 1.0) & ~1u;
     sC = (float2(bestN) + .5) * toScreen;
+}
+void source(int2 r, uint2 R, out float2 v, out uint key, out float best, out float2 sC) {
+    // Only first generated phase (and ordinary 2x) until provider certifies group depth metadata.
+    uint ph = (options >> 8) & 7u;
+    if ((options & 0x800u) != 0 || ph > 1u) { int2 chosen; sourceRaw(r, R, v, key, best, sC, chosen); return; }
+    uint code = selA[uint2(r)] >> 6;
+    int2 bestN = code < 9u ? r + int2(int(code % 3u) - 1, int(code / 3u) - 1) : r;
+    float2 toScreen = float2(size) / float2(R);
+    sC = (float2(bestN) + .5) * toScreen;
+    best = code < 9u ? closeness(currDepth, sC) : -1.0;
+    v = motionAt(bestN);
+    key = asuint(saturate(best) + 1.0) & ~1u;
 }
 // visibilidad en el instante t: distancia lineal en el tiempo entre P y C (no la de C: el suelo de abajo, muy cerca en C,
 // estaba lejos y debajo de la moto poco antes)
@@ -590,9 +603,12 @@ void selU(uint3 id : SV_DispatchThreadID) {
     float2 v, sC;
     uint key;
     float best;
-    source(int2(id.xy), R, v, key, best, sC);
+    int2 chosen;
+    sourceRaw(int2(id.xy), R, v, key, best, sC, chosen);
     float cPp = closeness(prevDepth, sC + v);
-    selB[id.xy] = asuint(selRaw(sC, v, best, cPp));
+    int2 delta = chosen - int2(id.xy);
+    uint code = best > -1.0 ? uint((delta.y + 1) * 3 + delta.x + 1) : 9u;
+    selB[id.xy] = uint(selRaw(sC, v, best, cPp)) | (code << 1);
 }
 groupshared float selTile[64 + 2 * SELW];
 [numthreads(64, 1, 1)]
@@ -600,19 +616,19 @@ void selBlurH(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
     uint2 R = grid();
     int x0 = int(gid.x) * 64 - SELW, y = min(int(gid.y), int(R.y) - 1);
     for (uint k = lid.x; k < 64 + 2 * SELW; k += 64)
-        selTile[k] = asfloat(selB[uint2(clamp(x0 + int(k), 0, int(R.x) - 1), y)]);
+        selTile[k] = float(selB[uint2(clamp(x0 + int(k), 0, int(R.x) - 1), y)] & 1u);
     GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= R)) return;
     float acc = 0;
     for (int d = 0; d <= 2 * SELW; d++) acc += selTile[lid.x + d];
-    selA[id.xy] = asuint(acc / (2 * SELW + 1));
+    selA[id.xy] = uint(acc) | ((selB[id.xy] >> 1) << 6);
 }
 [numthreads(1, 64, 1)]
 void selBlurV(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
     uint2 R = grid();
     int y0 = int(gid.y) * 64 - SELW, x = min(int(gid.x), int(R.x) - 1);
     for (uint k = lid.y; k < 64 + 2 * SELW; k += 64)
-        selTile[k] = asfloat(selA[uint2(x, clamp(y0 + int(k), 0, int(R.y) - 1))]);
+        selTile[k] = float(selA[uint2(x, clamp(y0 + int(k), 0, int(R.y) - 1))] & 63u) / (2 * SELW + 1);
     GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= R)) return;
     float acc = 0;
@@ -950,12 +966,13 @@ void evidence(float2 x, float t, out float un, out float at, out float2 f) {   /
     f = fAt(x);
     float2 sc = x - (1 - t) * f, sp = x + t * f;
     bool inC = inside(sc), inP = inside(sp);
-    float3 lCs = lg3(lpAtC(sc)), lPs = lg3(lpAtP(sp));
     float2 gp = sc + motionLinear(sc);   // hipotesis del juego: de donde viene en P lo que la busqueda lee en C
     float Dcs = closeness(currDepth, sc);
     uint kp = occ[gridCell(gp, grid())];
     float Dp = kp != 0 ? keyZ(kp) : 0;
     bool visP = kp != 0 && Dp <= Dcs * 1.1 + 1e-6 && inside(gp);
+    if (transfer != 0 && !(visP && inC && inP)) { un = 0; at = 0; return; }
+    float3 lCs = lg3(lpAtC(sc)), lPs = lg3(lpAtP(sp));
     float3 lPg = lg3(lpAtP(gp));
     float info = ramp(peak(abs(lPg - lPs)), .04, .12) * ((visP && inC && inP) ? 1.0 : 0.0);
     float eg = peak(abs(lCs - lPg)), es = peak(abs(lCs - lPs));
@@ -1397,13 +1414,11 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
         }
     }
     }
-    if (bidir() && FON2(14u)) {   // FG22b (OCUPA)
+    if (bidir() && FON2(14u) && (!got || !(okC || okP)) && !pWin && key != 0 && !exitHole) {   // FG22b (OCUPA)
         float zPx = closeness(prevDepth, x), zCx = closeness(currDepth, x), zm = min(zPx, zCx);
-        bool same = zm > 1e-6 && abs(zPx - zCx) <= ZSEP * max(zPx, zCx) &&
+        bool same = D * (1 + 2 * ZSEP) < zm && zm > 1e-6 && abs(zPx - zCx) <= ZSEP * max(zPx, zCx) &&
                     peak(abs(loadP(useHUD, int2(x)).rgb - loadC(useHUD, int2(x)).rgb)) < .2;   // y del mismo color (contacto rueda/suelo: misma profundidad, otro material)
-        bool weak = (!got || !(okC || okP)) && !pWin;   // P directo ya esta validado (media luna de 23357)
-        bool behind = key != 0 && D * (1 + 2 * ZSEP) < zm;   // un donante claramente detras (sin clave: salida, no)
-        if (same && weak && behind && !exitHole) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
+        if (same) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
     }
     float tn = t >= .5 ? 1.0 : 0.0;
     float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));
@@ -1610,7 +1625,7 @@ void shEvid(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : 
         float2 hsz = 2 * float2(hd);
         float2 xf = float2(id.xy) * 2 + 1;   // centro en la pantalla completa
         bool fol = lppFol(xf, medM, zb);
-        if (fol) shK[id.xy] = 0x0010ffffu;   // OPT S1: con fol el resultado ya se sabe (sin estados, sin sumas, marca fol)
+        if (fol) { if (iter == 0) shK[id.xy] = 0x0010ffffu; }   // OPT S1: con fol el resultado ya se sabe (sin estados, sin sumas, marca fol)
         else {
         float2 m = motionLinear(xf);
         float3 hc = halfC.Load(int3(id.xy, 0)).rgb, hp = halfP.Load(int3(id.xy, 0)).rgb;
@@ -1630,6 +1645,7 @@ void shEvid(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : 
         if (k0C >= 0) { acc += int3(round((k0C == 1 ? rC : -rC) * LPP_ACCS)); cnt++; }
         if (k0P >= 0) { acc += int3(round((k0P == 1 ? rP : -rP) * LPP_ACCS)); cnt++; }
         // FG16: los estados (sol/sombra) solo con el salto de una sombra entera; penumbra o sombra contra sombra: no se sabe
+        if (iter == 0) {
         float Lk = lppLprev();
         int kP = FON(14u) ? lppKabs(rP, vP, Lk) : k0P, kC = FON(14u) ? lppKabs(rC, vC, Lk) : k0C;   // OPT S3: k0 ya es lppK
         // estado de cada imagen: lo suyo; si no, lo de la otra en el mismo sitio de la pantalla; si no, el tono claro
@@ -1643,6 +1659,7 @@ void shEvid(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : 
             if (lppNeutral(bc) && lppNeutral(lpC.Load(int3(id.xy, 0)).rgb)) sC = lppChr(bc) > LPP_TS ? 1.0 : (lppChr(bc) < LPP_TL ? 0.0 : -1.0);
         }
         shK[id.xy] = lppPack(sP) | (lppPack(sC) << 8) | (uint(kP + 1) << 16) | (uint(kC + 1) << 18);
+        }
         }
     }
     if (cnt != 0) {   // OPT S3: sumar ceros no cambia los acumuladores
@@ -1818,8 +1835,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     if (cut && all(id.xy == uint2(0, 0))) shL[uint2(12, 0)] = 0u;
     if (any(id.xy >= size)) return;
     if (FON(11u) && transfer != 0) lppC[id.xy] = float4(0, 0, 0, -1);
-    if (transfer != 0) col[1][id.xy] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
-    if (transfer != 0) { col[3][id.xy] = 0u; col[5][id.xy] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
+    if (transfer != 0 && FON(17u)) col[1][id.xy] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
+    if (transfer != 0 && FON(19u) && FON(1u) && !(FON(29u) && FON(23u))) { col[3][id.xy] = 0u; col[5][id.xy] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     if (FON(11u) && transfer != 0) lppD[id.xy] = 0u;
     float4 original = currColor.Load(int3(id.xy, 0));
     rec[0][id.xy] = 0;
@@ -1945,7 +1962,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         if (bothS && peak(abs(lg3(Ls) - lg3(lerp(LsP, LsC, t)))) > SSTS_T) useS = false;
     }
         bool att = false;
-    if (FON(3u)) {   // SSTA_ON (interruptor)
+    if (FON(3u) && (useS || (okC && okP && vC && vP))) {   // SSTA_ON (interruptor)
         {   // la luz del pixel va pegada al suelo: lo que habia aqui en C venia de x+M en P con la misma luz, y lo que habia
             // aqui en P va a C con la misma luz -> es textura (pintura que se repite), no una sombra quieta ni una que se mueve
             float2 ma = motionLinear(x);
@@ -2031,31 +2048,35 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     }
     bool fineSh = false;
     float fineW = 0;
-    bool supX = abs(closeness(prevDepth, x) - D) <= ZSEP * D && abs(closeness(currDepth, x) - D) <= ZSEP * D;   // en x, P y C muestran la superficie del donante
-    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u && supX) {   // FG22b (GEOLUZ fina)
-        float zcx = closeness(currDepth, x), zpx = closeness(prevDepth, x), zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
+    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u) {   // FG22b (GEOLUZ fina)
+        float zpx = closeness(prevDepth, x), zcx = closeness(currDepth, x);
+        if (abs(zpx - D) <= ZSEP * D && abs(zcx - D) <= ZSEP * D) {
+        float zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
         float3 mPx = float3(0, 0, 0), mCx = float3(0, 0, 0), mPd = float3(0, 0, 0), mCd = float3(0, 0, 0);
         float nPx = 0, nCx = 0, nPd = 0, nCd = 0;
         [unroll] for (int fy = -1; fy <= 1; fy++)
             [unroll] for (int fx = -1; fx <= 1; fx++) {
                 float2 o = float2(fx, fy) * 2, a2 = x + o, bp = p + o, bc = c + o;
-                if (abs(closeness(prevDepth, a2) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).rgb; nPx += 1; }
-                if (abs(closeness(currDepth, a2) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).rgb; nCx += 1; }
-                if (abs(closeness(prevDepth, bp) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).rgb; nPd += 1; }
-                if (abs(closeness(currDepth, bc) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).rgb; nCd += 1; }
+                if (abs(((fx == 0 && fy == 0) ? zpx : closeness(prevDepth, a2)) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).rgb; nPx += 1; }
+                if (abs(((fx == 0 && fy == 0) ? zcx : closeness(currDepth, a2)) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).rgb; nCx += 1; }
+                if (abs(((fx == 0 && fy == 0) ? zpd : closeness(prevDepth, bp)) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).rgb; nPd += 1; }
+                if (abs(((fx == 0 && fy == 0) ? zcd : closeness(currDepth, bc)) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).rgb; nCd += 1; }
             }
         if (nPx > 0 && nCx > 0 && nPd > 0 && nCd > 0) {
             mPx /= nPx; mCx /= nCx; mPd /= nPd; mCd /= nCd;
-            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
             bool stX = peak(abs(lg3(mPx) - lg3(mCx))) < SST_T, stD = peak(abs(lg3(mPd) - lg3(mCd))) < SST_T;
+            if (stX && stD) {
+            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
             // con color de sombra (como SSTB): todo mas oscuro y el azul baja menos que el rojo, o al reves al salir de ella. Las
             // rayas de un paso de cebra (blanco sobre gris: cambio sin tinte) o una raya amarilla no lo cumplen
             // solo oscurecer (sombra quieta), con peso continuo (sin motas: la regla no se enciende y apaga pixel a pixel)
             float wF = saturate((-max(dl.r, max(dl.g, dl.b)) - SSTB_A) / .1) * saturate((dl.b - dl.r - SSTB_B) / .1);
-            if (stX && stD && wF > 0) {
+            if (wF > 0) {
                 og = float4(lerp(og.rgb, og.rgb * clamp((Lx + .03) / (Ld + .03), 1 / GMAX, GMAX), wF), og.a);
                 fineW = wF; Uraw *= 1 - wF; fineSh = wF > .5; vetoU = vetoU || fineSh;
             }
+            }
+        }
         }
     }
     storeColor(0, id.xy, og);
@@ -2083,9 +2104,9 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     if (holeS && FON(27u) && okP) {   // HOLESGEO: la muestra de P del relleno vale lejos de un objeto mas cercano (oclusor)
         bool occNear = false;
         float rr = 24.0 * float(size.x) / 2560.0;
-        [unroll] for (int oi = 0; oi < 8; oi++) {
+        [loop] for (int oi = 0; oi < 8 && !occNear; oi++) {
             float2 dir = float2(cos(oi * 0.785398), sin(oi * 0.785398));
-            [unroll] for (int oj = 1; oj <= 2; oj++) {
+            [loop] for (int oj = 1; oj <= 2 && !occNear; oj++) {
                 float2 q = clamp(x + dir * rr * oj, float2(0, 0), float2(size) - 1);
                 if (closeness(currDepth, q) > D * (1 + ZSEP) + 1e-6) occNear = true;   // algo mas cercano alrededor (oclusor)
             }
@@ -2208,7 +2229,7 @@ float franjaWeight(uint2 id, float4 og, out float4 ogl) {
 // pintada alrededor (1 dentro, ~.5 en el borde, 0 en motas sueltas).
 float sxdSoft(uint2 id, out float3 sc) {
     sc = 0;
-    if (transfer == 0 || !FON(19u) || !FON(1u)) return 0;   // OPT B6: sin SXD no hay productor
+    if (transfer == 0 || !FON(19u) || !FON(1u) || (FON(29u) && FON(23u))) return 0;   // OPT B6: sin SXD no hay productor
     uint s0 = col[3][id];
     if ((s0 & (1u << 30)) == 0) return 0;
     float nS = 0, nC = 0;
