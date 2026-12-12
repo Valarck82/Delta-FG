@@ -1,0 +1,485 @@
+diff -ruN fg23d/src/debug_provenance.hlsl fg24/src/debug_provenance.hlsl
+--- fg23d/src/debug_provenance.hlsl	2026-12-10 16:28:00.379014068 -0400
++++ fg24/src/debug_provenance.hlsl	2026-12-10 18:22:22.463625555 -0400
+@@ -1906,6 +1906,16 @@
+     debugLppKind = 2u; debugReason = 13u;
+     return true;
+ }
++// FG24 (LUZ24): un cambio de luz con forma de sombra (o nada): los tres canales en el mismo sentido y en proporcion
++bool luzForma(float3 v) {
++    float3 av = abs(v);
++    float mx = max(av.r, max(av.g, av.b));
++    float L = dot(v, LUMW);
++    // y con el tinte de la sombra de NTE (cielo azul: el rojo cambia mas que el azul; medido 0,4-0,5 de la luminancia en
++    // 24229/23908/32254): el borde de una raya blanca (sin tinte) o amarilla no es luz
++    return (max(v.r, max(v.g, v.b)) <= 0 || min(v.r, min(v.g, v.b)) >= 0) && min(av.r, min(av.g, av.b)) > .35 * mx &&
++           (v.r - v.b) * (L < 0 ? -1.0 : 1.0) >= .2 * abs(L);
++}
+ [numthreads(8, 8, 1)]
+ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
+     bool useHUD = hudDecision(lane);
+@@ -1936,9 +1946,27 @@
+     // (la busqueda encaja la fila de al lado: manchas blancas, texto que falta)
+     if (cleanPair && hudMatches <= 1) { rec[3][id.xy] |= 3u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
+     }
++    bool hud24 = false; float hk24 = 0;   // FG24 (HUD24)
+     if (useHUD) {
+         float3 scene = currClean.Load(int3(id.xy, 0)).rgb;
+-        if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { rec[3][id.xy] |= 4u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
++        bool hC = peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene)), hP = false;
++        bool h24 = bidir() && (flags & 4u) == 0;
++        if (!hC && h24) {   // FG24 (HUD24): el HUD esta quieto: si se ve en P tambien esta aqui (texto blanco sobre raya blanca en C)
++            float3 sP = prevClean.Load(int3(id.xy, 0)).rgb;
++            hP = peak(abs(prevColor.Load(int3(id.xy, 0)).rgb - sP)) > .003 + .004 * peak(abs(sP));
++        }
++        if (hC || hP) {
++            if (h24) {   // FG24: sigue por la ruta completa (el fondo de t) y composeB pone el HUD encima con su transparencia
++                hud24 = true;
++                float3 hbP = prevClean.Load(int3(id.xy, 0)).rgb, hdb = scene - hbP, hdO = original.rgb - prevColor.Load(int3(id.xy, 0)).rgb;
++                float hden = dot(hdb, hdb);
++                if (hden > .0025) {
++                    hk24 = saturate(dot(hdO, hdb) / hden);
++                    if (peak(abs(hdO - hk24 * hdb)) > .03 + .1 * peak(abs(hdb))) hk24 = 0;
++                }
++            }
++            else { rec[3][id.xy] |= 4u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
++        }
+     }
+     float t = phaseTime();
+     float2 x = float2(id.xy) + .5;
+@@ -2162,6 +2190,104 @@
+         }
+         }
+     }
++    // FG24 (LUZ24): luz del suelo por razones de la misma porcion de suelo (ver aplicar_fg24_luz.py)
++    bool luz24 = false;
++    if (bidir() && (flags & 2u) == 0 && FON(20u) && FON(21u) && (okP || okC) && donor != 5u && lppOnPlane(x)) {   // en el suelo
++        float cCx = closeness(currDepth, x), cPx = closeness(prevDepth, x);
++        float2 mx = motionLinear(x), x3 = x + mx;
++        float2 y = x - mx;
++        [unroll] for (uint iy = 0; iy < 4; iy++) y = x - motionLinear(y);
++        float2 my = motionLinear(y);
++        float lm = length(mx);
++        bool mov24 = lm > 3;   // el suelo resbala bajo la sombra (la moto y lo que va con la camara, no)
++        // d1: lo que hay en x en C (la misma superficie que en t) y de donde venia en P (no tapado: ni mas cerca, ni otro
++        // movimiento en P)
++        bool v1 = abs(cCx - D) <= ZSEP * D && inside(x3) && mov24;
++        if (v1) {
++            float cPu = closeness(prevDepth, x3);
++            float2 pm = prevMotionAt(x3);
++            v1 = cPu <= cCx * (1 + 2 * ZSEP) + 1e-6 && cPu >= cCx * .5 && length(pm - mx) <= .35 * lm + 3;
++        }
++        // d2: lo que hay en x en P y a donde va en C (punto fijo comprobado)
++        bool v2 = abs(cPx - D) <= ZSEP * D && inside(y) && mov24 && length(y + my - x) <= max(2.0, .05 * lm);
++        if (v2) {
++            float cCy = closeness(currDepth, y);
++            v2 = cCy >= cPx * (1 - 2 * ZSEP) - 1e-6 && cCy <= cPx * 2.0;
++        }
++        float3 d1 = 0, d2 = 0, q = 0;
++        // razones de la media en cruz (5 tomas, el mismo trozo de suelo en las dos imagenes): menos ruido de textura,
++        // DLSS y desenfoque de movimiento; el borde de la sombra se ablanda 1 px
++        const float2 o5[5] = {float2(0, 0), float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1)};
++        if (v1) {
++            [unroll] for (uint k5 = 0; k5 < 5; k5++) d1 += lg3(srcC(useHUD, x + o5[k5]).rgb) - lg3(srcP(useHUD, x3 + o5[k5]).rgb);
++            d1 *= .2; d1 *= ramp(abs(dot(d1, LUMW)), .10, .25);
++        }
++        if (v2) {
++            [unroll] for (uint k5 = 0; k5 < 5; k5++) d2 += lg3(srcP(useHUD, x + o5[k5]).rgb) - lg3(srcC(useHUD, y + o5[k5]).rgb);
++            d2 *= .2; d2 *= ramp(abs(dot(d2, LUMW)), .10, .25);
++        }
++        if (okP && okC) {
++            [unroll] for (uint k5 = 0; k5 < 5; k5++) q += lg3(srcC(useHUD, c + o5[k5]).rgb) - lg3(srcP(useHUD, p + o5[k5]).rgb);
++            q *= .2; q *= ramp(abs(dot(q, LUMW)), .10, .25);
++        }
++        // con forma de sombra (los tres colores en el mismo sentido, en proporcion y con el tinte de la sombra): petalos,
++        // reflejos o el borde de una raya pintada no son luz. Un cambio pequeno sin esa forma es ruido (se anula); uno
++        // grande, la ruta anterior
++        bool f1 = luzForma(d1), f2 = luzForma(d2), fq = luzForma(q);
++        bool shp24 = (f1 || abs(dot(d1, LUMW)) < .25) && (f2 || abs(dot(d2, LUMW)) < .25) && (fq || abs(dot(q, LUMW)) < .25);
++        if (!f1) d1 = 0;
++        if (!f2) d2 = 0;
++        if (!fq) q = 0;
++        bool sig = max(abs(dot(d1, LUMW)), max(abs(dot(d2, LUMW)), abs(dot(q, LUMW)))) > 0;
++        float3 a24 = 0, b24 = 0;
++        bool got24 = false;
++        // desempate por la apariencia en x (P y C en x, si son la misma superficie): no da el valor (la textura en x es
++        // otra), solo elige entre candidatos exactos
++        float3 lx = 0; float nx = 0;
++        bool eCx = abs(cCx - D) <= ZSEP * D, ePx = abs(cPx - D) <= ZSEP * D;
++        if (eCx || ePx) {   // media 3x3 (menos ruido de textura; la luz no cambia en 3 px salvo en el borde)
++            [unroll] for (int ey = -1; ey <= 1; ey++)
++                [unroll] for (int ex = -1; ex <= 1; ex++) {
++                    int2 qe = int2(id.xy) + int2(ex, ey);
++                    if (eCx) { lx += lg3(loadC(useHUD, qe).rgb); nx += 1; }
++                    if (ePx) { lx += lg3(loadP(useHUD, qe).rgb); nx += 1; }
++                }
++        }
++        lx /= max(nx, 1.0);
++        float eP = dot(lx - lg3(gP.rgb), LUMW), eC = dot(lx - lg3(gC.rgb), LUMW);
++        if (okP && okC) {
++            float3 ca[4], cb[4]; float cs[4]; uint nc = 0;
++            if (v1) { ca[nc] = d1; cb[nc] = d1 - q; cs[nc] = 0; nc++; }
++            if (v2) { ca[nc] = d2 + q; cb[nc] = d2; cs[nc] = 0; nc++; }
++            ca[nc] = 0; cb[nc] = -q; cs[nc] = .15; nc++;   // x con la luz de p
++            ca[nc] = q; cb[nc] = 0; cs[nc] = .15; nc++;    // x con la luz de c
++            float best = 1e9; uint bi = 0;
++            [unroll] for (uint k = 0; k < 4; k++) if (k < nc) {
++                float s = nx > 0 ? abs(dot(ca[k], LUMW) - eP) + abs(dot(cb[k], LUMW) - eC) + cs[k]
++                                 : abs(dot(ca[k], LUMW)) + abs(dot(cb[k], LUMW)) + cs[k];
++                if (s < best) { best = s; bi = k; }
++            }
++            a24 = ca[0]; b24 = cb[0];
++            [unroll] for (uint k2 = 1; k2 < 4; k2++) if (k2 == bi) { a24 = ca[k2]; b24 = cb[k2]; }
++            // las dos razones de acuerdo: mezcla en t (sombra que se mueve un poco: medio camino)
++            if (v1 && v2 && (bi == 0 || bi == 1) && abs(dot(d1 - (d2 + q), LUMW)) < .2) { a24 = lerp(d2 + q, d1, t); b24 = lerp(d2, d1 - q, t); }
++            got24 = v1 || v2 || (nx > 0 && abs(dot(q, LUMW)) > 0);   // sin ninguna razon en x y sin cambio en los donantes: la ruta anterior
++        } else if (okC && !okP) {
++            float sd = v2 ? abs(dot(d2, LUMW) - eC) : 1e9, s0 = abs(eC) + .15;
++            b24 = (v2 && (nx == 0 || sd <= s0)) ? d2 : 0; got24 = nx > 0 || (v2 && abs(dot(d2, LUMW)) < .02);
++        } else if (okP && !okC) {
++            float sd = v1 ? abs(dot(d1, LUMW) - eP) : 1e9, s0 = abs(eP) + .15;
++            a24 = (v1 && (nx == 0 || sd <= s0)) ? d1 : 0; got24 = nx > 0 || (v1 && abs(dot(d1, LUMW)) < .02);
++        }
++        // solo donde hay un cambio de luz cerca (si no, la ruta de siempre) y con forma de sombra (ver arriba)
++        got24 = got24 && sig && shp24;
++        if (got24) {
++            float wq = (okP && okC) ? t : (okC ? 1.0 : 0.0);
++            float3 lP = gP.rgb * exp(clamp(a24, -1.5, 1.5)), lC = gC.rgb * exp(clamp(b24, -1.5, 1.5));
++            float4 l24 = float4(lerp(lP, lC, wq), lerp(gP.a, gC.a, wq));
++            og = l24; relit = l24; luz24 = true;
++        }
++    }
+     storeColor(0, id.xy, og);
+     storeColor(1, id.xy, relit);
+     storeColor(2, id.xy, o15);
+@@ -2171,11 +2297,12 @@
+     bool geoOnly = FON(12u) && okP && okC && peak(abs(gP.rgb - gC.rgb)) < GEO_A && trS < GEO_T && geoPlane(x);
+     if (bidir() && FON2(15u)) geoOnly = geoOnly && !useS;   // FG22b (GEOLUZ): la sombra quieta comprobada se reilumina
+     if (geoOnly) Uraw = 0;
++    if (luz24) { Uraw = 0; vetoU = true; }   // FG24: og = relit = la luz nueva; ni optica ni suavizado que la deshaga
+     rec[0][id.xy] = pack2(texRaw, Uraw);
+-    rec[1][id.xy] = geoOnly ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);
++    rec[1][id.xy] = (geoOnly || luz24) ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);
+     // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
+     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
+-    uint rec2w = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));   // OPT A9
++    uint rec2w = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), luz24 ? 0.0 : both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));   // OPT A9
+     rec[2][id.xy] = rec2w;
+     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
+     bool holeS = key != 0 && (key & 1u) != 0 && donor != 2u && donor != 5u && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
+@@ -2196,18 +2323,18 @@
+         }
+         if (!occNear) holeS = false;
+     }
+-    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u) |
++    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T && !luz24) ? 4u : 0u) |
+                        (geoOnly ? DBG_GEO_FLAG : 0u) | (useS ? DBG_SST_FLAG : 0u) |
+                        (okP ? DBG_GP : 0u) | (okC ? DBG_GC : 0u) | (vP ? DBG_OP : 0u) | (vC ? DBG_OC : 0u) |
+                        ((key & 1u) ? DBG_FILLED : 0u) | ((key == 0) ? DBG_MISSING : 0u) | (exitHole ? DBG_EXIT : 0u) | (bothS ? DBG_BOTHS : 0u);
+     if (bidir()) {   // FG21: registro de donante para composeB (clase 4 = optica impuesta en el hueco)
+         uint dcl = ((nada && (vC || vP)) || holeS) ? 4u : (nada ? 0u : donor);
+-        bool vetoO = both > 0 && !bothS;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
+-        donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (f32tof16(D) << 16);   // 32: registro valido
++        bool vetoO = (both > 0 && !bothS) || luz24;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
++        donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (hud24 ? 64u | (uint(hk24 * 255 + .5) << 8) : 0u) | (f32tof16(D) << 16);   // 32: registro valido
+     }
+     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
+     bool aPainted = false;
+-    if (FON(1u)) {   // SXD_ON (interruptor)
++    if (FON(1u) && !luz24) {   // SXD_ON (interruptor); FG24: con LUZ24 la luz ya esta puesta
+     // la porcion de suelo de este pixel cambia de luz entre P y C (entra en una sombra o sale de ella; comparando la MISMA
+     // porcion de suelo en las dos imagenes, la pintura se anula). Si la sombra va con la pantalla (la camara sigue a la
+     // moto y el suelo resbala por debajo), en t esta en el estado de C si el suelo que hay en ESTE sitio de la pantalla en C
+@@ -2251,13 +2378,13 @@
+                 if (FON(19u) && transfer != 0) {   // FG17Debug4 (SXDSUAVE): la decision se guarda y se funde en composeB
+                     col[3][id.xy] = packC10(gP.rgb) | (1u << 30) | (sxC ? (1u << 31) : 0u);
+                     col[5][id.xy] = packC10(gC.rgb);
+-                } else { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = debugTag((rec[3][id.xy] & ~7u) | 2u, DBG_SXD); }
++                } else if (!hud24) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = debugTag((rec[3][id.xy] & ~7u) | 2u, DBG_SXD); }
+                 aPaint = sxC ? gC : gP; aPainted = true;
+             }
+         }
+     }
+     }
+-    if (FON(11u)) {   // LPP_ON (interruptor)
++    if (FON(11u) && !hud24) {   // LPP_ON (interruptor); FG24: no en el HUD
+     {
+         float4 lo;
+         uint debugLppKind, debugReason;
+@@ -2425,6 +2552,14 @@
+         }
+     }
+     float3 sxc; float sxw = sxdSoft(id.xy, sxc); outc = float4(lerp(outc.rgb, sxc, sxw), outc.a);   // FG17Debug4 (SXDSUAVE)
++    if (bidir() && (flags & 4u) == 0) {   // FG24 (HUD24): el HUD de C encima del fondo de t, con su transparencia
++        uint dh = donR[id.xy];
++        if ((dh & 64u) != 0) {
++            float hk = float((dh >> 8) & 255u) / 255.0;
++            float4 hoC = currColor.Load(int3(id.xy, 0));
++            outc = float4(saturate(hoC.rgb + hk * (outc.rgb - currClean.Load(int3(id.xy, 0)).rgb)), hoC.a);
++        }
++    }
+     result[id.xy] = outc;
+     rec[3][id.xy] = debugTag(fl, sxw > .5 ? DBG_SXD : (franjaW > .5 && debugSilBlend < .5 ? DBG_FRANJA : debugDominant(U, A, inner, fl, inc, debugSilBlend)));
+     dbg[0][id.xy] = debugWeights(U,A,inner,fl,inc,debugSilBlend);
+diff -ruN fg23d/src/deltanova.hlsl fg24/src/deltanova.hlsl
+--- fg23d/src/deltanova.hlsl	2026-12-10 16:28:00.378046401 -0400
++++ fg24/src/deltanova.hlsl	2026-12-10 18:22:22.462600911 -0400
+@@ -1845,6 +1845,16 @@
+     o = float4((1 - wc) * gP.rgb * eP + wc * gC.rgb * eC, lerp(gP.a, gC.a, wc));
+     return true;
+ }
++// FG24 (LUZ24): un cambio de luz con forma de sombra (o nada): los tres canales en el mismo sentido y en proporcion
++bool luzForma(float3 v) {
++    float3 av = abs(v);
++    float mx = max(av.r, max(av.g, av.b));
++    float L = dot(v, LUMW);
++    // y con el tinte de la sombra de NTE (cielo azul: el rojo cambia mas que el azul; medido 0,4-0,5 de la luminancia en
++    // 24229/23908/32254): el borde de una raya blanca (sin tinte) o amarilla no es luz
++    return (max(v.r, max(v.g, v.b)) <= 0 || min(v.r, min(v.g, v.b)) >= 0) && min(av.r, min(av.g, av.b)) > .35 * mx &&
++           (v.r - v.b) * (L < 0 ? -1.0 : 1.0) >= .2 * abs(L);
++}
+ void initBypassRec(uint2 xy) {   // OPT A4: solo las salidas tempranas necesitan el registro inicial
+     rec[0][xy] = 0;
+     rec[1][xy] = 0;
+@@ -1876,9 +1886,28 @@
+     // (la busqueda encaja la fila de al lado: manchas blancas, texto que falta)
+     if (cleanPair && hudMatches <= 1) { initBypassRec(id.xy); result[id.xy] = original; return; }
+     }
++    bool hud24 = false; float hk24 = 0;   // FG24 (HUD24)
+     if (useHUD) {
+         float3 scene = currClean.Load(int3(id.xy, 0)).rgb;
+-        if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { initBypassRec(id.xy); result[id.xy] = original; return; }
++        bool hC = peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene)), hP = false;
++        bool h24 = bidir() && (flags & 4u) == 0;
++        if (!hC && h24) {   // FG24 (HUD24): el HUD esta quieto: si se ve en P tambien esta aqui (texto blanco sobre raya blanca en C)
++            float3 sP = prevClean.Load(int3(id.xy, 0)).rgb;
++            hP = peak(abs(prevColor.Load(int3(id.xy, 0)).rgb - sP)) > .003 + .004 * peak(abs(sP));
++        }
++        if (hC || hP) {
++            if (h24) {   // FG24: sigue por la ruta completa (el fondo de t) y composeB pone el HUD encima con su transparencia:
++                // o = fondo*k + h; con el HUD quieto, k = (oC-oP).(bC-bP)/|bC-bP|^2 (k = 0 si el HUD cambia o el fondo no)
++                hud24 = true;
++                float3 hbP = prevClean.Load(int3(id.xy, 0)).rgb, hdb = scene - hbP, hdO = original.rgb - prevColor.Load(int3(id.xy, 0)).rgb;
++                float hden = dot(hdb, hdb);
++                if (hden > .0025) {
++                    hk24 = saturate(dot(hdO, hdb) / hden);
++                    if (peak(abs(hdO - hk24 * hdb)) > .03 + .1 * peak(abs(hdb))) hk24 = 0;
++                }
++            }
++            else { initBypassRec(id.xy); result[id.xy] = original; return; }
++        }
+     }
+     float t = phaseTime();
+     float2 x = float2(id.xy) + .5;
+@@ -2100,6 +2129,104 @@
+         }
+         }
+     }
++    // FG24 (LUZ24): luz del suelo por razones de la misma porcion de suelo (ver aplicar_fg24_luz.py)
++    bool luz24 = false;
++    if (bidir() && (flags & 2u) == 0 && FON(20u) && FON(21u) && (okP || okC) && donor != 5u && lppOnPlane(x)) {   // en el suelo
++        float cCx = closeness(currDepth, x), cPx = closeness(prevDepth, x);
++        float2 mx = motionLinear(x), x3 = x + mx;
++        float2 y = x - mx;
++        [unroll] for (uint iy = 0; iy < 4; iy++) y = x - motionLinear(y);
++        float2 my = motionLinear(y);
++        float lm = length(mx);
++        bool mov24 = lm > 3;   // el suelo resbala bajo la sombra (la moto y lo que va con la camara, no)
++        // d1: lo que hay en x en C (la misma superficie que en t) y de donde venia en P (no tapado: ni mas cerca, ni otro
++        // movimiento en P)
++        bool v1 = abs(cCx - D) <= ZSEP * D && inside(x3) && mov24;
++        if (v1) {
++            float cPu = closeness(prevDepth, x3);
++            float2 pm = prevMotionAt(x3);
++            v1 = cPu <= cCx * (1 + 2 * ZSEP) + 1e-6 && cPu >= cCx * .5 && length(pm - mx) <= .35 * lm + 3;
++        }
++        // d2: lo que hay en x en P y a donde va en C (punto fijo comprobado)
++        bool v2 = abs(cPx - D) <= ZSEP * D && inside(y) && mov24 && length(y + my - x) <= max(2.0, .05 * lm);
++        if (v2) {
++            float cCy = closeness(currDepth, y);
++            v2 = cCy >= cPx * (1 - 2 * ZSEP) - 1e-6 && cCy <= cPx * 2.0;
++        }
++        float3 d1 = 0, d2 = 0, q = 0;
++        // razones de la media en cruz (5 tomas, el mismo trozo de suelo en las dos imagenes): menos ruido de textura,
++        // DLSS y desenfoque de movimiento; el borde de la sombra se ablanda 1 px
++        const float2 o5[5] = {float2(0, 0), float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1)};
++        if (v1) {
++            [unroll] for (uint k5 = 0; k5 < 5; k5++) d1 += lg3(srcC(useHUD, x + o5[k5]).rgb) - lg3(srcP(useHUD, x3 + o5[k5]).rgb);
++            d1 *= .2; d1 *= ramp(abs(dot(d1, LUMW)), .10, .25);
++        }
++        if (v2) {
++            [unroll] for (uint k5 = 0; k5 < 5; k5++) d2 += lg3(srcP(useHUD, x + o5[k5]).rgb) - lg3(srcC(useHUD, y + o5[k5]).rgb);
++            d2 *= .2; d2 *= ramp(abs(dot(d2, LUMW)), .10, .25);
++        }
++        if (okP && okC) {
++            [unroll] for (uint k5 = 0; k5 < 5; k5++) q += lg3(srcC(useHUD, c + o5[k5]).rgb) - lg3(srcP(useHUD, p + o5[k5]).rgb);
++            q *= .2; q *= ramp(abs(dot(q, LUMW)), .10, .25);
++        }
++        // con forma de sombra (los tres colores en el mismo sentido, en proporcion y con el tinte de la sombra): petalos,
++        // reflejos o el borde de una raya pintada no son luz. Un cambio pequeno sin esa forma es ruido (se anula); uno
++        // grande, la ruta anterior
++        bool f1 = luzForma(d1), f2 = luzForma(d2), fq = luzForma(q);
++        bool shp24 = (f1 || abs(dot(d1, LUMW)) < .25) && (f2 || abs(dot(d2, LUMW)) < .25) && (fq || abs(dot(q, LUMW)) < .25);
++        if (!f1) d1 = 0;
++        if (!f2) d2 = 0;
++        if (!fq) q = 0;
++        bool sig = max(abs(dot(d1, LUMW)), max(abs(dot(d2, LUMW)), abs(dot(q, LUMW)))) > 0;
++        float3 a24 = 0, b24 = 0;
++        bool got24 = false;
++        // desempate por la apariencia en x (P y C en x, si son la misma superficie): no da el valor (la textura en x es
++        // otra), solo elige entre candidatos exactos
++        float3 lx = 0; float nx = 0;
++        bool eCx = abs(cCx - D) <= ZSEP * D, ePx = abs(cPx - D) <= ZSEP * D;
++        if (eCx || ePx) {   // media 3x3 (menos ruido de textura; la luz no cambia en 3 px salvo en el borde)
++            [unroll] for (int ey = -1; ey <= 1; ey++)
++                [unroll] for (int ex = -1; ex <= 1; ex++) {
++                    int2 qe = int2(id.xy) + int2(ex, ey);
++                    if (eCx) { lx += lg3(loadC(useHUD, qe).rgb); nx += 1; }
++                    if (ePx) { lx += lg3(loadP(useHUD, qe).rgb); nx += 1; }
++                }
++        }
++        lx /= max(nx, 1.0);
++        float eP = dot(lx - lg3(gP.rgb), LUMW), eC = dot(lx - lg3(gC.rgb), LUMW);
++        if (okP && okC) {
++            float3 ca[4], cb[4]; float cs[4]; uint nc = 0;
++            if (v1) { ca[nc] = d1; cb[nc] = d1 - q; cs[nc] = 0; nc++; }
++            if (v2) { ca[nc] = d2 + q; cb[nc] = d2; cs[nc] = 0; nc++; }
++            ca[nc] = 0; cb[nc] = -q; cs[nc] = .15; nc++;   // x con la luz de p
++            ca[nc] = q; cb[nc] = 0; cs[nc] = .15; nc++;    // x con la luz de c
++            float best = 1e9; uint bi = 0;
++            [unroll] for (uint k = 0; k < 4; k++) if (k < nc) {
++                float s = nx > 0 ? abs(dot(ca[k], LUMW) - eP) + abs(dot(cb[k], LUMW) - eC) + cs[k]
++                                 : abs(dot(ca[k], LUMW)) + abs(dot(cb[k], LUMW)) + cs[k];
++                if (s < best) { best = s; bi = k; }
++            }
++            a24 = ca[0]; b24 = cb[0];
++            [unroll] for (uint k2 = 1; k2 < 4; k2++) if (k2 == bi) { a24 = ca[k2]; b24 = cb[k2]; }
++            // las dos razones de acuerdo: mezcla en t (sombra que se mueve un poco: medio camino)
++            if (v1 && v2 && (bi == 0 || bi == 1) && abs(dot(d1 - (d2 + q), LUMW)) < .2) { a24 = lerp(d2 + q, d1, t); b24 = lerp(d2, d1 - q, t); }
++            got24 = v1 || v2 || (nx > 0 && abs(dot(q, LUMW)) > 0);   // sin ninguna razon en x y sin cambio en los donantes: la ruta anterior
++        } else if (okC && !okP) {
++            float sd = v2 ? abs(dot(d2, LUMW) - eC) : 1e9, s0 = abs(eC) + .15;
++            b24 = (v2 && (nx == 0 || sd <= s0)) ? d2 : 0; got24 = nx > 0 || (v2 && abs(dot(d2, LUMW)) < .02);
++        } else if (okP && !okC) {
++            float sd = v1 ? abs(dot(d1, LUMW) - eP) : 1e9, s0 = abs(eP) + .15;
++            a24 = (v1 && (nx == 0 || sd <= s0)) ? d1 : 0; got24 = nx > 0 || (v1 && abs(dot(d1, LUMW)) < .02);
++        }
++        // solo donde hay un cambio de luz cerca (si no, la ruta de siempre) y con forma de sombra (ver arriba)
++        got24 = got24 && sig && shp24;
++        if (got24) {
++            float wq = (okP && okC) ? t : (okC ? 1.0 : 0.0);
++            float3 lP = gP.rgb * exp(clamp(a24, -1.5, 1.5)), lC = gC.rgb * exp(clamp(b24, -1.5, 1.5));
++            float4 l24 = float4(lerp(lP, lC, wq), lerp(gP.a, gC.a, wq));
++            og = l24; relit = l24; luz24 = true;
++        }
++    }
+     storeColor(0, id.xy, og);
+     storeColor(1, id.xy, relit);
+     storeColor(2, id.xy, o15);
+@@ -2109,11 +2236,12 @@
+     bool geoOnly = FON(12u) && okP && okC && peak(abs(gP.rgb - gC.rgb)) < GEO_A && trS < GEO_T && geoPlane(x);
+     if (bidir() && FON2(15u)) geoOnly = geoOnly && !useS;   // FG22b (GEOLUZ): la sombra quieta comprobada se reilumina
+     if (geoOnly) Uraw = 0;
++    if (luz24) { Uraw = 0; vetoU = true; }   // FG24: og = relit = la luz nueva; ni optica ni suavizado que la deshaga
+     rec[0][id.xy] = pack2(texRaw, Uraw);
+-    rec[1][id.xy] = geoOnly ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);
++    rec[1][id.xy] = (geoOnly || luz24) ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);
+     // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
+     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
+-    uint rec2w = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));   // OPT A9
++    uint rec2w = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), luz24 ? 0.0 : both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));   // OPT A9
+     rec[2][id.xy] = rec2w;
+     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
+     bool holeS = key != 0 && (key & 1u) != 0 && donor != 2u && donor != 5u && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
+@@ -2134,15 +2262,15 @@
+         }
+         if (!occNear) holeS = false;
+     }
+-    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
++    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T && !luz24) ? 4u : 0u);
+     if (bidir()) {   // FG21: registro de donante para composeB (clase 4 = optica impuesta en el hueco)
+         uint dcl = ((nada && (vC || vP)) || holeS) ? 4u : (nada ? 0u : donor);
+-        bool vetoO = both > 0 && !bothS;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
+-        donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (f32tof16(D) << 16);   // 32: registro valido
++        bool vetoO = (both > 0 && !bothS) || luz24;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
++        donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (hud24 ? 64u | (uint(hk24 * 255 + .5) << 8) : 0u) | (f32tof16(D) << 16);   // 32: registro valido
+     } else donR[id.xy] = 0u;   // OPT P2 (FG23d): sin BIDIR, registro vacio (antes lo ponia el inicio)
+     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
+     bool aPainted = false;
+-    if (FON(1u)) {   // SXD_ON (interruptor)
++    if (FON(1u) && !luz24) {   // SXD_ON (interruptor); FG24: con LUZ24 la luz ya esta puesta
+     // la porcion de suelo de este pixel cambia de luz entre P y C (entra en una sombra o sale de ella; comparando la MISMA
+     // porcion de suelo en las dos imagenes, la pintura se anula). Si la sombra va con la pantalla (la camara sigue a la
+     // moto y el suelo resbala por debajo), en t esta en el estado de C si el suelo que hay en ESTE sitio de la pantalla en C
+@@ -2186,13 +2314,13 @@
+                 if (FON(19u) && transfer != 0) {   // FG17Debug4 (SXDSUAVE): la decision se guarda y se funde en composeB
+                     col[3][id.xy] = packC10(gP.rgb) | (1u << 30) | (sxC ? (1u << 31) : 0u);
+                     col[5][id.xy] = packC10(gC.rgb);
+-                } else { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = 2u; }
++                } else if (!hud24) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = 2u; }
+                 aPaint = sxC ? gC : gP; aPainted = true;
+             }
+         }
+     }
+     }
+-    if (FON(11u)) {   // LPP_ON (interruptor)
++    if (FON(11u) && !hud24) {   // LPP_ON (interruptor); FG24: no en el HUD
+     {
+         float4 lo;
+         if (lppApply(id.xy, x, t, gP, gC, okP, okC, p, c, lo)) {   // FG16: se guarda; se decide al final (shMin)
+@@ -2354,6 +2482,14 @@
+         }
+     }
+     { float3 sxc; float sxw = sxdSoft(id.xy, sxc); outc = float4(lerp(outc.rgb, sxc, sxw), outc.a); }   // FG17Debug4 (SXDSUAVE)
++    if (bidir() && (flags & 4u) == 0) {   // FG24 (HUD24): el HUD de C encima del fondo de t, con su transparencia
++        uint dh = donR[id.xy];
++        if ((dh & 64u) != 0) {
++            float hk = float((dh >> 8) & 255u) / 255.0;
++            float4 hoC = currColor.Load(int3(id.xy, 0));
++            outc = float4(saturate(hoC.rgb + hk * (outc.rgb - currClean.Load(int3(id.xy, 0)).rgb)), hoC.a);
++        }
++    }
+     result[id.xy] = outc;
+     if (FON(11u) && transfer != 0) {
+         float4 lc = lppC[id.xy];
+diff -ruN fg23d/src/provider.cpp fg24/src/provider.cpp
+--- fg23d/src/provider.cpp	2026-12-10 16:28:00.381061252 -0400
++++ fg24/src/provider.cpp	2026-12-10 18:26:05.982499794 -0400
+@@ -323,6 +323,7 @@
+     "IDHUECO", "IDC", "VALOPT", "BORDEID", "COVP", "OCUPA", "GEOLUZ"};   // FG22: bits 9..15 del banco 2   // FG21: 32+ = segundo banco (options bits 16+)   // FG20: SXDLUZ = bit 29 (antes el shader usaba el 30 y su .off no hacia nada), OPTID 30, ZIDENT 31   // FG19: + OCLU (26), HOLESGEO (27), HOLESEXIT (28), SXDLUZ (30)   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
+ static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
+ static bool gSrcCache = true;   // FG23c: SOURCECACHE.off (solo proveedor)
++static bool gLuz24 = true, gHud24 = true;   // FG24: LUZ24.off / HUD24.off (flags bits 1 y 2)
+ static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
+ static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
+ constexpr UINT nInter = 15;
+@@ -920,6 +921,11 @@
+     }
+     gFeatOff = off; gFeatOff2 = off2 & 0xffffu; gInter = inter;
+     bool sca = !(sidePath("DeltaFG_interruptores\\SOURCECACHE.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
++    bool l24 = !(sidePath("DeltaFG_interruptores\\LUZ24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
++    bool h24 = !(sidePath("DeltaFG_interruptores\\HUD24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
++    if (l24 != gLuz24 || h24 != gHud24 || tick == 1)
++        logmsg("FG24: luz del suelo por razones (LUZ24): %s; HUD sobre el fondo (HUD24): %s", l24 ? "si" : "no (LUZ24.off)", h24 ? "si" : "no (HUD24.off)");
++    gLuz24 = l24; gHud24 = h24;
+     if (sca != gSrcCache || tick == 1)
+         logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
+     gSrcCache = sca;
+@@ -1425,7 +1431,7 @@
+         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
+             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
+         }
+-        k.flags = (!k.reset && h->depthPair) ? 1u : 0u;   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
++        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u);   // FG24: bits 1-2 = LUZ24.off / HUD24.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
+         bool burstNow = bu && bu->recording && !bu->full;
+         if (burstNow && phase == 1) {
+             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
+@@ -1486,7 +1492,7 @@
+         }
+         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
+-        k.flags = zpass ? 1u : 0u;
++        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u);   // FG24: bits 1-2 = LUZ24.off / HUD24.off
+         cmd->SetComputeRootSignature(h->root);
+         cmd->SetDescriptorHeaps(1, &a.heap);
+         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();

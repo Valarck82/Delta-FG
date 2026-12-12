@@ -1,3 +1,11 @@
+DeltaFG24 = DeltaFG23d + LUZ24 (sombra de la moto) + HUD24 (velocimetro). Detalle en NOTAS_FG24.md.
+- LUZ24: la luz del suelo se mide comparando la misma porcion de suelo en P y en C (resolucion completa) en lugar de
+  mapas gruesos: sombra entera, partes finas (manillar) y sin trozos claros junto a la rueda en el banco nuevo.
+- HUD24: el velocimetro se detecta en P o en C y el fondo bajo el panel semitransparente se interpola (ya no se ve el
+  fondo de C cortado en el borde del panel, ni se pierde texto blanco sobre una raya blanca).
+- Interruptores: LUZ24.off y HUD24.off (con los dos, igual que FG23d). Log: DeltaFG24.log.
+Medir en el juego: misma escena que el video 170039 (recta con la sombra a la derecha) y una curva.
+
 DeltaFG23d = DeltaFG23c + lote 4 de rendimiento (auditoria de ChatGPT sobre FG23b, P1-P6). MISMA IMAGEN: en CPU, bit a
 bit igual a FG23 en las 8 rafagas y 32254, sin cache, con LPP.on, RELIT.off, GAIN.off, SSTS.off+SSTA.off; BIDIR.off igual
 a FG20; depuracion = normal; registro de donante identico. Detalle: NOTAS_FG23d.md.

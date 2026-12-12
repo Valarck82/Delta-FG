@@ -265,7 +265,7 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     motionExtent = float2(asfloat(g_konst[4]), asfloat(g_konst[5]));
     depthExtent = float2(asfloat(g_konst[6]), asfloat(g_konst[7]));
     reset = kreset; inverted = g_konst[9]; featOff = (g_konst[10] | (uint)strtoul(getenv("FG_OFF") ? getenv("FG_OFF") : "0", nullptr, 0)) & ~(uint)strtoul(getenv("FG_ON") ? getenv("FG_ON") : "0", nullptr, 0); transfer = g_konst[11];
-    cleanPair = (useClean && g_lastClean && g_valid) ? 1u : 0u; flags = zpass ? 1u : 0u; cleanCurr = useClean ? 1u : 0u; options = g_konst[15];
+    cleanPair = (useClean && g_lastClean && g_valid) ? 1u : 0u; flags = (zpass ? 1u : 0u) | (g_konst[13] & 6u) | (getenv("FG_LUZ24OFF") ? 2u : 0u) | (getenv("FG_HUD24OFF") ? 4u : 0u); /* FG24: bits 1-2 de la captura o del entorno */ cleanCurr = useClean ? 1u : 0u; options = g_konst[15];
     {   // FG21: segundo banco (options 16..31) y razon de intervalos (options 0..7) si la captura no la trae
         uint off2 = (uint)strtoul(getenv("FG_OFF2") ? getenv("FG_OFF2") : "0", nullptr, 0), on2 = (uint)strtoul(getenv("FG_ON2") ? getenv("FG_ON2") : "0", nullptr, 0);
         options = (options & 0xffffu) | ((((options >> 16) | off2) & ~on2) << 16);
@@ -373,6 +373,11 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
                 reset, cleanPair, flags, hudMatches, contested, holes0, nlpp);
         for (int k = 0; k < 16; k++) fprintf(g_stats, " %08x", sShL.v[k]);
         fprintf(g_stats, " L6=%g\n", asfloat(sShL.v[6]));
+    }
+    if (getenv("FG_DUMP_COL") && zpass) {   // FG24: og, relit, busqueda y registros de composeA de esta pareja
+        const char *nm[7] = {"og", "relit", "o15", "rec0", "rec1", "rec2", "rec3"};
+        const std::vector<uint32_t> *src[7] = {&sCol[0].v, &sCol[2].v, &sCol[4].v, &sRec[0].v, &sRec[1].v, &sRec[2].v, &sRec[3].v};
+        for (int k = 0; k < 7; k++) { FILE *f = fopen((g_outDir + "/" + nm[k] + "_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(src[k]->data(), 4, src[k]->size(), f); fclose(f); }
     }
     if (getenv("FG_DUMP_DON") && zpass) {   // FG21: registro de donante de esta pareja (clase, veto, D)
         FILE *f = fopen((g_outDir + "/don_" + std::to_string(fidx) + ".raw").c_str(), "wb"); fwrite(sDonR.v.data(), 4, sDonR.v.size(), f); fclose(f);
