@@ -40,8 +40,16 @@ passes=(
     "splatT pass_splatt.h p_splatT"
     "composeA pass_composea.h p_composeA"
     "composeB pass_composeb.h p_composeB"
+    "shClear pass_shclear.h p_shClear"
+    "shEvid pass_shevid.h p_shEvid"
+    "shQuad pass_shquad.h p_shQuad"
+    "shBlurH pass_shblurh.h p_shBlurH"
+    "shBlurV pass_shblurv.h p_shBlurV"
+    "shNear0 pass_shnear0.h p_shNear0"
+    "shNear1 pass_shnear1.h p_shNear1"
+    "shFill pass_shfill.h p_shFill"
 )
-name=DeltaNova14
+name=DeltaNova15
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl} "$tmp/"
 (

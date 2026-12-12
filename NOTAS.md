@@ -214,3 +214,24 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 - MENU_ON: hudMatches <= 1 -> imagen real (antes o15). Emulador: 2499_1, 2493_0, 3524_1 = imagen real; 2493_1 igual que 13.
 - Pendiente: tecla 8 (en los logs enviados no aparece "tecla 8"), brillo sin vectores (ulti), bordes del personaje con la
   camara girando, sombra fina que barre (SXS).
+
+
+## Nova15 (2026-12-09) — luz pegada a la pantalla (LPP_ON)
+- Causa medida (capturas 6019 a 30 fps y banco de dos pasos): la sombra de lo que sigue la camara se queda casi quieta en
+  pantalla; la imagen real del medio coincide 81-96 % con la sombra "quieta en pantalla" y 23-78 % con la "arrastrada con
+  el suelo" (lo que hacia la geometria). Parejas reales consecutivas: hay cambio de luz respecto al suelo en todas
+  (no es una sombra que el juego actualice cada dos imagenes).
+- Pases nuevos (una vez por pareja real, no dependen del instante): shClear (mediana de 16 movimientos y cercania del
+  suelo), shEvid (1/2: cociente de cada trozo de suelo con el mismo en la otra imagen -> sombra/luz sin pintura; si no
+  cambia, la otra imagen en el mismo sitio; si no, el tono azulado solo si es claro; objeto seguido = poco movimiento y
+  cerca), shQuad/shBlurH/shBlurV (1/4: zona donde P y C coinciden en pantalla), shNear0/1 (1/32: cerca del objeto
+  seguido), shFill (1/4: lo que no se sabe, por vecinos de color parecido; junto al objeto).
+- composeA, al final: en la zona y cerca del objeto, si alguna muestra del juego tiene otra luz que la de ese sitio de la
+  pantalla: se elige la que la tiene, o se re-ilumina (factor de sombra medido en la imagen) si ninguna. Comprobaciones:
+  el suelo resbala >= 24 px (a 1920), estado claro, lejos del objeto, no si aqui la luz va con el suelo, y la diferencia
+  real de las dos muestras cuadra con sus estados.
+- Banco (Python, sombra en el SUELO sin objetos, t*): m290_1 74.9->96.8, m290_2 68.1->89.1, m290_3 54.3->83.4,
+  m290_4 75->88.6, c60_1 87.8->88.7, r60 77->82-86, y60_1 87.2->87.5 (fuera +0.3 %), w11/nn/mb/cw/s86/m53/am sin cambio.
+- Emulador (t=.5): m290_1 64.3->88.4, m290_3 43.1->69.3, r60_1 70.4->77.4, c60_1 86.8->88.2, y60_1 69.4->69.9,
+  w11_1 y nn_2 igual. 6019 (30 fps reales): las manchas blancas grandes de las parejas 1 y 2 pasan a sombra.
+- Prototipo y pruebas: lsfg/sfield.py (pantalla5 = lo del shader), /tmp/sfb.py (banco), NOTAS_sombra.md parte 13.

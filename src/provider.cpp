@@ -1,10 +1,10 @@
-// DeltaNova14: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaNova15: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaNova14"
+#define LS_NAME "DeltaNova15"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -46,6 +46,14 @@
 #include "pass_splatt.h"
 #include "pass_composea.h"
 #include "pass_composeb.h"
+#include "pass_shclear.h"
+#include "pass_shevid.h"
+#include "pass_shquad.h"
+#include "pass_shblurh.h"
+#include "pass_shblurv.h"
+#include "pass_shnear0.h"
+#include "pass_shnear1.h"
+#include "pass_shfill.h"
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -199,8 +207,8 @@ constexpr UINT ZLEVELS = 8;   // piramide de relleno de la geometria (nivel 0 = 
 //               u36 flowT, u37 hintT, u38..40 flowR, u41..43 flowRB, u44..51 clave, u52..59 movimiento, u60..67 alfa,
 //               u68 ocupacion, u69/u70 perspectiva, u71 vector de la busqueda, u72 media res (escritura),
 //               u73 paso bajo (escritura), u74..77 pruebas, u78 confianza, u79/u80 confianza en C/P,
-//               u81..86 colores, u87..90 registros
-constexpr UINT srvCount = 26, workCount = 91, tableSize = srvCount + 1 + workCount;
+//               u81..86 colores, u87..90 registros, u91..100 luz pegada a la pantalla (Nova15)
+constexpr UINT srvCount = 26, workCount = 101, tableSize = srvCount + 1 + workCount;
 struct Images {
     Tex *color[2]{}, *clean[2]{}, *mv[2]{}, *output{};
     Tex *depth[2]{}, *lz[ZLEVELS]{}, *lv[ZLEVELS]{}, *la[ZLEVELS]{};
@@ -215,7 +223,8 @@ struct Images {
     Tex *half[2]{}, *lp[2]{};   // media resolucion y paso bajo de cada hueco
     bool halfRead[2]{}, lpRead[2]{};
     Tex *occ{}, *selA{}, *selB{}, *vecH{}, *ev[4]{}, *trT{}, *trC{}, *trP{}, *col[6]{}, *rec[4]{};
-    UINT hw{}, hh{}, ew{}, eh{};
+    Tex *sh[10]{};   // Nova15: shK shQa shQb shQc shQd shZ shF shN0 shN1 shL
+    UINT hw{}, hh{}, ew{}, eh{}, qw{}, qh{}, nw{}, nh{};
     ID3D12DescriptorHeap *heap{};
     D3D12_RESOURCE_DESC shape[2]{};
     ~Images() {
@@ -236,6 +245,7 @@ struct Images {
         for (auto &t : ev) drop(t);
         for (auto &t : col) drop(t);
         for (auto &t : rec) drop(t);
+        for (auto &t : sh) drop(t);
         drop(output);
         drop(heap);
     }
@@ -287,7 +297,7 @@ struct Burst {
 static Burst *gBurst = nullptr;
 enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
-            PassCount };
+            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, PassCount };
 constexpr UINT NTS = 15;   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
     UINT id{}, feature = 11;
@@ -387,8 +397,16 @@ static bool initPipeline(Feature &h) {
         {p_splatT, sizeof(p_splatT)},
         {p_composeA, sizeof(p_composeA)},
         {p_composeB, sizeof(p_composeB)},
+        {p_shClear, sizeof(p_shClear)},
+        {p_shEvid, sizeof(p_shEvid)},
+        {p_shQuad, sizeof(p_shQuad)},
+        {p_shBlurH, sizeof(p_shBlurH)},
+        {p_shBlurV, sizeof(p_shBlurV)},
+        {p_shNear0, sizeof(p_shNear0)},
+        {p_shNear1, sizeof(p_shNear1)},
+        {p_shFill, sizeof(p_shFill)},
     };
-    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB"};
+    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill"};
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = h.root;
     for (UINT i = 0; i < PassCount; i++) {
@@ -476,6 +494,11 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         return false;
     for (auto &t : a.col) if (!make(W, H, DXGI_FORMAT_R32_UINT, &t)) return false;
     for (auto &t : a.rec) if (!make(W, H, DXGI_FORMAT_R32_UINT, &t)) return false;
+    a.qw = (a.hw + 1) / 2; a.qh = (a.hh + 1) / 2; a.nw = (W + 31) / 32; a.nh = (H + 31) / 32;
+    {   // Nova15: luz pegada a la pantalla
+        const UINT sw[10] = {a.hw, a.qw, a.qw, a.qw, a.qw, a.qw, a.qw, a.nw, a.nw, 8}, sht[10] = {a.hh, a.qh, a.qh, a.qh, a.qh, a.qh, a.qh, a.nh, a.nh, 1};
+        for (UINT k = 0; k < 10; k++) if (!make(sw[k], sht[k], DXGI_FORMAT_R32_UINT, &a.sh[k])) return false;
+    }
     if (!texture(h, d[0], false, &a.clean[0]) || !texture(h, d[0], false, &a.clean[1])) {
         drop(a.clean[0]); drop(a.clean[1]);
     }
@@ -565,6 +588,7 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         uav(a.trP, U32);
         for (auto t : a.col) uav(t, U32);
         for (auto t : a.rec) uav(t, U32);
+        for (auto t : a.sh) uav(t, U32);
     }
     if (written != 2 * tableSize) {
         logmsg("descriptores: %u escritos, esperados %u", written, 2 * tableSize);
@@ -618,7 +642,7 @@ static void pollTimer(Feature &h) {
             for (UINT q = 0; q + 1 < NTS; q++) fs[q] += fm[q] > 0 ? fm[q] : 0;
             if (h.timerLogs < 400)
                 logmsg("gpuMs detalle frame=%u fase=%u/%u medio+pasobajo=%.3f piramide+census=%.3f busqueda=%.3f "
-                       "perspectiva=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
+                       "perspectiva+sombra=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
                        "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
                        h.timerFrame, h.timerPhase, h.timerCount, fm[1], fm[2], fm[3], fm[4], fm[5], fm[6], fm[7], fm[8],
                        fm[9], fm[10], fm[11], fm[12]);
@@ -639,7 +663,7 @@ static void pollTimer(Feature &h) {
             double *fp = h.famPair;
             UINT n = h.sumPairN ? h.sumPairN : 1;
             logmsg("media detalle (fase con busqueda, n=%u): medio+pasobajo=%.3f piramide+census=%.3f busqueda=%.3f "
-                   "perspectiva=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
+                   "perspectiva+sombra=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
                    "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
                    h.sumPairN, fp[1] / n, fp[2] / n, fp[3] / n, fp[4] / n, fp[5] / n, fp[6] / n, fp[7] / n, fp[8] / n,
                    fp[9] / n, fp[10] / n, fp[11] / n, fp[12] / n);
@@ -1287,6 +1311,16 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 cmd->SetPipelineState(h->pso[SelBlurV]);   // grupos de 64 en columna
                 cmd->Dispatch(a.zw[0], (a.zh[0] + 63) / 64, 1);
                 uavBarrier(cmd);
+            }
+            if (zpass && !k.reset) {   // Nova15: luz pegada a la pantalla (no depende del instante)
+                run(ShClear, 1, 1);
+                run(ShEvid, a.hw, a.hh);
+                run(ShQuad, a.qw, a.qh);
+                run(ShBlurH, a.qw, a.qh);
+                run(ShBlurV, a.qw, a.qh);
+                run(ShNear0, a.nw, a.nh);
+                run(ShNear1, a.nw, a.nh);
+                run(ShFill, a.qw, a.qh);
             }
         }
         else { TS(2); TS(3); TS(4); }

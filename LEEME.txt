@@ -1,13 +1,22 @@
-DeltaNova14 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova15 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova14/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova15/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova14.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova15.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
+Que cambia respecto a la 14:
+- Sombra de la moto (y de lo que sigue la camara) sobre el suelo que pasa por debajo, sobre todo a 30 fps: ya no salen
+  (o salen mucho menos) las manchas blancas de las rayas del paso de cebra dentro de la sombra, ni la sombra con huecos.
+  Causa: la camara sigue a la moto, asi que su sombra se queda casi quieta en la pantalla mientras el suelo pasa por
+  debajo; a 30 fps el suelo avanza el doble entre imagenes reales y un trozo de suelo puede estar al sol en las dos
+  imagenes y en sombra en medio. Ahora se mira en cada imagen real donde esta la sombra (comparando cada trozo de suelo
+  con el mismo trozo en la otra imagen, para que la pintura no engane) y, cerca de la moto, se pone la luz de ese sitio.
+- Sombras de arboles, edificios y del personaje andando: sin cambios (medido).
+- En el log, la parte "perspectiva" ahora se llama "perspectiva+sombra" (incluye lo nuevo).
 Que cambia respecto a la 13:
 - Menus a pantalla completa (ajustes, lista de recompensas, pantalla de inicio): se muestra la imagen real en vez de
   inventar. Las listas que se desplazan a saltos y tienen filas iguales no se pueden interpolar (salian manchas blancas y
