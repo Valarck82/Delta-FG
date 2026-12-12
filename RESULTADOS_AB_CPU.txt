@@ -1,0 +1,4 @@
+static: 56/56 archivos iguales; diferencias: []; normal=debug prepaint base: True; nuevo: True
+moving: 56/56 archivos iguales; diferencias: []; normal=debug prepaint base: True; nuevo: True
+no_depth: 56/56 archivos iguales; diferencias: []; normal=debug prepaint base: True; nuevo: True
+moving_minch_off: 56/56 archivos iguales; diferencias: []; normal=debug prepaint base: True; nuevo: True

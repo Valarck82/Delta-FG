@@ -1,0 +1,126 @@
+DeltaFG21b = DeltaFG21 + lote 1 de optimizaciones exactas de la auditoria de rendimiento de ChatGPT (21 fichas: A1 A2 A3
+A5 A6 A8 A9 B1 B4 B6 B7 C1 C2 G1 G2 G3 O1 S1 S2 S3 S5). Misma imagen: en CPU, bit a bit igual a DeltaFG21 (BIDIR encendido)
+y a FG20 (BIDIR.off) en las 8 rafagas; depuracion = normal. La ganancia en ms hay que medirla en el juego (sin
+INTERMEDIOS.on). Ademas: la captura con INTERMEDIOS.on guarda el registro de donante (hueco 23, "inter_donante") y el
+registro se borra en los pixeles que salen antes (HUD, reset), que en la GPU arrastraban el de la pareja anterior.
+Log: DeltaFG21b.log.
+
+DeltaFG21 = FG20 + transporte bidireccional (DISENO_FG21_transporte_bidireccional.md). Interruptor BIDIR (segundo banco).
+- Lo que solo existe en P (suelo delante de la rueda que la rueda tapa = media luna de la "rueda transparente", furgoneta que
+  sale por el borde) ya no queda como hueco relleno con trozos: se lleva desde P al instante t con su propio movimiento.
+- Propietario unico (atomicos de 64 bits: profundidad en t | indice): fin de la carrera lvV/lvA de splatV.
+- OKMV sin circularidad; composeB no resucita candidatos vetados y suaviza solo dentro de la misma superficie.
+- Compila en SM 6.6 (cs_6_6) con camino 6.0 de respaldo; el log dice al arrancar cual usa ("FG21: shader model ...").
+- BIDIR.off = FG20 bit a bit (CPU, 8 rafagas). Con BIDIR encendido HOLESGEO/HOLESEXIT/OCLU/holeS siguen actuando solo
+  en los huecos que P no cubre (se retiraran cuando se valide en el juego). Log: DeltaFG21.log.
+- Primero hay que recertificar CPU frente a GPU con una captura (cambio a SM 6.6: FMA/desnormales pueden cambiar codigos).
+
+DeltaFG20 = FG19 + dos contratos de identidad (informe de ChatGPT, H e I) + correccion de un error de FG19:
+- SXDLUZ.off no hacia nada en FG19 (bit distinto en shader y proveedor). Corregido.
+- ZIDENT: el escritor directo de la geometria ya no aprueba la muestra de C si su profundidad alli es imposible para su
+  trayectoria (cortes en estructuras finas y vegetacion).
+- OPTID: la busqueda solo se impone en un hueco si sus dos muestras no son de una superficie mas cercana (marcas).
+- SXDLUZ respeta SST.off (la apaga), GAIN.off y RELIT.off (auditoria de ChatGPT sobre FG19).
+- HOLESEXIT solo donde EXH certifico la muestra (antes: toda salida detectada aunque EXH fallara).
+Con OPTID y ZIDENT apagados la imagen es la de FG19 salvo esos dos contratos corregidos. Recomendado: FRANJA.off. Log: DeltaFG20.log.
+
+DeltaFG19 = FG18 (Debug6 + 5 optimizaciones exactas de ChatGPT) + los arreglos del bloque 5 de Claude:
+- holeS ya no impone la busqueda donde la geometria resolvio el hueco: HOLESEXIT (salida por el borde de abajo) y HOLESGEO
+  (lejos de objetos mas cercanos). Rayas amarillas/blancas rotas abajo de la pantalla: limpias (rafagas 23908, 24221).
+- OCLU: hueco junto a un objeto (media luna delante de la rueda = rueda transparente): muestra de P del fondo. Mejora parcial.
+- SXDLUZ: SXD replanteado como luz (sin copiar P o C entero): sin sombras falsas ni costuras; ya no hace falta SXD.off.
+Todo con interruptores (Interruptores_disponibles). Con OCLU, HOLESGEO, HOLESEXIT y SXDLUZ apagados = FG18 exacta.
+Comprobado en CPU: igual bit a bit que la Debug7 de Claude en 23908 y 23357; version de depuracion = normal (fixtures).
+Recomendado: FRANJA.off. Log: DeltaFG19.log. Notas completas: NOTAS_bloque5.md.
+
+DeltaFG17Debug6 = Debug5 + interruptor HOLES (holeS). Encendido = Debug5 exacta. Log: DeltaFG17Debug6.log.
+
+DeltaFG17Debug5 = Debug4 + 5 interruptores de ablacion del relit: RELIT, GAIN, WB, SST, LTOPT (ver
+DeltaFG_interruptores/LEEME.txt). Con los cinco encendidos = Debug4 exacta (CPU, rafagas 15591 y 6003). Log: DeltaFG17Debug5.log.
+Recomendado mientras se corrige: FRANJA.off (manchas en rayas pintadas).
+
+DeltaFG17Debug4 = Debug3 + SXDSUAVE (interruptor SXDSUAVE.off). SXD (entrar/salir de una sombra) ya no deja costuras en
+arco ni muescas dentro de la sombra de la moto: decide el donante por zonas y se funde en el borde. Conserva lo que SXD
+arreglaba (garbling bajo la rueda, duplicados transparentes, rayas del paso de cebra). Log: DeltaFG17Debug4.log.
+
+DeltaFG17Debug3 = FG17Debug2 + dos mejoras de calidad del Bloque 3 (con interruptor cada una) + carpeta Interruptores_disponibles.
+Instalar: copiar el contenido de DeltaFG17Debug6/dlssg (nvngx_dlssg.dll, DeltaFG_interruptores, Interruptores_disponibles)
+a la carpeta custom/.../dlssg de OptiScaler (sustituye la DLL anterior). Log: DeltaFG17Debug3.log.
+- FRANJA: en el borde de una sombra que se mueve sobre el suelo (moto, personaje), la imagen inventada usa la textura de la
+  geometria (vista 19) con la luz de la busqueda (vista 21): mediana 5x5 del cociente de luminancia (sin motas ni grano) y
+  tono medio de la sombra. Solo en el suelo (el donante de C esta en el plano: la superficie del instante t), con cambio
+  de luz sobre la superficie y diferencia con forma de sombra. Vista 1 (procedencia): color verde menta = FRANJA.
+- FOLPLANO: lppFol no marca el suelo como 'lo que va con la camara'.
+- Todo lo demas, vistas, teclas (7, 6, Mayus+6, 9) e interruptores: igual que la Debug2.
+Compilar: bash build.sh (DXC 1.8.2505; mingw o zig). La DLL incluida se compilo con DXC 1.8.2505 + zig 0.13 (x86_64-windows-gnu).
+
+DeltaFG17Debug2 = FG17Debug + interruptores en tiempo de ejecucion + captura de intermedios. Leer DEBUG_GUIA.md (final) y DeltaFG_interruptores/LEEME.txt.
+Compilar: bash build.sh  ->  DeltaFG17Debug2/dlssg/nvngx_dlssg.dll + carpeta DeltaFG_interruptores (copiar ambas a la carpeta custom de OptiScaler).
+
+Delta FG 17 Debug: leer DEBUG_GUIA.md antes de usar.
+Tecla 7 ON/OFF; tecla 6 siguiente vista; Mayus+6 anterior; 9 captura RAW sin overlay.
+Compilar con bash build.sh. DLL en DeltaFG17Debug/dlssg/nvngx_dlssg.dll.
+
+--- Documentacion original FG17 de Claude (referencia historica) ---
+DeltaFG17 (Delta FG 17) - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+
+Compilar (igual que las anteriores):
+    bash build.sh
+La DLL queda en DeltaFG17/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
+El log se llama DeltaFG17.log (junto a la DLL). Rafaga de captura: tecla 9, como siempre.
+
+Que cambia respecto a la 16:
+- Suelo: donde las dos imagenes reales muestran lo mismo y la 14 no esta segura de que la luz cambie, el suelo se toma
+  tal cual de la geometria del juego (antes se mezclaba con una "busqueda de luz" que con la camara siguiendo a la
+  moto o al coche traia la pintura del sitio equivocado: rayas rotas, trozos claros u oscuros). La luz la pone la
+  sombra nueva. Medido con las capturas: menos garbling en el suelo (moto, curva del muro, rayas amarillas).
+- La sombra nueva no actua si las dos imagenes reales no coinciden en ese punto (la luz no va quieta en la pantalla).
+- Arreglos internos (auditoria de ChatGPT): las capturas guardan bien si habia profundidad; la memoria de la sombra
+  se borra al reiniciar, al arrancar, en cortes de camara y si cambia la escala del juego; una suma que se podia
+  desbordar con muchos puntos; el plano del suelo funciona igual con cualquier formato de profundidad.
+
+Lo que ya traia la 16 respecto a la 15 (la sombra nueva de la moto, sin las grietas):
+- La 15 a veces tocaba sitios donde la 14 ya estaba bien: grietas claras debajo de la moto (puente), manchas en el
+  cristal de la parada de autobus, algo en la pintura amarilla. Tres reglas nuevas:
+  1) solo decide "aqui hay sol / aqui hay sombra" si la diferencia de luz es la de una sombra entera (una penumbra o
+     una sombra al lado de otra mas oscura ya no cuentan);
+  2) solo actua sobre el suelo: un plano de profundidad calculado con 48 puntos del suelo de abajo; lo que no esta en
+     ese plano (moto, paredes, cristales) o no se sabe, no se toca;
+  3) la sombra nueva se calcula aparte y al final se compara con la imagen de la 14: solo se usa donde cambia como una
+     sombra entera (media de 5x5 puntos >= 0.1); los retoques pequenos casi nunca eran la sombra que faltaba.
+- Medido en el simulador con las capturas: se conserva casi toda la mejora de la sombra de la moto de la 15 y los
+  empeoramientos bajan mucho (puente y parada: a cero o casi).
+- Si el suelo no es un plano (cuesta que cambia, puente con curva) la sombra nueva no actua: queda como la 14.
+- Sigue todo lo de la 15 y la 14.
+
+Lo que ya traia la 15 respecto a la 14:
+- Sombra de la moto (y de lo que sigue la camara) sobre el suelo que pasa por debajo, sobre todo a 30 fps: ya no salen
+  (o salen mucho menos) las manchas blancas de las rayas del paso de cebra dentro de la sombra, ni la sombra con huecos.
+  Causa: la camara sigue a la moto, asi que su sombra se queda casi quieta en la pantalla mientras el suelo pasa por
+  debajo; a 30 fps el suelo avanza el doble entre imagenes reales y un trozo de suelo puede estar al sol en las dos
+  imagenes y en sombra en medio. Ahora se mira en cada imagen real donde esta la sombra (comparando cada trozo de suelo
+  con el mismo trozo en la otra imagen, para que la pintura no engane) y, cerca de la moto, se pone la luz de ese sitio.
+- Sombras de arboles, edificios y del personaje andando: sin cambios (medido).
+- En el log, la parte "perspectiva" ahora se llama "perspectiva+sombra" (incluye lo nuevo).
+Que cambia respecto a la 13:
+- Menus a pantalla completa (ajustes, lista de recompensas, pantalla de inicio): se muestra la imagen real en vez de
+  inventar. Las listas que se desplazan a saltos y tienen filas iguales no se pueden interpolar (salian manchas blancas y
+  texto que faltaba). El menu se mueve a los fps reales, pero limpio.
+- Cortes de camara que el juego no avisa (al volver de un menu, giro brusco de casi 90 grados de una imagen a otra,
+  cambio de plano en una cinematica): el juego da vectores enormes o a cero y salia una mezcla rota de las dos imagenes.
+  Ahora se detecta (16 puntos de prueba del movimiento) y se muestra la imagen real.
+- En el juego normal no cambia nada (ninguna de las capturas de juego, ni el giro violento en moto, lo activa).
+- Sigue todo lo de la 13 (tecla 8 y 9, tirones en el log, capturas mas pequenas).
+Que cambia respecto a la 12:
+- Menus, listas que se desplazan, pantalla de inicio: la busqueda ahora mira la imagen que SE VE. Antes miraba la imagen
+  sin HUD (el fondo quieto detras del menu) y no veia moverse el menu: salia el texto doble y rayas arriba y abajo de las
+  cajas blancas. Si la imagen sin HUD no coincide con la que se ve (menu encima, o el juego la da de otro momento en un
+  tiron), se busca en la que se ve. En el juego normal (con HUD encima de la escena) no cambia nada.
+- Tirones: el log apunta cada imagen real que tarda mucho mas de lo normal ("tiron N: la imagen real X tardo Y ms (lo
+  normal: Z ms)").
+- Tecla 8 = cazador de tirones: prepara una rafaga que empieza SOLA en el proximo tiron, con la imagen de antes del tiron.
+  Otra vez la 8 la desarma. La tecla 9 sigue igual (rafaga enseguida).
+- Rafagas mas pequenas: 5 parejas (antes 7) y la primera es la imagen real de justo antes de pulsar (antes se perdia).
+  Cada rafaga apunta el tiempo entre imagenes reales de cada pareja.
+- Todo lo de la 12 sigue (sombra de la moto sobre rayas pintadas).
