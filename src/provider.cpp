@@ -1,10 +1,10 @@
-// DeltaNova15: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaFG16 (Delta FG 16): generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaNova15"
+#define LS_NAME "DeltaFG16"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -54,6 +54,7 @@
 #include "pass_shnear0.h"
 #include "pass_shnear1.h"
 #include "pass_shfill.h"
+#include "pass_shmin.h"
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -208,7 +209,7 @@ constexpr UINT ZLEVELS = 8;   // piramide de relleno de la geometria (nivel 0 = 
 //               u68 ocupacion, u69/u70 perspectiva, u71 vector de la busqueda, u72 media res (escritura),
 //               u73 paso bajo (escritura), u74..77 pruebas, u78 confianza, u79/u80 confianza en C/P,
 //               u81..86 colores, u87..90 registros, u91..100 luz pegada a la pantalla (Nova15)
-constexpr UINT srvCount = 26, workCount = 101, tableSize = srvCount + 1 + workCount;
+constexpr UINT srvCount = 26, workCount = 103, tableSize = srvCount + 1 + workCount;
 struct Images {
     Tex *color[2]{}, *clean[2]{}, *mv[2]{}, *output{};
     Tex *depth[2]{}, *lz[ZLEVELS]{}, *lv[ZLEVELS]{}, *la[ZLEVELS]{};
@@ -224,6 +225,7 @@ struct Images {
     bool halfRead[2]{}, lpRead[2]{};
     Tex *occ{}, *selA{}, *selB{}, *vecH{}, *ev[4]{}, *trT{}, *trC{}, *trP{}, *col[6]{}, *rec[4]{};
     Tex *sh[10]{};   // Nova15: shK shQa shQb shQc shQd shZ shF shN0 shN1 shL
+    Tex *lppC{}, *lppD{};   // FG16: candidato de la sombra nueva y su cambio respecto a la 14
     UINT hw{}, hh{}, ew{}, eh{}, qw{}, qh{}, nw{}, nh{};
     ID3D12DescriptorHeap *heap{};
     D3D12_RESOURCE_DESC shape[2]{};
@@ -246,6 +248,8 @@ struct Images {
         for (auto &t : col) drop(t);
         for (auto &t : rec) drop(t);
         for (auto &t : sh) drop(t);
+        drop(lppC);
+        drop(lppD);
         drop(output);
         drop(heap);
     }
@@ -297,7 +301,7 @@ struct Burst {
 static Burst *gBurst = nullptr;
 enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
-            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, PassCount };
+            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, PassCount };
 constexpr UINT NTS = 15;   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
     UINT id{}, feature = 11;
@@ -405,8 +409,9 @@ static bool initPipeline(Feature &h) {
         {p_shNear0, sizeof(p_shNear0)},
         {p_shNear1, sizeof(p_shNear1)},
         {p_shFill, sizeof(p_shFill)},
+        {p_shMin, sizeof(p_shMin)},
     };
-    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill"};
+    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin"};
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = h.root;
     for (UINT i = 0; i < PassCount; i++) {
@@ -496,8 +501,9 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
     for (auto &t : a.rec) if (!make(W, H, DXGI_FORMAT_R32_UINT, &t)) return false;
     a.qw = (a.hw + 1) / 2; a.qh = (a.hh + 1) / 2; a.nw = (W + 31) / 32; a.nh = (H + 31) / 32;
     {   // Nova15: luz pegada a la pantalla
-        const UINT sw[10] = {a.hw, a.qw, a.qw, a.qw, a.qw, a.qw, a.qw, a.nw, a.nw, 8}, sht[10] = {a.hh, a.qh, a.qh, a.qh, a.qh, a.qh, a.qh, a.nh, a.nh, 1};
+        const UINT sw[10] = {a.hw, a.qw, a.qw, a.qw, a.qw, a.qw, a.qw, a.nw, a.nw, 16}, sht[10] = {a.hh, a.qh, a.qh, a.qh, a.qh, a.qh, a.qh, a.nh, a.nh, 1};
         for (UINT k = 0; k < 10; k++) if (!make(sw[k], sht[k], DXGI_FORMAT_R32_UINT, &a.sh[k])) return false;
+        if (!make(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &a.lppC) || !make(W, H, DXGI_FORMAT_R32_UINT, &a.lppD)) return false;
     }
     if (!texture(h, d[0], false, &a.clean[0]) || !texture(h, d[0], false, &a.clean[1])) {
         drop(a.clean[0]); drop(a.clean[1]);
@@ -589,6 +595,8 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         for (auto t : a.col) uav(t, U32);
         for (auto t : a.rec) uav(t, U32);
         for (auto t : a.sh) uav(t, U32);
+        uav(a.lppC, F16);
+        uav(a.lppD, U32);
     }
     if (written != 2 * tableSize) {
         logmsg("descriptores: %u escritos, esperados %u", written, 2 * tableSize);
@@ -1378,6 +1386,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         run(ComposeA, k.w, k.h);
         TS(12);
         if (zpass) run(ComposeB, k.w, k.h);
+        if (zpass && !k.reset) run(ShMin, k.w, k.h);   // FG16: la sombra nueva solo donde cambia como una sombra entera
         TS(13);
         if (burstNow && bu->pairs > 0) {   // LS24: cada imagen inventada, para comparar con el banco
             Slot s{};

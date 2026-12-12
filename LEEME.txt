@@ -1,14 +1,26 @@
-DeltaNova15 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaFG16 (Delta FG 16) - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
-Compilar (igual que las DeltaLS):
+Compilar (igual que las anteriores):
     bash build.sh
-La DLL queda en DeltaNova15/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaFG16/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova15.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
-archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
-empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
+El log se llama DeltaFG16.log (junto a la DLL). Rafaga de captura: tecla 9, como siempre.
 
-Que cambia respecto a la 14:
+Que cambia respecto a la 15 (la sombra nueva de la moto, sin las grietas):
+- La 15 a veces tocaba sitios donde la 14 ya estaba bien: grietas claras debajo de la moto (puente), manchas en el
+  cristal de la parada de autobus, algo en la pintura amarilla. Tres reglas nuevas:
+  1) solo decide "aqui hay sol / aqui hay sombra" si la diferencia de luz es la de una sombra entera (una penumbra o
+     una sombra al lado de otra mas oscura ya no cuentan);
+  2) solo actua sobre el suelo: un plano de profundidad calculado con 48 puntos del suelo de abajo; lo que no esta en
+     ese plano (moto, paredes, cristales) o no se sabe, no se toca;
+  3) la sombra nueva se calcula aparte y al final se compara con la imagen de la 14: solo se usa donde cambia como una
+     sombra entera (media de 5x5 puntos >= 0.1); los retoques pequenos casi nunca eran la sombra que faltaba.
+- Medido en el simulador con las capturas: se conserva casi toda la mejora de la sombra de la moto de la 15 y los
+  empeoramientos bajan mucho (puente y parada: a cero o casi).
+- Si el suelo no es un plano (cuesta que cambia, puente con curva) la sombra nueva no actua: queda como la 14.
+- Sigue todo lo de la 15 y la 14.
+
+Lo que ya traia la 15 respecto a la 14:
 - Sombra de la moto (y de lo que sigue la camara) sobre el suelo que pasa por debajo, sobre todo a 30 fps: ya no salen
   (o salen mucho menos) las manchas blancas de las rayas del paso de cebra dentro de la sombra, ni la sombra con huecos.
   Causa: la camara sigue a la moto, asi que su sombra se queda casi quieta en la pantalla mientras el suelo pasa por

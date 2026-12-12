@@ -70,7 +70,11 @@ RWTexture2D<uint>  shZ      : register(u96, space1);   // 1/4: zona (acuerdo med
 RWTexture2D<uint>  shF      : register(u97, space1);   // 1/4: estados rellenos, junto al objeto, zona
 RWTexture2D<uint>  shN0     : register(u98, space1);   // 1/32: hay objeto seguido
 RWTexture2D<uint>  shN1     : register(u99, space1);   // 1/32: cerca del objeto seguido
-RWTexture2D<uint>  shL      : register(u100, space1);  // 8x1: factor de sombra (sumas, cuenta), movimiento tipico, cercania del suelo
+RWTexture2D<uint>  shL      : register(u100, space1);  // 16x1: factor de sombra (sumas, cuenta), movimiento tipico, cercania del suelo,
+                                                        // 6: factor de la imagen anterior, 7: plano valido, 8-10: plano de profundidad
+// Delta FG 16: la sombra nueva se guarda aparte y se decide al final, comparando con la imagen de la 14
+RWTexture2D<float4> lppC    : register(u101, space1);  // candidato (a < 0 = no hay)
+RWTexture2D<uint>  lppD     : register(u102, space1);  // cuanto cambia el candidato respecto a la 14 (asuint)
 SamplerState linearClamp : register(s0);
 SamplerState pointClamp  : register(s1);
 cbuffer Parameters : register(b0) {
@@ -1096,6 +1100,10 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
 #define LPP_CONS 0.25    // las mascaras cuadran con la diferencia real de las dos muestras
 #define LPP_OBJD 16.0    // lejos del objeto seguido (px a 1920)
 #define LPP_QIT 6
+#define LPP_KABS 0.25    // FG16: sol/sombra solo si el salto es el de una sombra entera (|r - L| < KABS |L|)
+#define LPP_MINCH 0.10   // FG16: no tocar si el cambio (media 5x5) es menor que esto: casi nunca es la sombra que falta
+#define LPP_G3 8.0       // FG16: solo sobre el plano del suelo (profundidad), comprobado a +-8 px (a 1920) en x y en la muestra
+#define LPP_PTOL 0.03    // FG16: tolerancia relativa de la profundidad al plano
 float3 lgp(float3 a) { return log(max(a, 0) + .03); }
 float max3(float3 a) { return max(a.x, max(a.y, a.z)); }
 float min3(float3 a) { return min(a.x, min(a.y, a.z)); }
@@ -1110,6 +1118,37 @@ int lppK(float3 r, bool v) {   // 1 sombra, 0 luz, -1 no se sabe (cambio con for
     bool shp = (max3(r) < 0 || min3(r) > 0) && min3(a) > .35 * max3(a);
     float m = mean3(r);
     return (v && shp && m < -LPP_T) ? 1 : ((v && shp && m > LPP_T) ? 0 : -1);
+}
+int lppKabs(float3 r, bool v, float L) {   // FG16: relativo -> absoluto solo con el salto de una sombra entera
+    float3 a = abs(r);
+    bool shp = (max3(r) < 0 || min3(r) > 0) && min3(a) > .35 * max3(a);
+    float m = mean3(r), tol = LPP_KABS * abs(L);
+    return (v && shp && abs(m - L) < tol) ? 1 : ((v && shp && abs(m + L) < tol) ? 0 : -1);
+}
+float lppLprev() {   // factor de sombra medio de la imagen anterior (si no hay, uno tipico)
+    float L = asfloat(shL[uint2(6, 0)]);
+    return (L < -.1 && L > -3.0) ? L : -.667;
+}
+float rawDepth(Texture2D<float> z, float2 screen) {   // profundidad tal cual (afin en pantalla para un plano)
+    uint w, h;
+    z.GetDimensions(w, h);
+    int2 q = int2(screen / float2(size) * depthExtent * float2(w, h));
+    return z.Load(int3(clamp(q, int2(0, 0), int2(w, h) - 1), 0));
+}
+bool lppOnPlane(float2 xf) {   // FG16: en el plano del suelo (y profundidad valida)
+    if (shL[uint2(7, 0)] == 0u || !inside(xf)) return false;
+    float d = rawDepth(currDepth, xf);
+    if (!(d > 1e-6 && d < 1 - 1e-6)) return false;
+    float2 u = xf / float2(size);
+    float pz = asfloat(shL[uint2(8, 0)]) * u.x + asfloat(shL[uint2(9, 0)]) * u.y + asfloat(shL[uint2(10, 0)]);
+    return abs(pz - d) < LPP_PTOL * abs(d);
+}
+bool lppPlane3(float2 xf) {   // y alrededor (+-8 px a 1920)
+    float g = LPP_G3 * lppScale();
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+        [unroll] for (int dx = -1; dx <= 1; dx++)
+            if (!lppOnPlane(xf + float2(dx, dy) * g)) return false;
+    return true;
 }
 bool lppNeutral(float3 c) {
     float chr = log((c.b + .02) / (c.r + .02)), rg = abs(log((c.r + .02) / (c.g + .02)));
@@ -1134,6 +1173,16 @@ float lppMedian16(float v[16]) {
     }
     return .5 * (v[7] + v[8]);
 }
+float lppDet3(float3 r0, float3 r1, float3 r2) {   // determinante de la matriz de filas r0 r1 r2
+    return r0.x * (r1.y * r2.z - r1.z * r2.y) - r0.y * (r1.x * r2.z - r1.z * r2.x) + r0.z * (r1.x * r2.y - r1.y * r2.x);
+}
+float3 lppSolve3(float3 r0, float3 r1, float3 r2, float3 b) {   // filas * x = b (regla de Cramer)
+    float d = lppDet3(r0, r1, r2);
+    float d0 = lppDet3(float3(b.x, r0.y, r0.z), float3(b.y, r1.y, r1.z), float3(b.z, r2.y, r2.z));
+    float d1 = lppDet3(float3(r0.x, b.x, r0.z), float3(r1.x, b.y, r1.z), float3(r2.x, b.z, r2.z));
+    float d2 = lppDet3(float3(r0.x, r0.y, b.x), float3(r1.x, r1.y, b.y), float3(r2.x, r2.y, b.z));
+    return float3(d0, d1, d2) / d;
+}
 [numthreads(1, 1, 1)]
 void shClear(uint3 id : SV_DispatchThreadID) {
     float m[16], z[16];
@@ -1142,6 +1191,44 @@ void shClear(uint3 id : SV_DispatchThreadID) {
         m[i] = length(motionLinear(a * float2(size)));
         z[i] = closeness(currDepth, float2(.3 + .4 * a.x, .9 + .1 * a.y) * float2(size));
     }
+    // FG16: factor de sombra medio de la imagen anterior (sus sumas siguen aqui) para clasificar con KABS
+    uint cnt0 = shL[uint2(3, 0)];
+    if (cnt0 > 100) {
+        float3 lk = float3(asint(shL[uint2(0, 0)]), asint(shL[uint2(1, 0)]), asint(shL[uint2(2, 0)])) / (1024.0 * float(cnt0));
+        shL[uint2(6, 0)] = asuint(mean3(lk));
+    }
+    // FG16: plano de profundidad del suelo de abajo: 48 puntos, RANSAC determinista de 64 trios, reajuste
+    float3 pa[48];
+    float pzv[48];
+    bool pok[48];
+    [loop] for (uint i2 = 0; i2 < 48; i2++) {
+        float2 u = float2(.2 + .6 * ((i2 % 8) + .5) / 8, .55 + .4 * ((i2 / 8) + .5) / 6);
+        pa[i2] = float3(u, 1);
+        pzv[i2] = rawDepth(currDepth, u * float2(size));
+        pok[i2] = pzv[i2] > 1e-6 && pzv[i2] < 1 - 1e-6;
+    }
+    int best = -1;
+    float3 co = 0;
+    [loop] for (uint it = 0; it < 64; it++) {
+        uint i0 = it % 48, i1 = (it * 7 + 16) % 48, i3 = (it * 13 + 32) % 48;
+        if (i0 == i1 || i0 == i3 || i1 == i3 || !pok[i0] || !pok[i1] || !pok[i3]) continue;
+        if (abs(lppDet3(pa[i0], pa[i1], pa[i3])) < 1e-9) continue;
+        float3 c3 = lppSolve3(pa[i0], pa[i1], pa[i3], float3(pzv[i0], pzv[i1], pzv[i3]));
+        int nin = 0;
+        [loop] for (uint j = 0; j < 48; j++) if (pok[j] && abs(dot(pa[j], c3) - pzv[j]) < LPP_PTOL * abs(pzv[j])) nin++;
+        if (nin > best) { best = nin; co = c3; }
+    }
+    uint pv = 0u;
+    if (best >= 12) {
+        float3 n0 = 0, n1 = 0, n2 = 0, bz = 0;   // ecuaciones normales (filas)
+        [loop] for (uint j2 = 0; j2 < 48; j2++)
+            if (pok[j2] && abs(dot(pa[j2], co) - pzv[j2]) < LPP_PTOL * abs(pzv[j2])) { n0 += pa[j2] * pa[j2].x; n1 += pa[j2] * pa[j2].y; n2 += pa[j2] * pa[j2].z; bz += pa[j2] * pzv[j2]; }
+        if (abs(lppDet3(n0, n1, n2)) > 1e-12) { co = lppSolve3(n0, n1, n2, bz); pv = 1u; }
+    }
+    shL[uint2(7, 0)] = pv;
+    shL[uint2(8, 0)] = asuint(co.x);
+    shL[uint2(9, 0)] = asuint(co.y);
+    shL[uint2(10, 0)] = asuint(co.z);
     [unroll] for (uint k = 0; k < 4; k++) shL[uint2(k, 0)] = 0;
     shL[uint2(4, 0)] = asuint(lppMedian16(m));
     shL[uint2(5, 0)] = asuint(lppMedian16(z));
@@ -1171,10 +1258,13 @@ void shEvid(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : 
         [loop] for (uint it = 0; it < LPP_QIT; it++) q = xf - motionLinear(q);
         bool vP = inside(q) && !fol && !lppFol(q, medM, zb) && length(q + motionLinear(q) - xf) < 1.5 + .03 * length(m);
         float3 rP = lgp(hp) - lgp(halfC.SampleLevel(linearClamp, q / hsz, 0).rgb);
-        int kP = lppK(rP, vP), kC = lppK(rC, vC);
+        int k0P = lppK(rP, vP), k0C = lppK(rC, vC);
         // factor de sombra tipico (para re-iluminar): cambios claros, con su signo
-        if (kC >= 0) { acc += int3((kC == 1 ? rC : -rC) * 1024); cnt++; }
-        if (kP >= 0) { acc += int3((kP == 1 ? rP : -rP) * 1024); cnt++; }
+        if (k0C >= 0) { acc += int3((k0C == 1 ? rC : -rC) * 1024); cnt++; }
+        if (k0P >= 0) { acc += int3((k0P == 1 ? rP : -rP) * 1024); cnt++; }
+        // FG16: los estados (sol/sombra) solo con el salto de una sombra entera; penumbra o sombra contra sombra: no se sabe
+        float Lk = lppLprev();
+        int kP = lppKabs(rP, vP, Lk), kC = lppKabs(rC, vC, Lk);
         // estado de cada imagen: lo suyo; si no, lo de la otra en el mismo sitio de la pantalla; si no, el tono claro
         float sP = kP >= 0 ? float(kP) : float(kC), sC = kC >= 0 ? float(kC) : float(kP);
         float3 bp = box3(halfP, int2(id.xy)), bc = box3(halfC, int2(id.xy));
@@ -1322,6 +1412,7 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
     uint f = shF[uint2(clamp(int2(x * .25), int2(0, 0), int2(qd) - 1))];
     if (((f >> 17) & 1u) == 0 || ((f >> 16) & 1u) != 0) return false;            // fuera de la zona o junto al objeto
     if (length(motionLinear(x)) <= LPP_MMIN * lppScale()) return false;           // el suelo apenas resbala: la geometria vale
+    if (!lppPlane3(x) || !lppPlane3(c)) return false;                             // FG16: solo sobre el plano del suelo
     float sp = lppMaskAt(x, false), sc = lppMaskAt(x, true);
     bool kp = sp >= 0, kc = sc >= 0;
     float st = (kp && kc) ? ((sp > .5) == (sc > .5) ? .5 * (sp + sc) : (t < .5 ? sp : sc)) : (kp ? sp : (kc ? sc : -1));
@@ -1351,6 +1442,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool useHUD = hudDecision(lane);
     bool cut = cutDecision(lane);
     if (any(id.xy >= size)) return;
+    lppC[id.xy] = float4(0, 0, 0, -1);
+    lppD[id.xy] = 0u;
     float4 original = currColor.Load(int3(id.xy, 0));
     rec[0][id.xy] = 0;
     rec[1][id.xy] = 0;
@@ -1546,6 +1639,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
     bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR;
     rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
+    float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
+    bool aPainted = false;
 #if SXD_ON
     // la porcion de suelo de este pixel cambia de luz entre P y C (entra en una sombra o sale de ella; comparando la MISMA
     // porcion de suelo en las dos imagenes, la pintura se anula). Si la sombra va con la pantalla (la camara sigue a la
@@ -1568,14 +1663,18 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             float3 Lsb = lerp(LsP, LsC, t);
             float dCh = mean3(abs(lg3(Lsb) - lg3(LgC))), dPh = mean3(abs(lg3(Lsb) - lg3(LgP)));
             bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
-            if (clr && confP && agree) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = 2u; }
+            if (clr && confP && agree) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = 2u; aPaint = sxC ? gC : gP; aPainted = true; }
         }
     }
 #endif
 #if LPP_ON
     {
         float4 lo;
-        if (lppApply(id.xy, x, t, gP, gC, okP, okC, p, c, lo)) { result[id.xy] = lo; rec[3][id.xy] = 2u; }
+        if (lppApply(id.xy, x, t, gP, gC, okP, okC, p, c, lo)) {   // FG16: se guarda; se decide al final (shMin)
+            lo.a = saturate(lo.a);
+            lppC[id.xy] = lo;
+            if (aPainted) lppD[id.xy] = asuint(peak(abs(lo.rgb - aPaint.rgb)));
+        }
     }
 #endif
 }
@@ -1645,4 +1744,18 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
         if (dS < SILH_K * dO && dO > .15) outc = lerp(outc, lerp(Px, Cx, phaseTime()), inc);
     }
     result[id.xy] = outc;
+    float4 lc = lppC[id.xy];   // FG16: cuanto cambiaria la sombra nueva respecto a la 14
+    if (lc.a >= 0) lppD[id.xy] = asuint(peak(abs(lc.rgb - outc.rgb)));
+}
+// FG16: la sombra nueva solo donde cambia como una sombra entera (media 5x5 del cambio respecto a la 14 >= LPP_MINCH)
+[numthreads(8, 8, 1)]
+void shMin(uint3 id : SV_DispatchThreadID) {
+    if (any(id.xy >= size)) return;
+    float4 lc = lppC[id.xy];
+    if (lc.a < 0) return;
+    float s = 0;
+    [unroll] for (int dy = -2; dy <= 2; dy++)
+        [unroll] for (int dx = -2; dx <= 2; dx++)
+            s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
+    if (s / 25 >= LPP_MINCH) result[id.xy] = lc;
 }

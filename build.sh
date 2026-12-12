@@ -48,8 +48,9 @@ passes=(
     "shNear0 pass_shnear0.h p_shNear0"
     "shNear1 pass_shnear1.h p_shNear1"
     "shFill pass_shfill.h p_shFill"
+    "shMin pass_shmin.h p_shMin"
 )
-name=DeltaNova15
+name=DeltaFG16
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl} "$tmp/"
 (

@@ -235,3 +235,13 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 - Emulador (t=.5): m290_1 64.3->88.4, m290_3 43.1->69.3, r60_1 70.4->77.4, c60_1 86.8->88.2, y60_1 69.4->69.9,
   w11_1 y nn_2 igual. 6019 (30 fps reales): las manchas blancas grandes de las parejas 1 y 2 pasan a sombra.
 - Prototipo y pruebas: lsfg/sfield.py (pantalla5 = lo del shader), /tmp/sfb.py (banco), NOTAS_sombra.md parte 13.
+
+## DeltaFG16 (2026-12-09)
+- LPP de la 15 + tres reglas (ver LEEME): KABS .25 (lppKabs, L de la imagen anterior en shL[6]), plano de profundidad
+  del suelo (shClear: 48 puntos, RANSAC 64, shL[7..10]; lppPlane3 en x y en c a +-8 px), MINCH .1 (candidato en lppC,
+  cambio respecto a la 14 en lppD -- en composeA si lo pinto SXD, en composeB si no --, pase nuevo shMin con media 5x5).
+- shL pasa a 16x1; texturas nuevas lppC (RGBA16F) u101 y lppD (R32_UINT) u102; workCount 103.
+- Emulador (hlslchk/run16.cpp, emu16.sh; t=.5), IMG frente a la 14 (15 -> 16):
+  m290_3 +5607 -1308 -> +5438 -1031 (sombra 69.3 -> 75.9); m290_1 -609 -> -374; k15 -3244 -> -244; s86 -32 -> 0;
+  c60 +3567 -1370 -> +2007 -281; y60 -1465 -> -529; r60 +1695 -1977 -> 0 0 (sin plano: no actua); am -707 -> -398; w11 0.
+- Sin compilar con DXC aqui (no hay DXC en este entorno): solo el emulador C++.
