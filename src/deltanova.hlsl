@@ -1,4 +1,4 @@
-// DeltaNova01: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova02: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -59,7 +59,7 @@ RWTexture2D<uint>  trT      : register(u78, space1);   // 1/8: confianza de la z
 RWTexture2D<uint>  trCm     : register(u79, space1);   // 1/8: confianza llevada a C (0..65535)
 RWTexture2D<uint>  trPm     : register(u80, space1);   // 1/8: confianza llevada a P
 RWTexture2D<uint>  col[6]   : register(u81, space1);   // geometria, re-iluminada, busqueda (4 half cada una)
-RWTexture2D<uint>  rec[4]   : register(u87, space1);   // registros por pixel para el pase B (rec[2] sin uso)
+RWTexture2D<uint>  rec[4]   : register(u87, space1);   // registros por pixel para los pases B
 SamplerState linearClamp : register(s0);
 SamplerState pointClamp  : register(s1);
 cbuffer Parameters : register(b0) {
@@ -678,6 +678,10 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define SC_T 0.12      // la busqueda coincide consigo misma en grande (log)
 #define GMAX 4.0
 #define STEX 0.5
+#define SST_T 0.16     // luz quieta en pantalla: P y C con la misma luz en el mismo sitio (log)
+#define SSTD_T 0.35    // y tan distinta de la de las muestras del juego que manda aunque la zona parezca pegada (log)
+#define HOLE_TR 0.3    // un hueco solo pasa a la busqueda en zona que no va pegada
+#define SILH_K 0.25    // silueta quieta: P y C iguales en el pixel (frente a lo que pone la geometria)
 float3 lpAtP(float2 s) { return lpP.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
 float3 lpAtC(float2 s) { return lpC.SampleLevel(linearClamp, s / float2(size), 0).rgb; }
 float3 lg3(float3 a) { return log(a + .03); }
@@ -896,6 +900,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float4 original = currColor.Load(int3(id.xy, 0));
     rec[0][id.xy] = 0;
     rec[1][id.xy] = 0;
+    rec[2][id.xy] = 0;
     rec[3][id.xy] = 2u;   // ya pintado (no tocar en los pases B)
     if (reset) { result[id.xy] = original; return; }
     if (useHUD) {
@@ -945,6 +950,24 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool hasL = bothS || (vP && !inC) || (vC && !inP);
     // --- geometria: textura (normalizada por su luz) y luz de sus dos muestras
     float3 LgC = lpAtC(c), LgP = lpAtP(p);
+    // luz quieta en pantalla (sombra de algo que va con la camara: la moto), comprobada en tres sitios: en este pixel y en
+    // los sitios de las muestras del juego, P y C tienen la misma luz en el mismo sitio de la pantalla (una raya pintada
+    // que se mueve con el suelo no lo cumple en sus fuentes). Con una sola muestra del juego basta su sitio. Esa es la luz
+    // en t (la busqueda puede seguir el grano del asfalto dentro de la sombra y traer suelo iluminado)
+    bool useS = false;
+    float difS = 0;
+    {
+        float3 lsP = lpAtP(x), lsC = lpAtC(x);
+        float3 Ls = lerp(lsP, lsC, t);
+        bool cX = peak(abs(lg3(lsP) - lg3(lsC))) < SST_T;
+        bool cP = okP && peak(abs(lg3(LgP) - lg3(lpAtC(p)))) < SST_T;
+        bool cC = okC && peak(abs(lg3(lpAtP(c)) - lg3(LgC))) < SST_T;
+        float dP = okP ? peak(abs(lg3(Ls) - lg3(LgP))) : 0, dC = okC ? peak(abs(lg3(Ls) - lg3(LgC))) : 0;
+        float dG = peak(abs(lg3(Ls) - lg3(lerp(LgP, LgC, t))));
+        useS = cX && ((okC && okP && cP && cC && dG > .06) || (okC && !okP && cC && dC > .06) || (okP && !okC && cP && dP > .06));
+        difS = max(dP, dC);
+        if (useS) { Lt = Ls; hasL = true; }
+    }
     float3 nC = (gC.rgb + .03) / (LgC + .03), nP = (gP.rgb + .03) / (LgP + .03);
     float texRaw = peak(abs(nC - nP));
     float both = (okC && okP) ? 1.0 : 0.0, oneC = (okC && !okP) ? 1.0 : 0.0, oneP = (okP && !okC) ? 1.0 : 0.0;
@@ -964,14 +987,21 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float sv1 = ((nvP && (nvC || !inC)) || (nvC && (nvP || !inP))) ? 1.0 : 0.0;
     bool nada = !okC && !okP;
     float Uraw = trS * (hasL ? 1.0 : 0.0) * (nada ? 0.0 : 1.0);
+    // lo que sale (o entra) por el borde: la otra imagen no puede tenerlo y la busqueda no se puede comprobar -> geometria
+    bool cOut = any(c < 0) || any(c >= float2(size)), pOut = any(p < 0) || any(p >= float2(size));
+    if ((okP && !okC && cOut) || (okC && !okP && pOut)) Uraw = 0;
+    if (useS && difS > SSTD_T) Uraw = 1;   // la luz quieta comprobada (y fuerte) manda aunque la zona parezca pegada
     float singleTerm = (oneC + oneP) * (oneC * trC + oneP * trP) * sv1;
     storeColor(0, id.xy, og);
     storeColor(1, id.xy, relit);
     storeColor(2, id.xy, o15);
     rec[0][id.xy] = pack2(texRaw, Uraw);
     rec[1][id.xy] = pack2(both * (bothS ? 1.0 : 0.0), singleTerm);
+    // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
+    // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
+    rec[2][id.xy] = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
-    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06;
+    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR;
     rec[3][id.xy] = ((nada && (vC || vP)) || holeS) ? 1u : 0u;
 }
 // pase B: textura comparada en 5x5 -> peso de la busqueda donde la geometria no explica lo que se ve; pesos suavizados
@@ -979,7 +1009,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
 groupshared uint bRec0[14 * 14], bRec1[14 * 14];
 groupshared float bA[10 * 10], bI[10 * 10], bU[10 * 10];
 [numthreads(8, 8, 1)]
-void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID, uint lane : SV_GroupIndex) {
+    bool useHUD = hudDecision(lane);
     int2 base = int2(gid.xy) * 8 - 3;
     uint li = lid.y * 8 + lid.x;
     for (uint k = li; k < 14 * 14; k += 64) {
@@ -999,7 +1030,8 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
         float Araw = r1.x * (1 - sameTex);
         bA[k2] = Araw;
         bI[k2] = Araw + r1.y;
-        bU[k2] = unpack2(bRec0[p.y * 14 + p.x]).y;
+        uint2 q2 = uint2(clamp(base + p, int2(0, 0), int2(size) - 1));
+        bU[k2] = unpack2(bRec0[p.y * 14 + p.x]).y * (1 - unpack2(rec[2][q2]).x * sameTex);
     }
     GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= size)) return;
@@ -1019,5 +1051,20 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
     float4 outer = lerp(og, o15, STEX * A);
     float4 outc = lerp(outer, innerC, U);
     if (fl & 1u) outc = o15;
+    // silueta quieta: las dos muestras del juego no son lo mismo (p.ej. el suelo bajo una rueda: misma profundidad, la
+    // superficie gira pero la silueta no se mueve) y en este pixel P y C muestran lo mismo, distinto de lo que queda ->
+    // eso quieto lo tapa tambien en t
+    float inc = unpack2(rec[2][id.xy]).y;
+    if (inc > 0) {
+        float4 Px = loadP(useHUD, int2(id.xy)), Cx = loadC(useHUD, int2(id.xy));
+        float dS = 0;
+        [unroll] for (int sy = -1; sy <= 1; sy++)
+            [unroll] for (int sx = -1; sx <= 1; sx++) {
+                int2 q = clamp(int2(id.xy) + int2(sx, sy), int2(0, 0), int2(size) - 1);
+                dS = max(dS, peak(abs(loadP(useHUD, q).rgb - loadC(useHUD, q).rgb)));
+            }
+        float dO = min(peak(abs(outc.rgb - Px.rgb)), peak(abs(outc.rgb - Cx.rgb)));
+        if (dS < SILH_K * dO && dO > .15) outc = lerp(outc, lerp(Px, Cx, phaseTime()), inc);
+    }
     result[id.xy] = outc;
 }

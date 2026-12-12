@@ -1,32 +1,47 @@
-# DeltaNova01 — notas
+# DeltaNova02 — notas
 
-Idea: cada pixel del fotograma inventado tiene dos fuentes de verdad.
-- Geometria del juego (profundidad + movimiento, con perspectiva, re-anclaje, ocupacion de P, distancia en el instante t):
-  QUE superficie va en cada sitio y su textura (rayas, rejillas, chevrones, petalos, barrotes, edificios, cabezas).
-- Busqueda en la imagen tipo Lossless, ahora a media resolucion (mas barata): lo que se mueve distinto (sombras,
-  reflejos, ruedas que giran).
-- La busqueda solo manda en ZONAS cuyo contenido no va pegado a la superficie. Prueba de dos hipotesis en cada lectura
-  de la busqueda (de donde viene en P lo que se ve en C: del sitio del juego o del de la busqueda); solo cuentan los
-  sitios donde predicen cosas distintas; se suman por zona del mismo vector a 1/8 de pantalla.
-- Zona no pegada: textura de la geometria + luz de la busqueda (sombra que llega o se va). Hueco de la geometria con
-  la busqueda comprobada en las dos imagenes: la busqueda (rueda que gira).
+Base: DeltaNova01 (geometria del juego para la textura + busqueda tipo Lossless a media resolucion; la busqueda y su luz
+solo mandan en zonas no pegadas a la superficie). Probada por el usuario a 30 fps x2 en NTE: "pixel mess" en rayas de la
+carretera y algo de duplicado. Su rafaga (DeltaLS_rafaga_2287) se reproduce igual con el shader ejecutado en CPU: era el
+diseno, no la GPU. Esa rafaga es la prueba de esta version.
 
-Banco (verdad a 2 imagenes de distancia = 30 fps base; shader emulado en CPU, error medio / % pixeles malos):
-  caso      LS24            DeltaNova01 (banco)
-  m43_1     0.0378/8.47     0.0318/6.77   (emulado 0.0316/6.73)
-  m43_3     0.0449/10.09    0.0431/10.10
-  moto_1    0.0187/2.02     0.0186/2.21
-  moto_3    0.0402/8.81     0.0393/8.72
-  por_1     0.0548/14.49    0.0534/14.41
-  por_3     0.0440/10.40    0.0418/10.51
-  c30_2     0.0540/15.63    0.0477/12.87
-  bar_3     0.1510/40.97    0.1280/36.95
-  daf_3     0.1282/40.16    0.1215/39.12
-  c60_2     0.0441/9.07     0.0389/8.45
-  4x (t=0.25, m43_1): emulado 0.0494/13.06 (rueda entera; queda algo de mancha en rayas junto a la moto).
-Lo que NO ayudo (no repetir): reparar el vector de la rueda con el vecino verificado (REPAIR), comprobar P con su
-propio movimiento (OKMV: rechaza 30 % por la perspectiva), huecos solo con la piramide (HOLEM=0, mezclado),
-quitar SEL (en barrotes empeora mucho), comparar textura/luz pixel a pixel sin zonas.
-Ojo: el banco compone el movimiento de 2 imagenes; se arreglo la composicion en zonas tapadas (verdad.py COMP_OCC).
-Sin dxc aqui: comprobado con un simulador de HLSL en C++ (sintaxis/tipos) y ejecutando el shader en CPU sobre el banco.
-Necesita GPU con binding tier 3 (92 UAV en la tabla; AMD/NVIDIA modernas lo tienen) y lectura tipada R32.
+Cambios (todos medidos; "lo contrario" probado cuando algo salia peor):
+1. Luz quieta en pantalla (sombra de la moto) comprobada en TRES sitios: en el pixel y en los sitios de las dos muestras
+   del juego, P y C tienen la misma luz en el mismo sitio de la pantalla. Una raya pintada que se mueve con el suelo no lo
+   cumple en sus fuentes (antes oscurecia rayas). Vale tambien con una sola muestra del juego. Si la diferencia de luz es
+   fuerte, manda aunque la zona parezca pegada (quita la sombra fantasma y las manchas claras dentro de la sombra).
+   Lo contrario (dejar la geometria ahi) era claramente peor.
+2. Donde la geometria lo explica todo (dos muestras, misma textura, misma luz) no se re-ilumina con la busqueda.
+   Lo contrario (re-iluminar del todo ahi) empeora en todos los casos.
+3. Un hueco de la geometria solo pasa a la busqueda si la zona no va pegada (raya que sale por abajo de la pantalla:
+   la busqueda encajaba asfalto con asfalto y la borraba). Lo contrario empeora.
+4. Lo que sale (o entra) por el borde y la otra imagen no puede tener: no se re-ilumina con una busqueda sin comprobar.
+5. Silueta quieta: si las dos muestras del juego no son lo mismo (una tapada sin que la profundidad lo vea: el suelo bajo
+   la rueda trasera esta a la misma distancia que la rueda) y en el pixel P y C muestran lo mismo, se usa lo quieto
+   (la raya ya no se pinta encima de la rueda).
+
+Banco 2x (verdad a 2 imagenes = 30 fps base; shader ejecutado en CPU; % pixeles con error > 0.1):
+  caso      LS24     DeltaNova01   DeltaNova02
+  m43_1     8.47     6.73          6.21
+  m43_3     10.09    10.10         9.89
+  moto_1    2.02     2.21          2.31
+  moto_3    8.81     8.72          8.59
+  por_1     14.49    14.41         14.18
+  por_3     10.40    10.51         10.72
+  c30_2     15.63    12.87         12.56   (NTE en moto)
+  bar_3     40.97    36.95         36.00
+  daf_3     40.16    39.12         38.67
+  c60_2     9.07     8.45          7.66    (NTE en moto)
+4x (t=0.25 y 0.75) en la rafaga del usuario: mas limpio que 02-previa en rueda, raya y borde de la sombra.
+
+Probado y NO adoptado (no repetir):
+- Luz de la busqueda solo cuando sus dos lecturas valen (mezclado: mejor en barrotes, peor en Porsche/m43).
+- Quitar del todo la luz de la busqueda (solo la luz quieta): mucho peor en moto y Porsche.
+- Confianza solo con campo de la busqueda coherente: neutro, y no arregla la raya de abajo.
+- Quitar las pruebas donde la luz es quieta en los dos sitios de la hipotesis del juego (y lo contrario): mezclado.
+- "Algo mas cercano en P y C en ese pixel tapa tambien en t": en el suelo bajo la rueda la profundidad es la misma,
+  no sirve; con color quieto no se activa nunca.
+Queda: lineas finas de sombra que se mueven distinto que el suelo (salen a trozos), pequenas manchas en rayas que
+salen por abajo de la pantalla con mucho movimiento, algo de borde irregular a la izquierda de la sombra.
+Coste: igual que 01 mas ~2 lecturas por pixel en el pase A y la silueta en el pase B (solo donde hace falta).
+Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejecutando el shader en CPU.
