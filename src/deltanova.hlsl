@@ -1,4 +1,4 @@
-// DeltaNova08: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova09: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -698,6 +698,11 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define GSH_ON 1       // re-iluminar con una sola muestra solo con forma de sombra
 #endif
 #define GSH_K 0.2
+#ifndef OKMV_ON
+#define OKMV_ON 1      // P no vale si lo que muestra no se movia como el punto (rueda delante del suelo)
+#endif
+#define OKMV_LO 0.3
+#define OKMV_HI 3.0
 #ifndef MENU_ON
 #define MENU_ON 1      // menu encima del juego: solo la busqueda
 #endif
@@ -980,6 +985,23 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             p = p2;
         }   // si no converge: el vector del relleno (vecinos de C) con su prueba de profundidad (giros: campo suave)
     }
+#if OKMV_ON
+    // lo que P muestra en p tiene que haberse movido en la direccion del punto (el suelo que se acerca, algo menos por la
+    // perspectiva). La rueda que lo tapaba en P va con la camara y casi no se mueve: P no vale (rueda duplicada en el tunel
+    // a 4x: la profundidad de la rueda y del suelo que tapa es casi la misma)
+    {
+        float2 vv = p - c;
+#if EXH_ON
+        bool chk = okP && !exUsed && dot(vv, vv) >= 64 * 64;
+#else
+        bool chk = okP && dot(vv, vv) >= 64 * 64;
+#endif
+        if (chk) {
+            float pr = dot(prevMotionAt(p), vv) / max(dot(vv, vv), 1.0);
+            if (!(pr > OKMV_LO && pr < OKMV_HI)) okP = false;
+        }
+    }
+#endif
     float tn = t >= .5 ? 1.0 : 0.0;
     float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));
     if (!okC && !okP) {

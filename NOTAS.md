@@ -137,3 +137,13 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 - En todos los pixeles (no solo una muestra) ayuda mas en la cuadricula pero empeora la sombra que gira (620) y 2287.
   Lo contrario (solo re-iluminar cuando NO tiene forma de sombra): peor en todo.
 - Probado sin mejora: dilatar el punto mas cercano 5x5/7x7 (pelo), HSRC/SRCS/HOLES/NOUU en las franjas.
+
+## 09
+- OKMV_ON (geoResolve, despues del relleno de huecos): con movimiento >= 64 px, P no vale si el movimiento propio de P en
+  p (MP) proyectado sobre el vector del punto no esta entre 0.3 y 3 (la rueda va con la camara: ~0). Rafaga 35863 (tunel,
+  4x, t=.25): la rueda duplicada casi desaparece (antes: muestras del juego distintas por los reflejos -> se elegia la
+  imagen mas cercana en el tiempo, P, que tenia la rueda delante del suelo).
+- Banco con verdad: 16496 .0504->.0490 (centro .0926->.0861); casi igual en 2287, 16495, 6441, 5992, 6186 (+.0001-.0003).
+- Sombra que cambia de forma (correr 34173, moto girando 34531): GEOKS/GEOKT (dejar re-iluminar donde la luz cambia solo
+  en t): sin efecto hasta quitar tambien GEOC; entonces mejora la sombra que gira (620 .1227->.1206) pero rompe la
+  cuadricula (5992 .0448->.0487) aun con prueba de forma. No adoptado. Haria falta seguir la sombra a mas resolucion.
