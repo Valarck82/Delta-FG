@@ -1593,7 +1593,10 @@ void shClear(uint3 id : SV_DispatchThreadID) {
         if (abs(lppDet3(pa[i0], pa[i1], pa[i3])) < 1e-9) continue;
         float3 c3 = lppSolve3(pa[i0], pa[i1], pa[i3], float3(pzv[i0], pzv[i1], pzv[i3]));
         int nin = 0;
-        [loop] for (uint j = 0; j < 48; j++) if (pok[j] && abs(dot(pa[j], c3) - pzv[j]) < LPP_PTOL * abs(pzv[j])) nin++;
+        [loop] for (uint j = 0; j < 48; j++) {
+            if (pok[j] && abs(dot(pa[j], c3) - pzv[j]) < LPP_PTOL * abs(pzv[j])) nin++;
+            if (nin + int(47u - j) <= best) break;   // OPT S6: ni con todos los que quedan supera al mejor (empate no gana)
+        }
         if (nin > best) { best = nin; co = c3; }
     }
     uint pv = 0u;
@@ -1827,6 +1830,12 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
     o = float4((1 - wc) * gP.rgb * eP + wc * gC.rgb * eC, lerp(gP.a, gC.a, wc));
     return true;
 }
+void initBypassRec(uint2 xy) {   // OPT A4: solo las salidas tempranas necesitan el registro inicial
+    rec[0][xy] = 0;
+    rec[1][xy] = 0;
+    rec[2][xy] = 0;
+    rec[3][xy] = 2u;   // ya pintado (no tocar en los pases B)
+}
 [numthreads(8, 8, 1)]
 void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool useHUD = hudDecision(lane);
@@ -1839,26 +1848,22 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     if (transfer != 0 && FON(19u) && FON(1u) && !(FON(29u) && FON(23u))) { col[3][id.xy] = 0u; col[5][id.xy] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     if (FON(11u) && transfer != 0) lppD[id.xy] = 0u;
     float4 original = currColor.Load(int3(id.xy, 0));
-    rec[0][id.xy] = 0;
-    rec[1][id.xy] = 0;
-    rec[2][id.xy] = 0;
-    rec[3][id.xy] = 2u;   // ya pintado (no tocar en los pases B)
     donR[id.xy] = 0u;   // FG22: siempre (bypass sin registro valido; la captura lo lee tambien con BIDIR.off)
-    if (reset) { result[id.xy] = original; return; }
+    if (reset) { initBypassRec(id.xy); result[id.xy] = original; return; }
     if (FON(10u)) {   // CUT_ON (interruptor)
     // Nova14: corte de camara que el juego no avisa (giro de 90 grados de una imagen a otra, cambio de plano en una
     // cinematica): no hay nada que interpolar -> la imagen real (antes salia una mezcla rota de las dos)
-    if (cut) { result[id.xy] = original; return; }
+    if (cut) { initBypassRec(id.xy); result[id.xy] = original; return; }
     }
     if (FON(6u)) {   // MENU_ON (interruptor)
     // Nova14: menu o pantalla completa encima del juego (la imagen limpia no coincide con la que se ve casi en ningun
     // punto de prueba): la imagen real. Las listas que se desplazan a saltos con filas iguales no se pueden interpolar
     // (la busqueda encaja la fila de al lado: manchas blancas, texto que falta)
-    if (cleanPair && hudMatches <= 1) { result[id.xy] = original; return; }
+    if (cleanPair && hudMatches <= 1) { initBypassRec(id.xy); result[id.xy] = original; return; }
     }
     if (useHUD) {
         float3 scene = currClean.Load(int3(id.xy, 0)).rgb;
-        if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { result[id.xy] = original; return; }
+        if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { initBypassRec(id.xy); result[id.xy] = original; return; }
     }
     float t = phaseTime();
     float2 x = float2(id.xy) + .5;
@@ -1889,7 +1894,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     }
     float4 o15 = lerp(a, b, wc);
     if (needStill && still < .02) o15 = lerp(loadP(useHUD, int2(id.xy)), loadC(useHUD, int2(id.xy)), t);
-    if ((flags & 1u) == 0) { result[id.xy] = o15; return; }   // sin profundidad: solo la busqueda
+    if ((flags & 1u) == 0) { initBypassRec(id.xy); result[id.xy] = o15; return; }   // sin profundidad: solo la busqueda
     if (FON(6u)) {   // MENU_ON (interruptor)
     // menu o pantalla completa encima del juego: la imagen que se ve no coincide con la limpia casi en ningun punto de
     // prueba -> la profundidad y el movimiento del juego son de la escena tapada, no de lo que se ve: solo la busqueda

@@ -1,3 +1,11 @@
+DeltaFG23c = DeltaFG23b + lote 3 de rendimiento. MISMA IMAGEN: en CPU, bit a bit igual a FG23 en las 8 rafagas y 32254,
+con LPP.on (23357 24221 6003) y sin cache; BIDIR.off igual a FG20 (8 rafagas); depuracion = normal. Detalle: NOTAS_FG23c.md.
+- composeA ya no escribe 4 registros por pixel que la ruta normal sobrescribe (A4); RANSAC del plano del suelo mas corto (S6).
+- Dos barreras menos por fase (P1). AGRUPAR.off la quita; SOURCECACHE.off quita la cache de FG23b. Ver el log al arrancar:
+  "FG23c: agrupar ...: si; cache de source: si".
+Medir igual que FG23b. Con AGRUPAR, el tramo "splatZ" del log incluye tambien SplatOcc (los borrados van en el anterior).
+Log: DeltaFG23c.log.
+
 DeltaFG23b = DeltaFG23 + solo optimizaciones exactas (auditoria ampliada de FG22 + auditoria de FG23 de ChatGPT).
 MISMA IMAGEN que DeltaFG23: en CPU, bit a bit igual en las 8 rafagas y en 32254; con LPP.on igual (23357 24221 6003);
 con BIDIR.off igual a FG20 (8 rafagas). Mismos interruptores y mismos valores por defecto que FG23. Detalle en NOTAS_FG23b.md.

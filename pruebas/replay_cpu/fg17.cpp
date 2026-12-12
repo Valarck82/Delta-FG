@@ -528,7 +528,7 @@ uint2 gridCell(float2 screen, uint2 R) {   // celda de la rejilla del render baj
     return uint2(clamp(int2(max(screen, float2(0, 0)) * float2(R) / float2(size)), int2(0, 0), int2(R) - 1));
 }
 // el punto de C que va a esta celda: el mas cercano de 3x3 (bordes del objeto de delante)
-void source(int2 r, uint2 R, float2 &v, uint &key, float &best, float2 &sC) {
+void sourceRaw(int2 r, uint2 R, float2 &v, uint &key, float &best, float2 &sC, int2 &chosen) {
     float2 toScreen = float2(size) / float2(R);
     best = -1;
     int2 bestN = r;
@@ -538,9 +538,22 @@ void source(int2 r, uint2 R, float2 &v, uint &key, float &best, float2 &sC) {
             float z = closeness(currDepth, (float2(n) + .5f) * toScreen);
             if (z > best) { best = z; bestN = n; }
         }
+    chosen = bestN;
     v = motionAt(bestN);
     key = asuint(saturate(best) + 1.0f) & ~1u;
     sC = (float2(bestN) + .5f) * toScreen;
+}
+void source(int2 r, uint2 R, float2 &v, uint &key, float &best, float2 &sC) {
+    // Only first generated phase (and ordinary 2x) until provider certifies group depth metadata.
+    uint ph = (options >> 8) & 7u;
+    if ((options & 0x800u) != 0 || ph > 1u) { int2 chosen; sourceRaw(r, R, v, key, best, sC, chosen); return; }
+    uint code = selA[uint2(r)] >> 6;
+    int2 bestN = code < 9u ? r + int2(int(code % 3u) - 1, int(code / 3u) - 1) : r;
+    float2 toScreen = float2(size) / float2(R);
+    sC = (float2(bestN) + .5f) * toScreen;
+    best = code < 9u ? closeness(currDepth, sC) : -1.0f;
+    v = motionAt(bestN);
+    key = asuint(saturate(best) + 1.0f) & ~1u;
 }
 // visibilidad en el instante t: distancia lineal en el tiempo entre P y C (no la de C: el suelo de abajo, muy cerca en C,
 // estaba lejos y debajo de la moto poco antes)
@@ -591,9 +604,12 @@ void selU(uint3 id ) {
     float2 v, sC;
     uint key;
     float best;
-    source(int2(id.sw_xy()), R, v, key, best, sC);
+    int2 chosen;
+    sourceRaw(int2(id.sw_xy()), R, v, key, best, sC, chosen);
     float cPp = closeness(prevDepth, sC + v);
-    selB[id.sw_xy()] = asuint(selRaw(sC, v, best, cPp));
+    int2 delta = chosen - int2(id.sw_xy());
+    uint code = best > -1.0f ? uint((delta.y + 1) * 3 + delta.x + 1) : 9u;
+    selB[id.sw_xy()] = uint(selRaw(sC, v, best, cPp)) | (code << 1);
 }
 static float selTile[64 + 2 * SELW];
 
@@ -601,19 +617,19 @@ void selBlurH(uint3 id , uint3 gid , uint3 lid ) {
     uint2 R = grid();
     int x0 = int(gid.x) * 64 - SELW, y = min(int(gid.y), int(R.y) - 1);
     for (uint k = lid.x; k < 64 + 2 * SELW; k += 64)
-        selTile[k] = asfloat(selB[uint2(clamp(x0 + int(k), 0, int(R.x) - 1), y)]);
+        selTile[k] = float(selB[uint2(clamp(x0 + int(k), 0, int(R.x) - 1), y)] & 1u);
     GroupMemoryBarrierWithGroupSync();
     if (any(id.sw_xy() >= R)) return;
     float acc = 0;
     for (int d = 0; d <= 2 * SELW; d++) acc += selTile[lid.x + d];
-    selA[id.sw_xy()] = asuint(acc / (2 * SELW + 1));
+    selA[id.sw_xy()] = uint(acc) | ((selB[id.sw_xy()] >> 1) << 6);
 }
 
 void selBlurV(uint3 id , uint3 gid , uint3 lid ) {
     uint2 R = grid();
     int y0 = int(gid.y) * 64 - SELW, x = min(int(gid.x), int(R.x) - 1);
     for (uint k = lid.y; k < 64 + 2 * SELW; k += 64)
-        selTile[k] = asfloat(selA[uint2(x, clamp(y0 + int(k), 0, int(R.y) - 1))]);
+        selTile[k] = float(selA[uint2(x, clamp(y0 + int(k), 0, int(R.y) - 1))] & 63u) / (2 * SELW + 1);
     GroupMemoryBarrierWithGroupSync();
     if (any(id.sw_xy() >= R)) return;
     float acc = 0;
@@ -952,12 +968,13 @@ void evidence(float2 x, float t, float &un, float &at, float2 &f) {   // OPT C1:
     f = fAt(x);
     float2 sc = x - (1 - t) * f, sp = x + t * f;
     bool inC = inside(sc), inP = inside(sp);
-    float3 lCs = lg3(lpAtC(sc)), lPs = lg3(lpAtP(sp));
     float2 gp = sc + motionLinear(sc);   // hipotesis del juego: de donde viene en P lo que la busqueda lee en C
     float Dcs = closeness(currDepth, sc);
     uint kp = occ[gridCell(gp, grid())];
     float Dp = kp != 0 ? keyZ(kp) : 0;
     bool visP = kp != 0 && Dp <= Dcs * 1.1f + 1e-6f && inside(gp);
+    if (transfer != 0 && !(visP && inC && inP)) { un = 0; at = 0; return; }
+    float3 lCs = lg3(lpAtC(sc)), lPs = lg3(lpAtP(sp));
     float3 lPg = lg3(lpAtP(gp));
     float info = ramp(peak(habs(lPg - lPs)), .04f, .12f) * ((visP && inC && inP) ? 1.0f : 0.0f);
     float eg = peak(habs(lCs - lPg)), es = peak(habs(lCs - lPs));
@@ -1399,13 +1416,11 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
         }
     }
     }
-    if (bidir() && FON2(14u)) {   // FG22b (OCUPA)
+    if (bidir() && FON2(14u) && (!got || !(okC || okP)) && !pWin && key != 0 && !exitHole) {   // FG22b (OCUPA)
         float zPx = closeness(prevDepth, x), zCx = closeness(currDepth, x), zm = min(zPx, zCx);
-        bool same = zm > 1e-6f && habs(zPx - zCx) <= ZSEP * max(zPx, zCx) &&
+        bool same = D * (1 + 2 * ZSEP) < zm && zm > 1e-6f && habs(zPx - zCx) <= ZSEP * max(zPx, zCx) &&
                     peak(habs(loadP(useHUD, int2(x)).sw_xyz() - loadC(useHUD, int2(x)).sw_xyz())) < .2f;   // y del mismo color (contacto rueda/suelo: misma profundidad, otro material)
-        bool weak = (!got || !(okC || okP)) && !pWin;   // P directo ya esta validado (media luna de 23357)
-        bool behind = key != 0 && D * (1 + 2 * ZSEP) < zm;   // un donante claramente detras (sin clave: salida, no)
-        if (same && weak && behind && !exitHole) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
+        if (same) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
     }
     float tn = t >= .5f ? 1.0f : 0.0f;
     float wC = (okC && okP) ? t : (okC ? 1.0f : (okP ? 0.0f : tn));
@@ -1580,7 +1595,10 @@ void shClear(uint3 id ) {
         if (habs(lppDet3(pa[i0], pa[i1], pa[i3])) < 1e-9f) continue;
         float3 c3 = lppSolve3(pa[i0], pa[i1], pa[i3], float3(pzv[i0], pzv[i1], pzv[i3]));
         int nin = 0;
-         for (uint j = 0; j < 48; j++) if (pok[j] && habs(dot(pa[j], c3) - pzv[j]) < LPP_PTOL * habs(pzv[j])) nin++;
+         for (uint j = 0; j < 48; j++) {
+            if (pok[j] && habs(dot(pa[j], c3) - pzv[j]) < LPP_PTOL * habs(pzv[j])) nin++;
+            if (nin + int(47u - j) <= best) break;   // OPT S6: ni con todos los que quedan supera al mejor (empate no gana)
+        }
         if (nin > best) { best = nin; co = c3; }
     }
     uint pv = 0u;
@@ -1612,7 +1630,7 @@ void shEvid(uint3 id , uint3 gid , uint3 lid , uint lane ) {
         float2 hsz = 2 * float2(hd);
         float2 xf = float2(id.sw_xy()) * 2 + 1;   // centro en la pantalla completa
         bool fol = lppFol(xf, medM, zb);
-        if (fol) shK[id.sw_xy()] = 0x0010ffffu;   // OPT S1: con fol el resultado ya se sabe (sin estados, sin sumas, marca fol)
+        if (fol) { if (iter == 0) shK[id.sw_xy()] = 0x0010ffffu; }   // OPT S1: con fol el resultado ya se sabe (sin estados, sin sumas, marca fol)
         else {
         float2 m = motionLinear(xf);
         float3 hc = halfC.Load(int3(id.sw_xy(), 0)).sw_xyz(), hp = halfP.Load(int3(id.sw_xy(), 0)).sw_xyz();
@@ -1632,6 +1650,7 @@ void shEvid(uint3 id , uint3 gid , uint3 lid , uint lane ) {
         if (k0C >= 0) { acc += int3(hround((k0C == 1 ? rC : -rC) * LPP_ACCS)); cnt++; }
         if (k0P >= 0) { acc += int3(hround((k0P == 1 ? rP : -rP) * LPP_ACCS)); cnt++; }
         // FG16: los estados (sol/sombra) solo con el salto de una sombra entera; penumbra o sombra contra sombra: no se sabe
+        if (iter == 0) {
         float Lk = lppLprev();
         int kP = FON(14u) ? lppKabs(rP, vP, Lk) : k0P, kC = FON(14u) ? lppKabs(rC, vC, Lk) : k0C;   // OPT S3: k0 ya es lppK
         // estado de cada imagen: lo suyo; si no, lo de la otra en el mismo sitio de la pantalla; si no, el tono claro
@@ -1645,6 +1664,7 @@ void shEvid(uint3 id , uint3 gid , uint3 lid , uint lane ) {
             if (lppNeutral(bc) && lppNeutral(lpC.Load(int3(id.sw_xy(), 0)).sw_xyz())) sC = lppChr(bc) > LPP_TS ? 1.0f : (lppChr(bc) < LPP_TL ? 0.0f : -1.0f);
         }
         shK[id.sw_xy()] = lppPack(sP) | (lppPack(sC) << 8) | (uint(kP + 1) << 16) | (uint(kC + 1) << 18);
+        }
         }
     }
     if (cnt != 0) {   // OPT S3: sumar ceros no cambia los acumuladores
@@ -1812,6 +1832,12 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
     o = float4((1 - wc) * gP.sw_xyz() * eP + wc * gC.sw_xyz() * eC, lerp(gP.w, gC.w, wc));
     return true;
 }
+void initBypassRec(uint2 xy) {   // OPT A4: solo las salidas tempranas necesitan el registro inicial
+    rec[0][xy] = 0;
+    rec[1][xy] = 0;
+    rec[2][xy] = 0;
+    rec[3][xy] = 2u;   // ya pintado (no tocar en los pases B)
+}
 
 void composeA(uint3 id , uint lane ) {
     bool useHUD = hudDecision(lane);
@@ -1820,30 +1846,26 @@ void composeA(uint3 id , uint lane ) {
     if (cut && all(id.sw_xy() == uint2(0, 0))) shL[uint2(12, 0)] = 0u;
     if (any(id.sw_xy() >= size)) return;
     if (FON(11u) && transfer != 0) lppC[id.sw_xy()] = float4(0, 0, 0, -1);
-    if (transfer != 0) col[1][id.sw_xy()] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
-    if (transfer != 0) { col[3][id.sw_xy()] = 0u; col[5][id.sw_xy()] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
+    if (transfer != 0 && FON(17u)) col[1][id.sw_xy()] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
+    if (transfer != 0 && FON(19u) && FON(1u) && !(FON(29u) && FON(23u))) { col[3][id.sw_xy()] = 0u; col[5][id.sw_xy()] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     if (FON(11u) && transfer != 0) lppD[id.sw_xy()] = 0u;
     float4 original = currColor.Load(int3(id.sw_xy(), 0));
-    rec[0][id.sw_xy()] = 0;
-    rec[1][id.sw_xy()] = 0;
-    rec[2][id.sw_xy()] = 0;
-    rec[3][id.sw_xy()] = 2u;   // ya pintado (no tocar en los pases B)
     donR[id.sw_xy()] = 0u;   // FG22: siempre (bypass sin registro valido; la captura lo lee tambien con BIDIR.off)
-    if (reset) { result[id.sw_xy()] = original; return; }
+    if (reset) { initBypassRec(id.sw_xy()); result[id.sw_xy()] = original; return; }
     if (FON(10u)) {   // CUT_ON (interruptor)
     // Nova14: corte de camara que el juego no avisa (giro de 90 grados de una imagen a otra, cambio de plano en una
     // cinematica): no hay nada que interpolar -> la imagen real (antes salia una mezcla rota de las dos)
-    if (cut) { result[id.sw_xy()] = original; return; }
+    if (cut) { initBypassRec(id.sw_xy()); result[id.sw_xy()] = original; return; }
     }
     if (FON(6u)) {   // MENU_ON (interruptor)
     // Nova14: menu o pantalla completa encima del juego (la imagen limpia no coincide con la que se ve casi en ningun
     // punto de prueba): la imagen real. Las listas que se desplazan a saltos con filas iguales no se pueden interpolar
     // (la busqueda encaja la fila de al lado: manchas blancas, texto que falta)
-    if (cleanPair && hudMatches <= 1) { result[id.sw_xy()] = original; return; }
+    if (cleanPair && hudMatches <= 1) { initBypassRec(id.sw_xy()); result[id.sw_xy()] = original; return; }
     }
     if (useHUD) {
         float3 scene = currClean.Load(int3(id.sw_xy(), 0)).sw_xyz();
-        if (peak(habs(original.sw_xyz() - scene)) > .003f + .004f * peak(habs(scene))) { result[id.sw_xy()] = original; return; }
+        if (peak(habs(original.sw_xyz() - scene)) > .003f + .004f * peak(habs(scene))) { initBypassRec(id.sw_xy()); result[id.sw_xy()] = original; return; }
     }
     float t = phaseTime();
     float2 x = float2(id.sw_xy()) + .5f;
@@ -1874,7 +1896,7 @@ void composeA(uint3 id , uint lane ) {
     }
     float4 o15 = lerp(a, b, wc);
     if (needStill && still < .02f) o15 = lerp(loadP(useHUD, int2(id.sw_xy())), loadC(useHUD, int2(id.sw_xy())), t);
-    if ((flags & 1u) == 0) { result[id.sw_xy()] = o15; return; }   // sin profundidad: solo la busqueda
+    if ((flags & 1u) == 0) { initBypassRec(id.sw_xy()); result[id.sw_xy()] = o15; return; }   // sin profundidad: solo la busqueda
     if (FON(6u)) {   // MENU_ON (interruptor)
     // menu o pantalla completa encima del juego: la imagen que se ve no coincide con la limpia casi en ningun punto de
     // prueba -> la profundidad y el movimiento del juego son de la escena tapada, no de lo que se ve: solo la busqueda
@@ -1947,7 +1969,7 @@ void composeA(uint3 id , uint lane ) {
         if (bothS && peak(habs(lg3(Ls) - lg3(lerp(LsP, LsC, t)))) > SSTS_T) useS = false;
     }
         bool att = false;
-    if (FON(3u)) {   // SSTA_ON (interruptor)
+    if (FON(3u) && (useS || (okC && okP && vC && vP))) {   // SSTA_ON (interruptor)
         {   // la luz del pixel va pegada al suelo: lo que habia aqui en C venia de x+M en P con la misma luz, y lo que habia
             // aqui en P va a C con la misma luz -> es textura (pintura que se repite), no una sombra quieta ni una que se mueve
             float2 ma = motionLinear(x);
@@ -2033,31 +2055,35 @@ void composeA(uint3 id , uint lane ) {
     }
     bool fineSh = false;
     float fineW = 0;
-    bool supX = habs(closeness(prevDepth, x) - D) <= ZSEP * D && habs(closeness(currDepth, x) - D) <= ZSEP * D;   // en x, P y C muestran la superficie del donante
-    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u && supX) {   // FG22b (GEOLUZ fina)
-        float zcx = closeness(currDepth, x), zpx = closeness(prevDepth, x), zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
+    if (bidir() && FON2(15u) && okP && okC && sstX && donor != 5u) {   // FG22b (GEOLUZ fina)
+        float zpx = closeness(prevDepth, x), zcx = closeness(currDepth, x);
+        if (habs(zpx - D) <= ZSEP * D && habs(zcx - D) <= ZSEP * D) {
+        float zpd = closeness(prevDepth, p), zcd = closeness(currDepth, c);
         float3 mPx = float3(0, 0, 0), mCx = float3(0, 0, 0), mPd = float3(0, 0, 0), mCd = float3(0, 0, 0);
         float nPx = 0, nCx = 0, nPd = 0, nCd = 0;
          for (int fy = -1; fy <= 1; fy++)
              for (int fx = -1; fx <= 1; fx++) {
                 float2 o = float2(fx, fy) * 2, a2 = x + o, bp = p + o, bc = c + o;
-                if (habs(closeness(prevDepth, a2) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).sw_xyz(); nPx += 1; }
-                if (habs(closeness(currDepth, a2) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).sw_xyz(); nCx += 1; }
-                if (habs(closeness(prevDepth, bp) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).sw_xyz(); nPd += 1; }
-                if (habs(closeness(currDepth, bc) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).sw_xyz(); nCd += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zpx : closeness(prevDepth, a2)) - zpx) <= ZSEP * zpx) { mPx += loadP(useHUD, int2(a2)).sw_xyz(); nPx += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zcx : closeness(currDepth, a2)) - zcx) <= ZSEP * zcx) { mCx += loadC(useHUD, int2(a2)).sw_xyz(); nCx += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zpd : closeness(prevDepth, bp)) - zpd) <= ZSEP * zpd) { mPd += loadP(useHUD, int2(bp)).sw_xyz(); nPd += 1; }
+                if (habs(((fx == 0 && fy == 0) ? zcd : closeness(currDepth, bc)) - zcd) <= ZSEP * zcd) { mCd += loadC(useHUD, int2(bc)).sw_xyz(); nCd += 1; }
             }
         if (nPx > 0 && nCx > 0 && nPd > 0 && nCd > 0) {
             mPx /= nPx; mCx /= nCx; mPd /= nPd; mCd /= nCd;
-            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
             bool stX = peak(habs(lg3(mPx) - lg3(mCx))) < SST_T, stD = peak(habs(lg3(mPd) - lg3(mCd))) < SST_T;
+            if (stX && stD) {
+            float3 Lx = lerp(mPx, mCx, t), Ld = lerp(mPd, mCd, wb), dl = lg3(Lx) - lg3(Ld);
             // con color de sombra (como SSTB): todo mas oscuro y el azul baja menos que el rojo, o al reves al salir de ella. Las
             // rayas de un paso de cebra (blanco sobre gris: cambio sin tinte) o una raya amarilla no lo cumplen
             // solo oscurecer (sombra quieta), con peso continuo (sin motas: la regla no se enciende y apaga pixel a pixel)
             float wF = saturate((-max(dl.x, max(dl.y, dl.z)) - SSTB_A) / .1f) * saturate((dl.z - dl.x - SSTB_B) / .1f);
-            if (stX && stD && wF > 0) {
+            if (wF > 0) {
                 og = float4(lerp(og.sw_xyz(), og.sw_xyz() * clamp((Lx + .03f) / (Ld + .03f), 1 / GMAX, GMAX), wF), og.w);
                 fineW = wF; Uraw *= 1 - wF; fineSh = wF > .5f; vetoU = vetoU || fineSh;
             }
+            }
+        }
         }
     }
     storeColor(0, id.sw_xy(), og);
@@ -2085,9 +2111,9 @@ void composeA(uint3 id , uint lane ) {
     if (holeS && FON(27u) && okP) {   // HOLESGEO: la muestra de P del relleno vale lejos de un objeto mas cercano (oclusor)
         bool occNear = false;
         float rr = 24.0f * float(size.x) / 2560.0f;
-         for (int oi = 0; oi < 8; oi++) {
+         for (int oi = 0; oi < 8 && !occNear; oi++) {
             float2 dir = float2(cos(oi * 0.785398f), sin(oi * 0.785398f));
-             for (int oj = 1; oj <= 2; oj++) {
+             for (int oj = 1; oj <= 2 && !occNear; oj++) {
                 float2 q = clamp(x + dir * rr * oj, float2(0, 0), float2(size) - 1);
                 if (closeness(currDepth, q) > D * (1 + ZSEP) + 1e-6f) occNear = true;   // algo mas cercano alrededor (oclusor)
             }
@@ -2210,7 +2236,7 @@ float franjaWeight(uint2 id, float4 og, float4 &ogl) {
 // pintada alrededor (1 dentro, ~.5f en el borde, 0 en motas sueltas).
 float sxdSoft(uint2 id, float3 &sc) {
     sc = 0;
-    if (transfer == 0 || !FON(19u) || !FON(1u)) return 0;   // OPT B6: sin SXD no hay productor
+    if (transfer == 0 || !FON(19u) || !FON(1u) || (FON(29u) && FON(23u))) return 0;   // OPT B6: sin SXD no hay productor
     uint s0 = col[3][id];
     if ((s0 & (1u << 30)) == 0) return 0;
     float nS = 0, nC = 0;
