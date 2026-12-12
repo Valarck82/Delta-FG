@@ -4,7 +4,7 @@
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaFG17"
+#define LS_NAME "DeltaFG17Debug"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -55,6 +55,10 @@
 #include "pass_shnear1.h"
 #include "pass_shfill.h"
 #include "pass_shmin.h"
+#include "pass_dbg_composea.h"
+#include "pass_dbg_composeb.h"
+#include "pass_dbg_shmin.h"
+#include "pass_dbg_paint.h"
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -209,7 +213,7 @@ constexpr UINT ZLEVELS = 8;   // piramide de relleno de la geometria (nivel 0 = 
 //               u68 ocupacion, u69/u70 perspectiva, u71 vector de la busqueda, u72 media res (escritura),
 //               u73 paso bajo (escritura), u74..77 pruebas, u78 confianza, u79/u80 confianza en C/P,
 //               u81..86 colores, u87..90 registros, u91..100 luz pegada a la pantalla (Nova15)
-constexpr UINT srvCount = 26, workCount = 103, tableSize = srvCount + 1 + workCount;
+constexpr UINT srvCount = 26, workCount = 108, tableSize = srvCount + 1 + workCount;
 struct Images {
     Tex *color[2]{}, *clean[2]{}, *mv[2]{}, *output{};
     Tex *depth[2]{}, *lz[ZLEVELS]{}, *lv[ZLEVELS]{}, *la[ZLEVELS]{};
@@ -225,6 +229,7 @@ struct Images {
     bool halfRead[2]{}, lpRead[2]{};
     Tex *occ{}, *selA{}, *selB{}, *vecH{}, *ev[4]{}, *trT{}, *trC{}, *trP{}, *col[6]{}, *rec[4]{};
     Tex *sh[10]{};   // Nova15: shK shQa shQb shQc shQd shZ shF shN0 shN1 shL
+    Tex *dbg[5]{}; // debug only: weights, donor colors and offsets
     Tex *lppC{}, *lppD{};   // FG16: candidato de la sombra nueva y su cambio respecto a la 14
     UINT hw{}, hh{}, ew{}, eh{}, qw{}, qh{}, nw{}, nh{};
     ID3D12DescriptorHeap *heap{};
@@ -250,6 +255,7 @@ struct Images {
         for (auto &t : sh) drop(t);
         drop(lppC);
         drop(lppD);
+        for (auto &t : dbg) drop(t);
         drop(output);
         drop(heap);
     }
@@ -301,7 +307,7 @@ struct Burst {
 static Burst *gBurst = nullptr;
 enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
-            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, PassCount };
+            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
 constexpr UINT NTS = 15;   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
     UINT id{}, feature = 11;
@@ -411,8 +417,12 @@ static bool initPipeline(Feature &h) {
         {p_shNear1, sizeof(p_shNear1)},
         {p_shFill, sizeof(p_shFill)},
         {p_shMin, sizeof(p_shMin)},
+        {p_dbg_composeA, sizeof(p_dbg_composeA)},
+        {p_dbg_composeB, sizeof(p_dbg_composeB)},
+        {p_dbg_shMin, sizeof(p_dbg_shMin)},
+        {p_dbg_paint, sizeof(p_dbg_paint)},
     };
-    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin"};
+    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = h.root;
     for (UINT i = 0; i < PassCount; i++) {
@@ -505,6 +515,7 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         const UINT sw[10] = {a.hw, a.qw, a.qw, a.qw, a.qw, a.qw, a.qw, a.nw, a.nw, 16}, sht[10] = {a.hh, a.qh, a.qh, a.qh, a.qh, a.qh, a.qh, a.nh, a.nh, 1};
         for (UINT k = 0; k < 10; k++) if (!make(sw[k], sht[k], DXGI_FORMAT_R32_UINT, &a.sh[k])) return false;
         if (!make(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &a.lppC) || !make(W, H, DXGI_FORMAT_R32_UINT, &a.lppD)) return false;
+        for (auto &t : a.dbg) if (!make(W,H,DXGI_FORMAT_R32_UINT,&t)) return false;
     }
     if (!texture(h, d[0], false, &a.clean[0]) || !texture(h, d[0], false, &a.clean[1])) {
         drop(a.clean[0]); drop(a.clean[1]);
@@ -598,6 +609,7 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         for (auto t : a.sh) uav(t, U32);
         uav(a.lppC, F16);
         uav(a.lppD, U32);
+        for (auto t : a.dbg) uav(t, U32);
     }
     if (written != 2 * tableSize) {
         logmsg("descriptores: %u escritos, esperados %u", written, 2 * tableSize);
@@ -716,6 +728,25 @@ static void realFrameTick(UINT frame) {
 // ---------------------------------------------------------------------------------------------------------------
 // LS11: rafaga. El archivo DeltaFG_captura.txt (se mira cada 30 evaluaciones) la arranca.
 // Nova04: tambien la tecla 9 (la de arriba o la del teclado numerico), al pulsarla.
+static bool gDebugProvenance = false;
+static UINT gDebugView = 1;
+static const char *debugViewName[] = {"OFF", "procedencia final", "depth actual", "depth anterior", "depth interpolada", "cobertura geometrica", "MV actual", "MV anterior", "flujo optico", "MV interpolado", "validez geometria P/C", "validez optica P/C", "plano y GEOPLT", "sombra P", "sombra C", "zona y exclusion LPP", "motivo LPP", "confianza zona", "pesos finales", "geometria", "relit", "optica", "candidato LPP", "ocupacion P", "bypass/reset/HUD", "evidencia RAW P", "evidencia RAW C", "donante geometrico P", "donante geometrico C", "desplazamiento donante P", "desplazamiento donante C", "magnitud propuesta LPP", "clave de geoResolve"};
+static void debugToggle() {
+    static bool keyWas = false, sixWas = false;
+    const bool keyNow = (GetAsyncKeyState('7') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD7) & 0x8000);
+    const bool sixNow = (GetAsyncKeyState('6') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD6) & 0x8000);
+    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (keyNow && !keyWas) {
+        gDebugProvenance = !gDebugProvenance;
+        logmsg("debug tecla 7: %s; vista %u %s", gDebugProvenance ? "ON" : "OFF", gDebugView, debugViewName[gDebugView]);
+    }
+    if (sixNow && !sixWas && gDebugProvenance) {
+        constexpr UINT last = UINT(sizeof(debugViewName)/sizeof(debugViewName[0])-1);
+        gDebugView = shift ? (gDebugView==1 ? last : gDebugView-1) : (gDebugView==last ? 1 : gDebugView+1);
+        logmsg("debug vista %u: %s",gDebugView,debugViewName[gDebugView]);
+    }
+    keyWas=keyNow; sixWas=sixNow;
+}
 static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) {
     UINT W = UINT(cd.Width), H = cd.Height;
     static bool keyWas = false, key8Was = false;
@@ -1162,7 +1193,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
     if (phase == 1) pollTimer(*h);   // como en DeltaMFG03: solo al empezar una pareja
     burstPoll(*h);
     if (enabled && phase == 1) realFrameTick(h->frames + 1);   // Nova13: antes de la rafaga (el cazador lo usa)
-    if (enabled && phase == 1) burstTrigger(*h, cd, count);
+    if (enabled && phase == 1) { debugToggle(); burstTrigger(*h, cd, count); }
     bool own = !p->u("DLSSG.IsRecording");
     if (own) {
         auto alloc = static_cast<ID3D12CommandAllocator *>(p->get<void *>(8, "DLSSG.CmdAlloc", nullptr));
@@ -1389,16 +1420,24 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             run(SplatT, a.ew, a.eh);
         }
         TS(11);
-        run(ComposeA, k.w, k.h);
+        run(gDebugProvenance ? DebugComposeA : ComposeA, k.w, k.h);
         TS(12);
-        if (zpass) run(ComposeB, k.w, k.h);
-        if (zpass && !k.reset) run(ShMin, k.w, k.h);   // FG16: la sombra nueva solo donde cambia como una sombra entera
+        if (zpass) run(gDebugProvenance ? DebugComposeB : ComposeB, k.w, k.h);
+        if (zpass && !k.reset) run(gDebugProvenance ? DebugShMin : ShMin, k.w, k.h);   // FG16: la sombra nueva solo donde cambia como una sombra entera
         TS(13);
         if (burstNow && bu->pairs > 0) {   // LS24: cada imagen inventada, para comparar con el banco
             Slot s{};
             s.kind = SlotGen; s.pair = bu->pairs - 1; s.phase = phase; s.count = count; s.frame = h->frames;
             s.reset = k.reset; s.clean = useClean;
             burstCopy(*h, cmd, a.output, writeState, 1.f, 1.f, k.w, k.h, s);
+        }
+        // Key 9 saved the uncolored output above. Only the displayed generated frame is recolored.
+        if (gDebugProvenance) {
+            cmd->SetPipelineState(h->pso[DebugPaint]);
+            PassConst dc{gDebugView,0,0,0};
+            cmd->SetComputeRoot32BitConstants(2,4,&dc,0);
+            cmd->Dispatch((k.w+7)/8,(k.h+7)/8,1);
+            uavBarrier(cmd);
         }
         copy(cmd, out, writeState, a.output, writeState);
         if (real && real != color) copy(cmd, real, writeState, color, readState);

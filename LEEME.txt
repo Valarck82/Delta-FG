@@ -1,3 +1,8 @@
+Delta FG 17 Debug: leer DEBUG_GUIA.md antes de usar.
+Tecla 7 ON/OFF; tecla 6 siguiente vista; Mayus+6 anterior; 9 captura RAW sin overlay.
+Compilar con bash build.sh. DLL en DeltaFG17Debug/dlssg/nvngx_dlssg.dll.
+
+--- Documentacion original FG17 de Claude (referencia historica) ---
 DeltaFG17 (Delta FG 17) - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las anteriores):

@@ -50,15 +50,26 @@ passes=(
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
 )
-name=DeltaFG17
+name=DeltaFG17Debug
 tmp=$(mktemp -d)
-cp "$here"/src/{provider.cpp,deltanova.hlsl} "$tmp/"
+cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
     cd "$tmp"
     for entry in "${passes[@]}"; do
         read -r ep header symbol <<< "$entry"
         echo "$name shader: $ep"
         "${DXC:-dxc}" -T cs_6_0 -E "$ep" -O3 -Fo "$ep.dxil" -Fh "$header" -Vn "$symbol" deltanova.hlsl
+    done
+    debug_passes=(
+        "composeA pass_dbg_composea.h p_dbg_composeA"
+        "composeB pass_dbg_composeb.h p_dbg_composeB"
+        "shMin pass_dbg_shmin.h p_dbg_shMin"
+        "debugPaint pass_dbg_paint.h p_dbg_paint"
+    )
+    for entry in "${debug_passes[@]}"; do
+        read -r ep header symbol <<< "$entry"
+        echo "$name debug shader: $ep"
+        "${DXC:-dxc}" -T cs_6_0 -E "$ep" -O3 -Fo "dbg_$ep.dxil" -Fh "$header" -Vn "$symbol" debug_provenance.hlsl
     done
     "${compiler[@]}" -std=c++17 -O2 -shared -fno-exceptions -fno-rtti -s -DLS_NAME="\"$name\"" provider.cpp -ld3d12 -ldxguid -luser32 -o nvngx_dlssg.dll
     mkdir -p "$here/$name/dlssg"

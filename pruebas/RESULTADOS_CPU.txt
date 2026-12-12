@@ -1,0 +1,7 @@
+PASS: 10 composition classification cases, LPP selection/relighting and rejection, real/HUD bypass, palette.
+static: salida pre-debug identica byte a byte
+32/32 vistas: tamano correcto y valores finitos
+moving: salida pre-debug identica byte a byte
+32/32 vistas: tamano correcto y valores finitos
+no_depth: salida pre-debug identica byte a byte
+32/32 vistas: tamano correcto y valores finitos
