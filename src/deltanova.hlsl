@@ -1,4 +1,4 @@
-// DeltaNova02: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova03: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -676,6 +676,8 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define FAR 0.60       // la busqueda pinta fondo sobre lo de delante si lee algo un 60 % mas lejos
 #define NEAR 0.60      // o lo de delante sobre el fondo
 #define SC_T 0.12      // la busqueda coincide consigo misma en grande (log)
+#define SCF_T 0.08     // o a resolucion completa
+#define SILHS_T 0.04   // busqueda comprobada a resolucion completa (para cuando las muestras del juego no coinciden)
 #define GMAX 4.0
 #define STEX 0.5
 #define SST_T 0.16     // luz quieta en pantalla: P y C con la misma luz en el mismo sitio (log)
@@ -944,7 +946,9 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float zsc = closeness(currDepth, sc), zsp = closeness(prevDepth, sp);
     bool vC = inC && !farther(zsc, D) && key != 0, vP = inP && !farther(zsp, D) && key != 0;
     float3 LsP = lpAtP(sp), LsC = lpAtC(sc);
-    bool sCons = peak(abs(lg3(LsP) - lg3(LsC))) < SC_T;
+    // la busqueda coincide consigo misma: en grande, o a resolucion completa (en el borde nitido de una sombra la luz en
+    // grande de sus dos lecturas difiere aunque las dos esten en el mismo sitio de la sombra)
+    bool sCons = peak(abs(lg3(LsP) - lg3(LsC))) < SC_T || err < SCF_T;
     bool bothS = vC && vP && sCons;
     float3 Lt = bothS ? lerp(LsP, LsC, t) : ((vP && !inC) ? LsP : LsC);
     bool hasL = bothS || (vP && !inC) || (vC && !inP);
@@ -1002,7 +1006,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     rec[2][id.xy] = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
     bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR;
-    rec[3][id.xy] = ((nada && (vC || vP)) || holeS) ? 1u : 0u;
+    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
 }
 // pase B: textura comparada en 5x5 -> peso de la busqueda donde la geometria no explica lo que se ve; pesos suavizados
 // 3x3 y mezcla final. Todo en memoria compartida (bloque 8x8 con 3 pixeles de margen).
@@ -1051,10 +1055,13 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
     float4 outer = lerp(og, o15, STEX * A);
     float4 outc = lerp(outer, innerC, U);
     if (fl & 1u) outc = o15;
+    float inc = unpack2(rec[2][id.xy]).y;
+    // las dos muestras del juego no son lo mismo (una tapada sin que la profundidad lo vea: rueda que gira y se mueve en
+    // pantalla) y la busqueda se comprueba a resolucion completa en las dos imagenes: la busqueda
+    if (fl & 4u) outc = lerp(outc, o15, inc);
     // silueta quieta: las dos muestras del juego no son lo mismo (p.ej. el suelo bajo una rueda: misma profundidad, la
     // superficie gira pero la silueta no se mueve) y en este pixel P y C muestran lo mismo, distinto de lo que queda ->
     // eso quieto lo tapa tambien en t
-    float inc = unpack2(rec[2][id.xy]).y;
     if (inc > 0) {
         float4 Px = loadP(useHUD, int2(id.xy)), Cx = loadC(useHUD, int2(id.xy));
         float dS = 0;

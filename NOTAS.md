@@ -1,3 +1,24 @@
+# DeltaNova03 — notas
+
+Base: DeltaNova02 (el usuario la vio como la que menos problemas ha dado). Le quedaba un "garbling" alrededor de la
+sombra de la moto (rafaga DeltaLS_rafaga_620, render a 1129x636, moto girando: la sombra no esta quieta en pantalla).
+Causa: en el borde nitido de la sombra la prueba "la busqueda coincide consigo misma" se hacia con la luz en grande
+(borrosa); las dos lecturas de la busqueda estan en el mismo sitio de la sombra pero su luz en grande difiere, la
+prueba fallaba en una franja de 2-3 px y alli quedaba la geometria (suelo iluminado): un aro claro dentro del borde.
+Cambios:
+1. La busqueda tambien vale si coincide consigo misma a resolucion completa (lo contrario, exigir las dos cosas, era
+   peor). Quita el aro claro del borde de la sombra.
+2. Donde las dos muestras del juego no son lo mismo (rueda que gira y se mueve en pantalla) y la busqueda se comprueba
+   a resolucion completa en las dos imagenes, la busqueda (menos manchas bajo la rueda).
+Banco 2x (simulador, % pixeles con error > 0.1): m43_1 6.21->6.15, m43_3 9.89->9.77, moto_1 2.31->2.12,
+moto_3 8.59->8.27, por_1 14.18->13.99, por_3 10.72->10.44, c30_2 12.56->12.57, bar_3 36.00->36.09,
+daf_3 38.67->38.17, c60_2 7.66->7.68. Mejor que LS24 en todos salvo moto_1 (2.02) y por_3 (10.40), casi iguales.
+4x (t=0.25 y 0.75) en las dos rafagas del usuario: mas limpia que 02 (sin aro en la sombra, menos manchas en la rueda).
+Probado y NO adoptado: suavizar a lo quieto en el borde de la sombra (neutro), no quitar la re-iluminacion donde la
+luz quieta en el pixel difiere de la del juego (peor en c60), luz quieta con solo una de las dos fuentes (mucho peor),
+quitar la busqueda en huecos de lo que sale por abajo (peor en el banco: el relleno de P no sigue la aceleracion).
+Queda: algun trozo claro bajo la rueda cuando la moto se mueve en pantalla y pasa por encima de su propia sombra.
+
 # DeltaNova02 — notas
 
 Base: DeltaNova01 (geometria del juego para la textura + busqueda tipo Lossless a media resolucion; la busqueda y su luz

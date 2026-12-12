@@ -1,7 +1,7 @@
-DeltaNova02 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova03 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova02/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova03/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova02.log (junto a la DLL). La rafaga de captura funciona igual que en DeltaLS24.
+El log se llama DeltaNova03.log (junto a la DLL). La rafaga de captura funciona igual que en DeltaLS24.
