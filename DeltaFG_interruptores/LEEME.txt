@@ -1,8 +1,8 @@
-DeltaFG17Debug2 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
+DeltaFG17Debug3 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
 
 Esta carpeta debe estar JUNTO a nvngx_dlssg.dll (build.sh la copia a dlssg/).
 Para APAGAR una funcion, crea aqui un archivo vacio NOMBRE.off. Para encenderla, borralo o renombralo.
-Sin archivos .off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug2.log) apunta cada cambio
+Sin archivos .off = FG17Debug3 (FG17 + FRANJA + FOLPLANO); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug3.log) apunta cada cambio
 ("interruptores: apagadas: ...") y cada captura guarda la mascara en su manifiesto (constants, palabra 11).
 
   SSTQ      luz quieta solo con forma de sombra
@@ -22,6 +22,12 @@ Sin archivos .off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17
   KABS      estados de sombra con el salto de una sombra entera (FG16); apagado = criterio relativo
   MINCH     LPP solo si cambia como una sombra entera (FG16); apagado = sin minimo
   LPPPLANO  LPP solo sobre el plano del suelo (FG16)
+  FRANJA    (Debug3) borde de la sombra que se movio sobre el suelo: textura de la geometria (vista 19) con la luz de la
+            busqueda (vista 21). Menos parpadeo de la sombra de la moto/personaje. Solo con imagen SDR (no HDR).
+  FOLPLANO  (Debug3) el suelo nunca cuenta como 'objeto que va con la camara' (vistas 25/26; menos exclusion en 15/16)
+
+Carpeta Interruptores_disponibles (junto a esta): un archivo vacio por interruptor. Para apagar uno, copialo aqui;
+para encenderlo, borralo de aqui. INTERMEDIOS.on se copia igual (activa la captura de intermedios).
 
 Captura de intermedios: crea INTERMEDIOS.on y pulsa 9. La rafaga guarda la imagen anterior y UNA pareja con, ademas,
 14 buffers internos (rec0-3, colores geometria/reiluminada/busqueda, lvZ/lvV/lvA, vecH, shK, shF, trT) en .raw

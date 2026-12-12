@@ -37,7 +37,7 @@ int main(int argc,char**argv){
   Store<float> ZC,ZP; ZC.make(Wz,Hz); ZP.make(Wz,Hz); ZC.v=rd<float>(path("ZC.bin"),(size_t)Wz*Hz); ZP.v=rd<float>(path("ZP.bin"),(size_t)Wz*Hz);
   // constantes
   size=uint2(W,H); motionToUV=float2(1.f/W,1.f/H); motionExtent=float2(1,1); depthExtent=float2(1,1);
-  reset=0; inverted=inv; nearOverFar=0; transfer=trf; cleanPair=hud?1:0; flags=1; cleanCurr=hud?1:0; if(getenv("NOVA_NOGEO")) flags=0;
+  reset=0; inverted=inv; featOff=(getenv("FG_OFF")?(uint)atoi(getenv("FG_OFF")):0u); transfer=trf; cleanPair=hud?1:0; flags=1; cleanCurr=hud?1:0; if(getenv("NOVA_NOGEO")) flags=0;
   int count=1, phase=1;
   { FILE*f=fopen((std::string(dir)+"/params.txt").c_str(),"r"); float d[9]; for(int k=0;k<9;k++) if(fscanf(f,"%f",&d[k])!=1) return 1;
     int c2,p2; if(fscanf(f,"%d %d",&c2,&p2)==2){count=c2; phase=p2;} fclose(f); }

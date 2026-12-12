@@ -1,3 +1,14 @@
+DeltaFG17Debug3 = FG17Debug2 + dos mejoras de calidad del Bloque 3 (con interruptor cada una) + carpeta Interruptores_disponibles.
+Instalar: copiar el contenido de DeltaFG17Debug3/dlssg (nvngx_dlssg.dll, DeltaFG_interruptores, Interruptores_disponibles)
+a la carpeta custom/.../dlssg de OptiScaler (sustituye la DLL de la Debug2). Log: DeltaFG17Debug3.log.
+- FRANJA: en el borde de una sombra que se mueve sobre el suelo (moto, personaje), la imagen inventada usa la textura de la
+  geometria (vista 19) con la luz de la busqueda (vista 21): mediana 5x5 del cociente de luminancia (sin motas ni grano) y
+  tono medio de la sombra. Solo en el suelo (el donante de C esta en el plano: la superficie del instante t), con cambio
+  de luz sobre la superficie y diferencia con forma de sombra. Vista 1 (procedencia): color verde menta = FRANJA.
+- FOLPLANO: lppFol no marca el suelo como 'lo que va con la camara'.
+- Todo lo demas, vistas, teclas (7, 6, Mayus+6, 9) e interruptores: igual que la Debug2.
+Compilar: bash build.sh (DXC 1.8.2505; mingw o zig). La DLL incluida se compilo con DXC 1.8.2505 + zig 0.13 (x86_64-windows-gnu).
+
 DeltaFG17Debug2 = FG17Debug + interruptores en tiempo de ejecucion + captura de intermedios. Leer DEBUG_GUIA.md (final) y DeltaFG_interruptores/LEEME.txt.
 Compilar: bash build.sh  ->  DeltaFG17Debug2/dlssg/nvngx_dlssg.dll + carpeta DeltaFG_interruptores (copiar ambas a la carpeta custom de OptiScaler).
 

@@ -106,3 +106,11 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 - Captura de intermedios con `INTERMEDIOS.on` + tecla 9: 14 buffers internos de una pareja (decisiones rec0-3, colores candidatos,
   geometria lvZ/lvV/lvA, vector de la busqueda, estados de sombra shK/shF, confianza trT). Permiten comparar pase a pase con el replay CPU.
 - Sin cambios de calidad: ninguna variante del Bloque 2 (camara 3D) entra porque todas tienen regresiones conocidas.
+
+
+## FG17Debug3 (9 dic 2026)
+
+- Nuevos interruptores: `FRANJA` (bit 17) y `FOLPLANO` (bit 18). Con los dos apagados la salida es FG17Debug2/FG17 exacta (CPU, bit a bit, 44227 y 44713).
+- Vista de procedencia: clase nueva `FRANJA` en verde menta (0.55, 1, 0.75): textura de la geometría con la luz de la búsqueda.
+- FRANJA usa `col[1]` (libre con imagen codificada) para pasar de composeA a composeB el cambio de luz sobre la superficie (f16) y si el donante de C está en el plano del suelo (bit 16). En HDR (transfer 0) no actúa.
+- Carpeta `Interruptores_disponibles`: un archivo vacío por interruptor para copiar a `DeltaFG_interruptores`.
