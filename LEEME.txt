@@ -1,17 +1,14 @@
-DeltaNova09 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova10 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova09/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova10/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova09.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova10.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
-Que cambia respecto a la 08:
-- Rueda trasera duplicada (tunel submarino, sobre todo a 4x): el suelo junto a la rueda estaba tapado por ella en la
-  imagen de antes, y la profundidad no lo ve (rueda y suelo casi a la misma distancia). Con los reflejos del agua las dos
-  muestras del suelo no coinciden y en la primera imagen inventada se elegia la de antes, con la rueda delante. Ahora se
-  comprueba que lo que muestra la imagen de antes se movia como el suelo; la rueda (que va con la camara) se descarta.
-  En el simulador la rueda duplicada casi desaparece. Medidas: cuadricula .0504->.0490 (zona de la moto .0926->.0861).
-Queda: sombra que cambia de forma al girar la camara o al correr (leve), pelo fino al girar rapido, pantalla de inicio.
+Que cambia respecto a la 09: NADA en la imagen (el shader es el mismo). Solo mide mas:
+- El log (DeltaNova10.log) apunta, cada medio segundo mas o menos, el tiempo de GPU de cada familia de pases:
+  "gpuMs detalle ..." y cada 10 muestras "media detalle ...". Las familias: medio+pasobajo, piramide+census, busqueda,
+  perspectiva, transporte (solo 3x/4x), ocupacion, splatZV, relleno, genVec, pruebas+confianza, composeA, composeB.

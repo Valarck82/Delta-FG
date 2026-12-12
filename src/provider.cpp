@@ -1,10 +1,10 @@
-// DeltaNova09: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaNova10: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaNova09"
+#define LS_NAME "DeltaNova10"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -284,6 +284,7 @@ static Burst *gBurst = nullptr;
 enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
             PassCount };
+constexpr UINT NTS = 15;   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
     UINT id{}, feature = 11;
     ID3D12Device *device{};
@@ -306,6 +307,7 @@ struct Feature {
     bool timerPending{}, timerSignal{};
     UINT timerPhase{}, timerCount{}, timerFrame{}, timerLogs{};
     double sum[4]{}, sumPair[4]{};
+    double fam[NTS - 1]{}, famPair[NTS - 1]{};   // Nova10: tiempos por familia de pases
     UINT sumN{}, sumPairN{};
     Burst *&burst = gBurst;   // LS14: una sola rafaga para todo el proceso (sobrevive a recrear el FG, p. ej. al abrir el menu)
     ~Feature() {
@@ -392,10 +394,10 @@ static bool initPipeline(Feature &h) {
             return false;
         }
     }
-    D3D12_QUERY_HEAP_DESC qd{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 5, 0};
+    D3D12_QUERY_HEAP_DESC qd{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, NTS, 0};
     D3D12_RESOURCE_DESC d{};
     d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    d.Width = 5 * sizeof(UINT64);
+    d.Width = NTS * sizeof(UINT64);
     d.Height = d.DepthOrArraySize = d.MipLevels = d.SampleDesc.Count = 1;
     d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     D3D12_HEAP_PROPERTIES heap{};
@@ -595,13 +597,28 @@ static void pollTimer(Feature &h) {
     if (done == UINT64_MAX || done < h.timerSerial) return;
     if (!h.timerFreq) h.queue->GetTimestampFrequency(&h.timerFreq);
     void *tp = nullptr;
-    D3D12_RANGE tr{0, 5 * sizeof(UINT64)};
+    D3D12_RANGE tr{0, NTS * sizeof(UINT64)};
     if (h.timerFreq && SUCCEEDED(h.timerReadback->Map(0, &tr, &tp))) {
         const UINT64 *t = static_cast<const UINT64 *>(tp);
         auto span = [&](int a, int b) { return t[b] >= t[a] ? double(t[b] - t[a]) * 1000.0 / double(h.timerFreq) : -1.0; };
-        double ms[4] = {span(0, 1), span(1, 2), span(2, 3), span(3, 4)};
+        // marcas: 0 inicio, 1 entradas, 2 media res + paso bajo, 3 gris/piramide/census, 4 busqueda+mediana,
+        // 5 perspectiva, 6 transporte (multi frame), 7 ocupacion, 8 splat Z/V, 9 relleno (pull/push), 10 genVec,
+        // 11 pruebas+confianza, 12 composeA, 13 composeB, 14 salida
+        double fm[NTS - 1];
+        for (UINT q = 0; q + 1 < NTS; q++) fm[q] = span(int(q), int(q + 1));
+        double ms[4] = {span(0, 1), span(1, 6), span(6, 13), span(13, 14)};
         D3D12_RANGE none{0, 0};
         h.timerReadback->Unmap(0, &none);
+        {
+            double *fs = h.timerPhase == 1 ? h.famPair : h.fam;
+            for (UINT q = 0; q + 1 < NTS; q++) fs[q] += fm[q] > 0 ? fm[q] : 0;
+            if (h.timerLogs < 400)
+                logmsg("gpuMs detalle frame=%u fase=%u/%u medio+pasobajo=%.3f piramide+census=%.3f busqueda=%.3f "
+                       "perspectiva=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
+                       "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
+                       h.timerFrame, h.timerPhase, h.timerCount, fm[1], fm[2], fm[3], fm[4], fm[5], fm[6], fm[7], fm[8],
+                       fm[9], fm[10], fm[11], fm[12]);
+        }
         bool pair = h.timerPhase == 1;
         double *s = pair ? h.sumPair : h.sum;
         for (int i = 0; i < 4; i++) s[i] += ms[i];
@@ -615,6 +632,13 @@ static void pollTimer(Feature &h) {
                    "fases solo pintar (n=%u) pintar=%.3f salida=%.3f",
                    h.sumPairN, avg(h.sumPair, h.sumPairN, 0), avg(h.sumPair, h.sumPairN, 1), avg(h.sumPair, h.sumPairN, 2),
                    avg(h.sumPair, h.sumPairN, 3), h.sumN, avg(h.sum, h.sumN, 2), avg(h.sum, h.sumN, 3));
+            double *fp = h.famPair;
+            UINT n = h.sumPairN ? h.sumPairN : 1;
+            logmsg("media detalle (fase con busqueda, n=%u): medio+pasobajo=%.3f piramide+census=%.3f busqueda=%.3f "
+                   "perspectiva=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
+                   "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
+                   h.sumPairN, fp[1] / n, fp[2] / n, fp[3] / n, fp[4] / n, fp[5] / n, fp[6] / n, fp[7] / n, fp[8] / n,
+                   fp[9] / n, fp[10] / n, fp[11] / n, fp[12] / n);
         }
     }
     h.timerPending = false;
@@ -1059,7 +1083,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (k.reset && (++h->resetCount < 5 || h->resetCount % 120 == 0))
             logmsg("feature=%u frame=%u history reset: fresh=%u host=%u rectChanged=%u resets=%u", h->id, h->frames,
                    !h->valid, p->u("DLSSG.Reset"), memcmp(rect, h->lastRect, sizeof(rect)) != 0, h->resetCount);
-        bool timed = h->timerHeap && h->queue && !h->timerPending && (h->frames < 4 || h->frames % 61 == 0);
+        bool timed = h->timerHeap && h->queue && !h->timerPending && (h->frames < 4 || h->frames % 31 == 0);
         Images &a = *h->images;
         UINT i = h->index;
         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 0);
@@ -1121,6 +1145,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             dispatchSize(cmd, w, ht);
             uavBarrier(cmd);
         };
+        auto TS = [&](UINT q) { if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, q); };
         texState(cmd, a.half[1 - i], a.halfRead[1 - i], true);
         texState(cmd, a.lp[1 - i], a.lpRead[1 - i], true);
         if (phase == 1) {
@@ -1131,6 +1156,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             texState(cmd, a.lp[i], a.lpRead[i], false);
             run(LpBox, a.hw, a.hh);
             texState(cmd, a.lp[i], a.lpRead[i], true);
+            TS(2);
             // gris, pista del juego, piramide y census del fotograma actual
             lumState(cmd, a, i, false);
             cmd->SetPipelineState(h->pso[Luma0]);
@@ -1147,6 +1173,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             uavBarrier(cmd);
             lumState(cmd, a, i, true);
             lumState(cmd, a, 1 - i, true);
+            TS(3);
             if (!k.reset) {
                 for (int l = LEVELS - 1; l >= 0; l--) {
                     UINT iters = l >= 2 ? 2 : 1;
@@ -1161,6 +1188,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                     }
                 }
             }
+            TS(4);
             if (zpass) {   // decision de perspectiva (no depende del instante)
                 run(SelU, a.zw[0], a.zh[0]);
                 cmd->SetPipelineState(h->pso[SelBlurH]);   // grupos de 64 en fila
@@ -1171,6 +1199,8 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 uavBarrier(cmd);
             }
         }
+        else { TS(2); TS(3); TS(4); }
+        TS(5);
         // multi frame: fases que no son el instante 0.5
         if (!k.reset && count > 1 && phase * 2 != count + 1) {
             cmd->SetPipelineState(h->pso[Transport]);
@@ -1185,10 +1215,11 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 uavBarrier(cmd);
             }
         }
-        if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 2);
+        TS(6);
         if (zpass) {   // la geometria del juego llevada al instante de esta fase (con perspectiva) y su relleno
             run(ClearOcc, a.zw[0], a.zh[0]);   // ocupacion de P con la distancia en el instante t
             run(SplatOcc, a.zw[0], a.zh[0]);
+            TS(7);
             cmd->SetPipelineState(h->pso[ClearZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
@@ -1198,6 +1229,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             cmd->SetPipelineState(h->pso[SplatV]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
+            TS(8);
             cmd->SetPipelineState(h->pso[PullDown]);
             for (UINT l = 1; l < ZLEVELS; l++) {
                 dispatchZ(cmd, a, l);
@@ -1209,15 +1241,20 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 uavBarrier(cmd);
             }
         }
+        else { TS(7); TS(8); }
+        TS(9);
         run(GenVec, a.hw, a.hh);
+        TS(10);
         if (zpass) {
             run(Evid, a.ew, a.eh);
             run(AggT, a.ew, a.eh);
             run(SplatT, a.ew, a.eh);
         }
+        TS(11);
         run(ComposeA, k.w, k.h);
+        TS(12);
         if (zpass) run(ComposeB, k.w, k.h);
-        if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 3);
+        TS(13);
         if (burstNow && bu->pairs > 0) {   // LS24: cada imagen inventada, para comparar con el banco
             Slot s{};
             s.kind = SlotGen; s.pair = bu->pairs - 1; s.phase = phase; s.count = count; s.frame = h->frames;
@@ -1228,8 +1265,8 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (real && real != color) copy(cmd, real, writeState, color, readState);
         realDone = true;
         if (timed) {
-            cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 4);
-            cmd->ResolveQueryData(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 0, 5, h->timerReadback, 0);
+            cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 14);
+            cmd->ResolveQueryData(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 0, NTS, h->timerReadback, 0);
             h->timerPending = true;
             h->timerSignal = true;
             h->timerPhase = phase;

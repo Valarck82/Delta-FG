@@ -147,3 +147,7 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 - Sombra que cambia de forma (correr 34173, moto girando 34531): GEOKS/GEOKT (dejar re-iluminar donde la luz cambia solo
   en t): sin efecto hasta quitar tambien GEOC; entonces mejora la sombra que gira (620 .1227->.1206) pero rompe la
   cuadricula (5992 .0448->.0487) aun con prueba de forma. No adoptado. Haria falta seguir la sombra a mas resolucion.
+
+## 10 (medicion)
+- Igual que la 09 en imagen. provider.cpp: 15 marcas de tiempo por pareja (NTS) en vez de 5; log "gpuMs detalle" y
+  "media detalle" por familia de pases; muestreo cada 31 imagenes reales en vez de 61.
