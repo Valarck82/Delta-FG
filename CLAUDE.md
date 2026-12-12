@@ -62,6 +62,16 @@ Historial: `NOTAS_FGxx.md` y `FGxx_desde_FGyy.patch`. La versión actual es la d
   - bancos de correspondencia `corresp2.py`, `corresp3.py`, `corresp4.py`.
   - Resultados de FG27/FG28 en `herramientas/resultados/`.
 
+## Máquina de Robin: CachyOS (Arch), el juego con Proton
+- **Paquetes:**
+  `sudo pacman -S --needed base-devel python python-numpy python-scipy python-pillow directx-shader-compiler zig git p7zip`
+  (o `mingw-w64-gcc` en lugar de zig).
+- **`build.sh`:** usa `dxc` del PATH, o `DXC=/ruta/dxc`, y `zig` o `x86_64-w64-mingw32-g++` para la DLL.
+- **La DLL:** va junto al ejecutable del juego, en la carpeta `dlssg` de la instalación de NTE (la biblioteca de Steam
+  o de Heroic que use Robin). No adivinar la ruta: preguntarla o buscarla con `find`.
+- **Rutas del replay:** cambiar `/home/claude/data` y `/home/claude/runs` por carpetas del usuario (por ejemplo
+  `~/DeltaFG/datos` y `~/DeltaFG/runs`) en `herramientas/scripts` con sed.
+
 ## Estado (FG28)
 - **CORR** (correspondencia P→C única: z complejo medido donde C ve el punto, JFA + reunión, sin autoridad a > 192
   celdas) mejora las costuras del relleno (mediana 1,5 → 0,4 px; p90 13,5 → 3,4) y las del transporte de P.
