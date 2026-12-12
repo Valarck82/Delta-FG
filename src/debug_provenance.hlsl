@@ -85,7 +85,7 @@ cbuffer Parameters : register(b0) {
     float2 depthExtent;
     uint reset;
     uint inverted;
-    float nearOverFar;
+    uint featOff;    // FG17Debug2: funciones apagadas en tiempo de ejecucion (bit = apagada)
     uint transfer;
     uint cleanPair;
     uint flags;      // bit 0: hay geometria del juego para esta pareja
@@ -106,6 +106,7 @@ cbuffer Pass : register(b1) {
 #endif
 #define TIE_HINT 0.04
 
+bool FON(uint b) { return ((featOff >> b) & 1u) == 0; }   // FG17Debug2: funcion encendida
 float peak(float3 v) { return max(v.x, max(v.y, v.z)); }
 float ramp(float x, float a, float b) { return saturate((x - a) / (b - a)); }
 float phaseTime() {
@@ -984,7 +985,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     // el movimiento propio de P, a velocidad constante, se queda corto y salta)
     bool exUsed = false;
     exitHole = false;
-    if (key != 0 && !got && dot(v, v) > 64) {
+    if (key != 0 && !got && dot(v, v) > 64 && FON(7u)) {
         float2 u = v / length(v);
         float dd = 0;
         [loop] for (uint i = 1; i <= EXH_N; i++) {
@@ -1006,12 +1007,12 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             float2 v0 = unpackFlow(lvV[0][r0]), v1 = unpackFlow(lvV[0][r1]);
             float A0 = asfloat(lvA[0][r0]), A1 = asfloat(lvA[0][r1]);
             float2 c0 = x0 - (1 - A0) * v0, c1 = x1 - (1 - A1) * v1;
-#if EXH_RA
+    if (FON(9u)) {   // EXH_RA (interruptor)
             // re-anclar en el propio sitio de C (el vector de la celda es constante a trozos: la prolongacion lo amplifica
             // y salen escalones en los bordes de las rayas)
             v0 = motionLinear(c0); c0 = x0 - (1 - A0) * v0;
             v1 = motionLinear(c1); c1 = x1 - (1 - A1) * v1;
-#endif
+    }
             bool ex0 = any(c0 < EXH_B) || any(c0 > float2(size) - EXH_B);
             uint k1 = lvZ[0][r1];
             bool ok1 = all(x1 >= 0) && all(x1 < float2(size)) && k1 != 0 && (k1 & 1u) == 0;
@@ -1049,7 +1050,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             p = p2;
         }   // si no converge: el vector del relleno (vecinos de C) con su prueba de profundidad (giros: campo suave)
     }
-#if OKMV_ON
+    if (FON(5u)) {   // OKMV_ON (interruptor)
     // lo que P muestra en p tiene que haberse movido en la direccion del punto (el suelo que se acerca, algo menos por la
     // perspectiva). La rueda que lo tapaba en P va con la camara y casi no se mueve: P no vale (rueda duplicada en el tunel
     // a 4x: la profundidad de la rueda y del suelo que tapa es casi la misma)
@@ -1065,7 +1066,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             if (!(pr > OKMV_LO && pr < OKMV_HI)) okP = false;
         }
     }
-#endif
+    }
     float tn = t >= .5 ? 1.0 : 0.0;
     float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));
     if (!okC && !okP) {
@@ -1279,7 +1280,7 @@ void shEvid(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid : 
         if (k0P >= 0) { acc += int3(round((k0P == 1 ? rP : -rP) * LPP_ACCS)); cnt++; }
         // FG16: los estados (sol/sombra) solo con el salto de una sombra entera; penumbra o sombra contra sombra: no se sabe
         float Lk = lppLprev();
-        int kP = lppKabs(rP, vP, Lk), kC = lppKabs(rC, vC, Lk);
+        int kP = FON(14u) ? lppKabs(rP, vP, Lk) : lppK(rP, vP), kC = FON(14u) ? lppKabs(rC, vC, Lk) : lppK(rC, vC);
         // estado de cada imagen: lo suyo; si no, lo de la otra en el mismo sitio de la pantalla; si no, el tono claro
         float sP = kP >= 0 ? float(kP) : float(kC), sC = kC >= 0 ? float(kC) : float(kP);
         float3 bp = box3(halfP, int2(id.xy)), bc = box3(halfC, int2(id.xy));
@@ -1489,11 +1490,11 @@ bool lppApply(uint2 px, float2 x, float t, float4 gP, float4 gC, bool okP, bool 
     if (((f >> 17) & 1u) == 0) { debugReason = 2u; return false; }
     if (((f >> 16) & 1u) != 0) { debugReason = 3u; return false; }            // fuera de la zona o junto al objeto
     if (length(motionLinear(x)) <= LPP_MMIN * lppScale()) { debugReason = 4u; return false; }           // el suelo apenas resbala: la geometria vale
-    if (!lppPlane3(x) || !lppPlane3(c)) { debugReason = 5u; return false; }                             // FG16: solo sobre el plano del suelo
+    if (FON(16u) && (!lppPlane3(x) || !lppPlane3(c))) { debugReason = 5u; return false; }                             // FG16: solo sobre el plano del suelo
     float sp = lppMaskAt(x, false), sc = lppMaskAt(x, true);
     bool kp = sp >= 0, kc = sc >= 0;
     float st = (kp && kc) ? ((sp > .5) == (sc > .5) ? .5 * (sp + sc) : (t < .5 ? sp : sc)) : (kp ? sp : (kc ? sc : -1));
-    if (kp && kc && (sp > .5) != (sc > .5)) { debugReason = 6u; return false; }   // FG17 (AGREE): P y C no coinciden aqui: la luz no va quieta en pantalla
+    if (FON(13u) && kp && kc && (sp > .5) != (sc > .5)) { debugReason = 6u; return false; }   // FG17 (AGREE): P y C no coinciden aqui: la luz no va quieta en pantalla
     if (st < 0 || (st > LPP_DEC && st < 1 - LPP_DEC)) { debugReason = 7u; return false; }
     float a = lppMaskAt(p, false), b = lppMaskAt(c, true);
     bool ka = okP && a >= 0 && !lppFolAt(p), kb = okC && b >= 0 && !lppFolAt(c);
@@ -1532,17 +1533,17 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     rec[3][id.xy] = 2u;   // ya pintado (no tocar en los pases B)
     [unroll] for (uint j=0;j<5;j++) dbg[j][id.xy] = 0u;
     if (reset) { rec[3][id.xy] |= 1u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
-#if CUT_ON
+    if (FON(10u)) {   // CUT_ON (interruptor)
     // Nova14: corte de camara que el juego no avisa (giro de 90 grados de una imagen a otra, cambio de plano en una
     // cinematica): no hay nada que interpolar -> la imagen real (antes salia una mezcla rota de las dos)
     if (cut) { rec[3][id.xy] |= 2u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
-#endif
-#if MENU_ON
+    }
+    if (FON(6u)) {   // MENU_ON (interruptor)
     // Nova14: menu o pantalla completa encima del juego (la imagen limpia no coincide con la que se ve casi en ningun
     // punto de prueba): la imagen real. Las listas que se desplazan a saltos con filas iguales no se pueden interpolar
     // (la busqueda encaja la fila de al lado: manchas blancas, texto que falta)
     if (cleanPair && hudMatches <= 1) { rec[3][id.xy] |= 3u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
-#endif
+    }
     if (useHUD) {
         float3 scene = currClean.Load(int3(id.xy, 0)).rgb;
         if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { rec[3][id.xy] |= 4u << DBG_BYPASS_SHIFT; result[id.xy] = original; return; }
@@ -1572,12 +1573,12 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float4 o15 = lerp(a, b, wc);
     if (still < .02 && dot(f, f) < 4) o15 = lerp(loadP(useHUD, int2(id.xy)), loadC(useHUD, int2(id.xy)), t);
     if ((flags & 1u) == 0) { result[id.xy] = o15; rec[3][id.xy] = debugTag(2u | (5u << DBG_BYPASS_SHIFT), DBG_OPT); dbg[0][id.xy]=debugWeightPack(0,0,1,0); return; }   // sin profundidad: solo la busqueda
-#if MENU_ON
+    if (FON(6u)) {   // MENU_ON (interruptor)
     // menu o pantalla completa encima del juego: la imagen que se ve no coincide con la limpia casi en ningun punto de
     // prueba -> la profundidad y el movimiento del juego son de la escena tapada, no de lo que se ve: solo la busqueda
     // (como DeltaLS, que no usaba la geometria)
     // (Nova14: el menu ya salio arriba con la imagen real)
-#endif
+    }
     // --- geometria
     float4 gC, gP, og;
     bool okC, okP;
@@ -1624,21 +1625,21 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             float3 Lref = (okC && okP) ? lerp(LgP, LgC, t) : (okC ? LgC : LgP);
             float3 dd = lg3(Ls) - lg3(Lref);
             useS = useS && (max(dd.r, max(dd.g, dd.b)) < -SSTP_T || min(dd.r, min(dd.g, dd.b)) > SSTP_T);
-#if SSTQ_ON
+    if (FON(0u)) {   // SSTQ_ON (interruptor)
             // y en proporcion de sombra: el color que menos cambia, al menos un 35 % del que mas; el azul no mas de 1.3
             // veces el rojo (una raya amarilla que pasa: el azul casi no cambia; una blanca sobre rojo: el rojo casi no)
             float3 ad = abs(dd);
             useS = useS && min(ad.r, min(ad.g, ad.b)) > SSTQ_A * max(ad.r, max(ad.g, ad.b)) && ad.b <= SSTQ_B * ad.r;
-#endif
+    }
         }
-#if SSTS_ON
+    if (FON(2u)) {   // SSTS_ON (interruptor)
         // la busqueda (valida y de acuerdo consigo misma) dice otra luz: las rayas repetidas de un paso de cebra con la camara
         // girando enganan a la prueba de los tres sitios (en el mismo sitio de la pantalla una raya cae donde estaba otra),
         // pero la busqueda sigue a las rayas y ve que la luz no esta quieta
         if (bothS && peak(abs(lg3(Ls) - lg3(lerp(LsP, LsC, t)))) > SSTS_T) useS = false;
-#endif
+    }
         bool att = false;
-#if SSTA_ON
+    if (FON(3u)) {   // SSTA_ON (interruptor)
         {   // la luz del pixel va pegada al suelo: lo que habia aqui en C venia de x+M en P con la misma luz, y lo que habia
             // aqui en P va a C con la misma luz -> es textura (pintura que se repite), no una sombra quieta ni una que se mueve
             float2 ma = motionLinear(x), qa = x - ma;
@@ -1648,7 +1649,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             att = aC && aP && dot(ma, ma) > SSTA_MV * SSTA_MV;
             if (att) useS = false;
         }
-#endif
+    }
         // sombra que se mueve o cambia de forma (la moto gira): las fuentes del juego no estan quietas, pero en el pixel P y C
         // tienen la misma luz, la busqueda (comprobada) dice lo mismo, y el cambio respecto a las muestras del juego tiene el
         // color de una sombra (todo mas oscuro y mas azulado, o al reves al salir de ella). Una raya blanca (gris, sin tinte)
@@ -1659,10 +1660,10 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             bool dk = max(dl.r, max(dl.g, dl.b)) < -SSTB_A && dl.b - dl.r > SSTB_B;
             bool br = min(dl.r, min(dl.g, dl.b)) > SSTB_A && dl.r - dl.b > SSTB_B;
             useS = dk || br;
-#if SSTQ_ON
+    if (FON(0u)) {   // SSTQ_ON (interruptor)
             float3 adl = abs(dl);   // y con forma de sombra (una raya amarilla: el azul casi no cambia)
             useS = useS && min(adl.r, min(adl.g, adl.b)) > SSTQ_A * max(adl.r, max(adl.g, adl.b));
-#endif
+    }
         }
         difS = max(dP, dC);
         if (useS) { Lt = Ls; hasL = true; }
@@ -1694,7 +1695,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float gm = both * (1 - ramp(peak(abs(gC.rgb - gP.rgb)), GEOC_A, GEOC_B)) * (useS ? 0.0 : 1.0);
     Uraw *= 1 - gm;
     if (useS && difS > SSTD_T) Uraw = 1;   // la luz quieta comprobada (y fuerte) manda aunque la zona parezca pegada
-#if GSH_ON
+    if (FON(4u)) {   // GSH_ON (interruptor)
     // con una sola muestra del juego (franja junto a lo que se mueve: el fondo que aparece al lado del personaje), la luz
     // de la busqueda solo vale si el cambio tiene forma de sombra (los tres colores juntos y en proporcion parecida). Si
     // no, la busqueda esta leyendo otro material (el asfalto gris que sigue al personaje sobre una raya amarilla del fondo)
@@ -1705,20 +1706,20 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
                    min(ag.r, min(ag.g, ag.b)) > GSH_K * max(ag.r, max(ag.g, ag.b));
         if (oneC + oneP > 0 && max(ag.r, max(ag.g, ag.b)) > .06 && !shp) Uraw = 0;
     }
-#endif
+    }
     float singleTerm = (oneC + oneP) * (oneC * trC + oneP * trP) * sv1;
-#if EXW_ON
+    if (FON(8u)) {   // EXW_ON (interruptor)
     // lo que sale por el borde de C: la muestra de P sola no se puede comprobar; la busqueda (comprobada en las dos
     // imagenes) manda dentro de la zona (probado lo contrario, que la muestra de P mande: algo peor)
     if (exitHole && okP) singleTerm = 1;
-#endif
+    }
     storeColor(0, id.xy, og);
     storeColor(1, id.xy, relit);
     storeColor(2, id.xy, o15);
     // FG17: identidad de la superficie: en el suelo, con las dos muestras de acuerdo y sin cambio de luz seguro, la textura y la
     // forma son las de la geometria del juego (sin reiluminar ni busqueda; la luz la pone la sombra nueva). Pesos a cero ANTES
     // del suavizado de composeB, como el prototipo; texRaw no se toca (lo usan los vecinos)
-    bool geoOnly = okP && okC && peak(abs(gP.rgb - gC.rgb)) < GEO_A && trS < GEO_T && geoPlane(x);
+    bool geoOnly = FON(12u) && okP && okC && peak(abs(gP.rgb - gC.rgb)) < GEO_A && trS < GEO_T && geoPlane(x);
     if (geoOnly) Uraw = 0;
     rec[0][id.xy] = pack2(texRaw, Uraw);
     rec[1][id.xy] = geoOnly ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm), singleTerm);
@@ -1733,7 +1734,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
                        ((key & 1u) ? DBG_FILLED : 0u) | ((key == 0) ? DBG_MISSING : 0u) | (exitHole ? DBG_EXIT : 0u) | (bothS ? DBG_BOTHS : 0u);
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;
-#if SXD_ON
+    if (FON(1u)) {   // SXD_ON (interruptor)
     // la porcion de suelo de este pixel cambia de luz entre P y C (entra en una sombra o sale de ella; comparando la MISMA
     // porcion de suelo en las dos imagenes, la pintura se anula). Si la sombra va con la pantalla (la camara sigue a la
     // moto y el suelo resbala por debajo), en t esta en el estado de C si el suelo que hay en ESTE sitio de la pantalla en C
@@ -1758,8 +1759,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             if (clr && confP && agree) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = debugTag((rec[3][id.xy] & ~7u) | 2u, DBG_SXD); aPaint = sxC ? gC : gP; aPainted = true; }
         }
     }
-#endif
-#if LPP_ON
+    }
+    if (FON(11u)) {   // LPP_ON (interruptor)
     {
         float4 lo;
         uint debugLppKind, debugReason;
@@ -1772,7 +1773,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             if (aPainted) lppD[id.xy] = asuint(peak(abs(lo.rgb - aPaint.rgb)));
         }
     }
-#endif
+    }
 }
 // pase B: textura comparada en 5x5 -> peso de la busqueda donde la geometria no explica lo que se ve; pesos suavizados
 // 3x3 y mezcla final. Todo en memoria compartida (bloque 8x8 con 3 pixeles de margen).
@@ -1859,7 +1860,7 @@ void shMin(uint3 id : SV_DispatchThreadID) {
     [unroll] for (int dy = -2; dy <= 2; dy++)
         [unroll] for (int dx = -2; dx <= 2; dx++)
             s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
-    if (s / 25 >= LPP_MINCH) {
+    if (s / 25 >= LPP_MINCH || !FON(15u)) {
         result[id.xy] = lc;
         uint meta = rec[3][id.xy];
         uint kind = (meta >> DBG_LPP_SHIFT) & 3u;

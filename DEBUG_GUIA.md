@@ -99,3 +99,10 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 - Los pases normales se mantienen separados; el proveedor reserva cinco texturas R32_UINT adicionales para la instrumentación (70.3125 MiB nominales a 1440p). No se cambia la cola gráfica ni el formato de la captura.
 - No se ha compilado la DLL con DXC ni probado en D3D12/Proton/NTE en este entorno. La traducción CPU no equivale a una validación de GPU. El emulador de control calcula el historial de LPP con su propia preparación sintética, no simula toda la secuencia temporal del juego. No es una certificación de ausencia de regresiones.
 - La build de calidad original de Claude sigue protegida. Este paquete es solo para diagnóstico.
+
+## FG17Debug2 (9 dic 2026)
+- Interruptores en tiempo de ejecucion: carpeta `DeltaFG_interruptores` junto a la DLL (ver su LEEME.txt). 17 funciones.
+  Mascara 0 = FG17 bit a bit (replay CPU). La mascara se guarda en cada captura (constants, palabra 11, antes nearOverFar sin uso).
+- Captura de intermedios con `INTERMEDIOS.on` + tecla 9: 14 buffers internos de una pareja (decisiones rec0-3, colores candidatos,
+  geometria lvZ/lvV/lvA, vector de la busqueda, estados de sombra shK/shF, confianza trT). Permiten comparar pase a pase con el replay CPU.
+- Sin cambios de calidad: ninguna variante del Bloque 2 (camara 3D) entra porque todas tienen regresiones conocidas.

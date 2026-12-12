@@ -4,7 +4,7 @@
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaFG17Debug"
+#define LS_NAME "DeltaFG17Debug2"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -273,9 +273,15 @@ static bool sidePath(const char *name, wchar_t *path) {
     return true;
 }
 constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 25;   // Nova13: 5 parejas (la primera es la imagen anterior, sin inventada): capturas mas pequenas   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
-enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4 };
+enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4, SlotInter = 5 };
+// FG17Debug2: interruptores en tiempo de ejecucion (carpeta DeltaFG_interruptores junto a la DLL: NOMBRE.off apaga la funcion)
+static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV", "MENU", "EXH", "EXW", "EXHRA", "CUT", "LPP", "GEOPLT", "AGREE", "KABS", "MINCH", "LPPPLANO"};
+static UINT gFeatOff = 0;
+static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
+static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT"};
+constexpr UINT nInter = 14;
 struct Slot {
-    UINT kind, pair, phase, count, frame, reset, clean;
+    UINT kind, pair, phase, count, frame, reset, clean, aux;
     UINT x0, y0, w, h;   // recorte en la imagen de origen
     UINT tw, th;         // tamano de la imagen de origen
     DXGI_FORMAT format;
@@ -747,6 +753,23 @@ static void debugToggle() {
     }
     keyWas=keyNow; sixWas=sixNow;
 }
+static bool sidePath(const char *name, wchar_t *path);
+static void logmsg(const char *fmt, ...);
+static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 30 imagenes reales)
+    static UINT tick = 0;
+    if (tick++ % 30) return;
+    UINT off = 0; wchar_t path[MAX_PATH]; char name[96];
+    for (UINT b = 0; b < sizeof(gFeatNames) / sizeof(gFeatNames[0]); b++) {
+        snprintf(name, sizeof(name), "DeltaFG_interruptores\\%s.off", gFeatNames[b]);
+        if (sidePath(name, path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) off |= 1u << b;
+    }
+    bool inter = sidePath("DeltaFG_interruptores\\INTERMEDIOS.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    if (off != gFeatOff || inter != gInter || tick == 1) {
+        char list[512] = ""; for (UINT b = 0; b < sizeof(gFeatNames) / sizeof(gFeatNames[0]); b++) if (off >> b & 1u) { strcat(list, " "); strcat(list, gFeatNames[b]); }
+        logmsg("interruptores: apagadas:%s (mascara %05x); intermedios en la captura: %s", off ? list : " ninguna", off, inter ? "si" : "no");
+    }
+    gFeatOff = off; gInter = inter;
+}
 static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) {
     UINT W = UINT(cd.Width), H = cd.Height;
     static bool keyWas = false, key8Was = false;
@@ -782,6 +805,9 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         if (!h.burst) return;
     }
     Burst &b = *h.burst;
+    static bool allocInter = false;   // FG17Debug2: el buffer se reserva otra vez si cambia INTERMEDIOS.on
+    if (b.rb && allocInter != gInter) { drop(b.rb); drop(b.fence); }
+    allocInter = gInter;
     bool fresh = !b.rb;   // Nova04: la primera vez se reserva la memoria (puede dar un tiron); despues empieza enseguida
     if (!b.rb) {
         // LS19: la pantalla entera con el formato de la imagen, por cada hueco (real, movimiento, profundidad)
@@ -796,10 +822,11 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         h.device->GetCopyableFootprints(&c, 0, 1, 0, &fp, &rows, &rowBytes, &one);
         if (!one || one == UINT64(-1)) one = UINT64(W) * H * 8;
         // LS24: real, movimiento, profundidad y las inventadas de cada pareja; con mas inventadas, menos parejas
-        UINT per = 4 + (count ? count : 1);   // Nova05: + la imagen real con HUD (para ver menus y HUD)
+        UINT per = 4 + (count ? count : 1) + (gInter ? nInter : 0);   // Nova05: + la imagen real con HUD; FG17Debug2: + intermedios
         b.maxPairs = capBudget / per;
         if (b.maxPairs > capPairs) b.maxPairs = capPairs;
         if (b.maxPairs < 3) b.maxPairs = 3;
+        if (gInter) b.maxPairs = 2;   // FG17Debug2: imagen anterior + 1 pareja con intermedios (memoria de lectura ~0.56 GB)
         UINT slots = b.maxPairs * per;
         b.size = (one + 1024) * slots;
         D3D12_RESOURCE_DESC d{};
@@ -873,7 +900,7 @@ static void burstCopy(Feature &h, Cmd *cmd, Tex *src, State st, float sx, float 
     b.slot[b.n++] = s;
 }
 static void burstWrite(Burst &b, const BYTE *base) {
-    static const char *kinds[] = {"real", "movimiento", "inventada", "real_hud", "profundidad"};
+    static const char *kinds[] = {"real", "movimiento", "inventada", "real_hud", "profundidad", "intermedio"};
     char name[96];
     wchar_t path[MAX_PATH];
     snprintf(name, sizeof(name), "DeltaLS_rafaga_%u.txt", b.session);
@@ -892,8 +919,9 @@ static void burstWrite(Burst &b, const BYTE *base) {
         const Slot &s = b.slot[j];
         UINT bpp = s.w ? UINT(s.rowBytes / s.w) : 0;
         snprintf(name, sizeof(name), "DeltaLS_rafaga_%u_%02u.raw", b.session, j);
+        char kn[48]; if (s.kind == SlotInter) snprintf(kn, sizeof(kn), "inter_%s", gInterNames[s.aux % nInter]); else snprintf(kn, sizeof(kn), "%s", kinds[s.kind]);
         fprintf(head, "slot %u kind=%s pair=%u phase=%u count=%u frame=%u reset=%u clean=%u format=%d bpp=%u size=%ux%u crop=%u,%u,%u,%u file=%s\n",
-                j, kinds[s.kind], s.pair, s.phase, s.count, s.frame, s.reset, s.clean, int(s.format), bpp, s.tw, s.th, s.x0,
+                j, kn, s.pair, s.phase, s.count, s.frame, s.reset, s.clean, int(s.format), bpp, s.tw, s.th, s.x0,
                 s.y0, s.w, s.h, name);
         FILE *out = sidePath(name, path) ? _wfopen(path, L"wb") : nullptr;
         if (!out || !bpp) { if (out) fclose(out); continue; }
@@ -1176,6 +1204,8 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         const bool paramsChanged = h->lastParams && (k.mx != h->lastMx || k.my != h->lastMy || k.dw != h->lastDw || k.dh != h->lastDh || k.inverted != h->lastInv);
         k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect)) || (phase == 1 && paramsChanged);
         k.transfer = format(cd.Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT ? 0 : (p->u("DLSSG.ColorBuffersHDR") ? 2 : 1);
+        if (phase == 1) featPoll();
+        memcpy(&k.ratio, &gFeatOff, sizeof(UINT));   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
     }
     if (enabled && phase > 1) {
         if (memcmp(rect, h->groupRect, sizeof(rect))) return h->reject("subrect changed inside real frame");
@@ -1430,6 +1460,14 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             s.kind = SlotGen; s.pair = bu->pairs - 1; s.phase = phase; s.count = count; s.frame = h->frames;
             s.reset = k.reset; s.clean = useClean;
             burstCopy(*h, cmd, a.output, writeState, 1.f, 1.f, k.w, k.h, s);
+            if (gInter && k.flags) {   // FG17Debug2: buffers intermedios de esta pareja (despues de composeB/shMin)
+                Tex *it[nInter] = {a.rec[0], a.rec[1], a.rec[2], a.rec[3], a.col[0], a.col[2], a.col[4], a.lz[0], a.lv[0], a.la[0], a.vecH, a.sh[0], a.sh[6], a.trT};
+                for (UINT j = 0; j < nInter; j++) {
+                    auto td = it[j]->GetDesc();
+                    s.kind = SlotInter; s.aux = j;
+                    burstCopy(*h, cmd, it[j], writeState, float(td.Width) / k.w, float(td.Height) / k.h, k.w, k.h, s);
+                }
+            }
         }
         // Key 9 saved the uncolored output above. Only the displayed generated frame is recolored.
         if (gDebugProvenance) {

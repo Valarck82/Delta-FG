@@ -1,3 +1,6 @@
+DeltaFG17Debug2 = FG17Debug + interruptores en tiempo de ejecucion + captura de intermedios. Leer DEBUG_GUIA.md (final) y DeltaFG_interruptores/LEEME.txt.
+Compilar: bash build.sh  ->  DeltaFG17Debug2/dlssg/nvngx_dlssg.dll + carpeta DeltaFG_interruptores (copiar ambas a la carpeta custom de OptiScaler).
+
 Delta FG 17 Debug: leer DEBUG_GUIA.md antes de usar.
 Tecla 7 ON/OFF; tecla 6 siguiente vista; Mayus+6 anterior; 9 captura RAW sin overlay.
 Compilar con bash build.sh. DLL en DeltaFG17Debug/dlssg/nvngx_dlssg.dll.

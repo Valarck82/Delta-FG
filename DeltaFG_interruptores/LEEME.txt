@@ -1,0 +1,29 @@
+DeltaFG17Debug2 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
+
+Esta carpeta debe estar JUNTO a nvngx_dlssg.dll (build.sh la copia a dlssg/).
+Para APAGAR una funcion, crea aqui un archivo vacio NOMBRE.off. Para encenderla, borralo o renombralo.
+Sin archivos .off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug2.log) apunta cada cambio
+("interruptores: apagadas: ...") y cada captura guarda la mascara en su manifiesto (constants, palabra 11).
+
+  SSTQ      luz quieta solo con forma de sombra
+  SXD       muestra del estado de sombra correcto al entrar/salir de una sombra (pintado directo)
+  SSTS      luz quieta vetada si la busqueda (valida) dice otra luz
+  SSTA      luz quieta vetada si la luz va pegada al suelo (paso de cebra)
+  GSH       con una sola muestra, re-iluminar solo con forma de sombra
+  OKMV      P no vale si no se movia como el punto (rueda duplicada)
+  MENU      menu a pantalla completa -> imagen real
+  EXH       hueco que sale por el borde: prolongar el desplazamiento a P
+  EXW       en lo que sale por el borde manda la busqueda
+  EXHRA     re-anclaje de los vecinos de EXH
+  CUT       corte de camara -> imagen real   (apagarlo solo para diagnostico)
+  LPP       sombra nueva (luz pegada a la pantalla) completa
+  GEOPLT    geometria pura en el suelo (FG17)
+  AGREE     LPP vetado si P y C no coinciden (FG17)
+  KABS      estados de sombra con el salto de una sombra entera (FG16); apagado = criterio relativo
+  MINCH     LPP solo si cambia como una sombra entera (FG16); apagado = sin minimo
+  LPPPLANO  LPP solo sobre el plano del suelo (FG16)
+
+Captura de intermedios: crea INTERMEDIOS.on y pulsa 9. La rafaga guarda la imagen anterior y UNA pareja con, ademas,
+14 buffers internos (rec0-3, colores geometria/reiluminada/busqueda, lvZ/lvV/lvA, vecH, shK, shF, trT) en .raw
+(R32_UINT). Reserva ~0.56 GB de memoria de lectura: quitar el archivo cuando no se use.
+Procedimiento recomendado: misma escena, una captura con todo encendido y una por cada funcion apagada (de una en una).

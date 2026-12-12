@@ -50,7 +50,7 @@ passes=(
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
 )
-name=DeltaFG17Debug
+name=DeltaFG17Debug2
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
@@ -74,6 +74,7 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
     "${compiler[@]}" -std=c++17 -O2 -shared -fno-exceptions -fno-rtti -s -DLS_NAME="\"$name\"" provider.cpp -ld3d12 -ldxguid -luser32 -o nvngx_dlssg.dll
     mkdir -p "$here/$name/dlssg"
     cp nvngx_dlssg.dll "$here/$name/dlssg/"
+    mkdir -p "$here/$name/dlssg/DeltaFG_interruptores" && cp "$here/DeltaFG_interruptores/LEEME.txt" "$here/$name/dlssg/DeltaFG_interruptores/"
 )
 rm -rf -- "$tmp"
 printf "DLL lista: %s\n" "$here/$name/dlssg/nvngx_dlssg.dll"
