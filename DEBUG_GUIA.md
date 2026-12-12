@@ -119,3 +119,7 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 
 - Interruptor nuevo `SXDSUAVE` (bit 19). Con él apagado la salida es FG17Debug3 exacta (CPU, ráfaga 15591).
 - SXD guarda en composeA gP, gC y su decisión en `col[3]`/`col[5]` (libres con imagen codificada) y se funde en composeB: donante por mayoría 9x9, peso smoothstep(.2, 1, fracción pintada 9x9). En la vista de procedencia sigue saliendo amarillo (SXD) donde su peso es > .5.
+
+## FG17Debug5 (10 dic 2026)
+
+- Interruptores de ablación: `RELIT` (20, relit = og), `GAIN` (21, ganancia 1), `WB` (22, wb sin lightChg), `SST` (23, useS = false), `LTOPT` (24, ganancia 1 salvo con useS). Todos encendidos = Debug4 exacta.

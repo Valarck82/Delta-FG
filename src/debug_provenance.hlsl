@@ -1674,6 +1674,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     }
         }
         difS = max(dP, dC);
+        if (!FON(23u)) useS = false;   // FG17Debug5 (SST.off): sin sustitucion por la luz quieta
         if (useS) { Lt = Ls; hasL = true; }
     }
     float3 nC = (gC.rgb + .03) / (LgC + .03), nP = (gP.rgb + .03) / (LgP + .03);
@@ -1685,11 +1686,13 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // FG17Debug3 (FRANJA): la luz cambio sobre la superficie (P y C de la geometria validos) y el donante de C esta en el
     // plano del suelo (la superficie que ocupa x en el instante t; no la profundidad de C en x)
     if (transfer != 0) col[1][id.xy] = f32tof16((okP && okC) ? lightChg : 0.0) | ((okC && lppPlane3(c)) ? 0x10000u : 0u);
-    float wb = both * (t + lightChg * (wl - t)) + oneC;
+    float wb = both * (t + (FON(22u) ? lightChg : 0.0) * (wl - t)) + oneC;   // FG17Debug5 (WB.off): sin eleccion por la luz
     float4 gbase = lerp(gP, gC, wb);
     float3 Lb = lerp(LgP, LgC, wb);
     float3 gain = clamp((Lt + .03) / (Lb + .03), 1 / GMAX, GMAX);
+    if (!FON(21u) || (!FON(24u) && !useS)) gain = 1;   // FG17Debug5 (GAIN.off; LTOPT.off: la luz optica no re-ilumina)
     float4 relit = float4(gbase.rgb * gain, gbase.a);
+    if (!FON(20u)) relit = og;   // FG17Debug5 (RELIT.off): geometria pura
     // --- confianza: la zona que cubre el pixel, y la de donde salen las muestras geometricas
     float trust = trustAt(x);
     float trC = trustCAt(c), trP = trustPAt(p);

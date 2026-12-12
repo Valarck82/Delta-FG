@@ -1,8 +1,8 @@
-DeltaFG17Debug4 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
+DeltaFG17Debug5 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
 
 Esta carpeta debe estar JUNTO a nvngx_dlssg.dll (build.sh la copia a dlssg/).
 Para APAGAR una funcion, crea aqui un archivo vacio NOMBRE.off. Para encenderla, borralo o renombralo.
-Sin archivos .off = FG17Debug4 (FG17 + FRANJA + FOLPLANO + SXDSUAVE); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug4.log) apunta cada cambio
+Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ablacion encendidos = como FG17); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug5.log) apunta cada cambio
 ("interruptores: apagadas: ...") y cada captura guarda la mascara en su manifiesto (constants, palabra 11).
 
   SSTQ      luz quieta solo con forma de sombra
@@ -27,6 +27,12 @@ Sin archivos .off = FG17Debug4 (FG17 + FRANJA + FOLPLANO + SXDSUAVE); con FRANJA
   FOLPLANO  (Debug3) el suelo nunca cuenta como 'objeto que va con la camara' (vistas 25/26; menos exclusion en 15/16)
   SXDSUAVE  (Debug4) SXD sin costuras: el donante (P o C) por mayoria en 9x9 y fundido de ~4 px en el borde de lo que
             pinta, en vez de elegir pixel a pixel con corte duro. Apagado = SXD como en la Debug3. Solo SDR.
+  Ablaciones del relit (Debug5; encendidos = FG17; solo para diagnostico):
+  RELIT     apagado: relit = geometria pura (vista 19)
+  GAIN      apagado: mismos donantes del relit, ganancia 1 (sin re-iluminar)
+  WB        apagado: el relit no elige donante por la luz (la validez geometrica igual)
+  SST       apagado: la luz quieta en pantalla (useS, SST1 y SST2) nunca sustituye a la luz optica
+  LTOPT     apagado: la luz optica no re-ilumina la geometria (solo re-ilumina la luz quieta)
 
 Carpeta Interruptores_disponibles (junto a esta): un archivo vacio por interruptor. Para apagar uno, copialo aqui;
 para encenderlo, borralo de aqui. INTERMEDIOS.on se copia igual (activa la captura de intermedios).
