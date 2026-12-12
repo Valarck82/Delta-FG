@@ -1,4 +1,4 @@
-// DeltaNova03: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova04: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -677,6 +677,8 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define NEAR 0.60      // o lo de delante sobre el fondo
 #define SC_T 0.12      // la busqueda coincide consigo misma en grande (log)
 #define SCF_T 0.08     // o a resolucion completa
+#define SSTB_A 0.10     // sombra con tinte: todo al menos un 10 % mas oscuro (log)
+#define SSTB_B 0.20     // y el azul baja al menos un 20 % menos que el rojo (log)
 #define SILHS_T 0.04   // busqueda comprobada a resolucion completa (para cuando las muestras del juego no coinciden)
 #define GMAX 4.0
 #define STEX 0.5
@@ -969,6 +971,17 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         float dP = okP ? peak(abs(lg3(Ls) - lg3(LgP))) : 0, dC = okC ? peak(abs(lg3(Ls) - lg3(LgC))) : 0;
         float dG = peak(abs(lg3(Ls) - lg3(lerp(LgP, LgC, t))));
         useS = cX && ((okC && okP && cP && cC && dG > .06) || (okC && !okP && cC && dC > .06) || (okP && !okC && cP && dP > .06));
+        // sombra que se mueve o cambia de forma (la moto gira): las fuentes del juego no estan quietas, pero en el pixel P y C
+        // tienen la misma luz, la busqueda (comprobada) dice lo mismo, y el cambio respecto a las muestras del juego tiene el
+        // color de una sombra (todo mas oscuro y mas azulado, o al reves al salir de ella). Una raya blanca (gris, sin tinte)
+        // o amarilla (el azul no baja) no lo cumple
+        if (!useS && cX && okC && okP && vC && vP && peak(abs(lg3(LsP) - lg3(LsC))) < SST_T &&
+            peak(abs(lg3(lerp(LsP, LsC, t)) - lg3(Ls))) < SST_T) {
+            float3 dl = lg3(Ls) - lg3(lerp(LgP, LgC, t));
+            bool dk = max(dl.r, max(dl.g, dl.b)) < -SSTB_A && dl.b - dl.r > SSTB_B;
+            bool br = min(dl.r, min(dl.g, dl.b)) > SSTB_A && dl.r - dl.b > SSTB_B;
+            useS = dk || br;
+        }
         difS = max(dP, dC);
         if (useS) { Lt = Ls; hasL = true; }
     }

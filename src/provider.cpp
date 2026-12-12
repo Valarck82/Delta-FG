@@ -1,10 +1,10 @@
-// DeltaNova03: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaNova04: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaNova03"
+#define LS_NAME "DeltaNova04"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -622,21 +622,33 @@ static void pollTimer(Feature &h) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // LS11: rafaga. El archivo DeltaFG_captura.txt (se mira cada 30 evaluaciones) la arranca.
+// Nova04: tambien la tecla 9 (la de arriba o la del teclado numerico), al pulsarla.
 static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) {
     UINT W = UINT(cd.Width), H = cd.Height;
-    if (h.burst && (h.burst->armed || h.burst->recording || h.burst->done || h.burst->thread)) return;
-    static UINT tick = 0;
-    if (++tick % 30) return;
-    wchar_t trig[MAX_PATH];
-    if (!sidePath("DeltaFG_captura.txt", trig) || GetFileAttributesW(trig) == INVALID_FILE_ATTRIBUTES) return;
-    wchar_t doneName[MAX_PATH];
-    if (!sidePath("DeltaFG_captura_hecha.txt", doneName) || !MoveFileExW(trig, doneName, MOVEFILE_REPLACE_EXISTING))
-        DeleteFileW(trig);
+    static bool keyWas = false;
+    bool keyNow = (GetAsyncKeyState('9') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD9) & 0x8000);
+    bool keyHit = keyNow && !keyWas;
+    keyWas = keyNow;
+    if (h.burst && (h.burst->armed || h.burst->recording || h.burst->done || h.burst->thread)) {
+        if (keyHit) logmsg("captura: tecla 9 ignorada (aun se esta haciendo o escribiendo la anterior)");
+        return;
+    }
+    if (!keyHit) {
+        static UINT tick = 0;
+        if (++tick % 30) return;
+        wchar_t trig[MAX_PATH];
+        if (!sidePath("DeltaFG_captura.txt", trig) || GetFileAttributesW(trig) == INVALID_FILE_ATTRIBUTES) return;
+        wchar_t doneName[MAX_PATH];
+        if (!sidePath("DeltaFG_captura_hecha.txt", doneName) || !MoveFileExW(trig, doneName, MOVEFILE_REPLACE_EXISTING))
+            DeleteFileW(trig);
+    } else
+        logmsg("captura: tecla 9");
     if (!h.burst) {
         h.burst = new (std::nothrow) Burst;
         if (!h.burst) return;
     }
     Burst &b = *h.burst;
+    bool fresh = !b.rb;   // Nova04: la primera vez se reserva la memoria (puede dar un tiron); despues empieza enseguida
     if (!b.rb) {
         // LS19: la pantalla entera con el formato de la imagen, por cada hueco (real, movimiento, profundidad)
         D3D12_RESOURCE_DESC c = cd;
@@ -674,12 +686,12 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
     }
     b.session = UINT(GetTickCount64() / 1000 % 1000000);
     b.armed = true;
-    b.wait = capWait;   // la reserva puede dar un tiron: se espera a que la camara siga normal
+    b.wait = fresh ? capWait : 1;   // la reserva puede dar un tiron: se espera a que la camara siga normal
     b.pairs = b.n = 0;
     b.used = 0;
     b.failed = b.full = false;
     logmsg("captura: rafaga %u preparada (%llu MB); empieza en %u imagenes reales", b.session,
-           (unsigned long long)(b.size >> 20), capWait);
+           (unsigned long long)(b.size >> 20), b.wait);
 }
 // copia un recorte de src (pantalla x0..x1, y0..y1 en px de pantalla, escalado al tamano de src) al buffer
 static void burstCopy(Feature &h, Cmd *cmd, Tex *src, State st, float sx, float sy, UINT W, UINT H, Slot s) {

@@ -1,3 +1,17 @@
+# DeltaNova04 — notas
+
+Base: DeltaNova03. Cambios:
+1. Huecos claros dentro de la sombra de la moto cuando gira (la sombra se mueve y cambia de forma en pantalla; la prueba
+   de luz quieta fallaba en las fuentes del juego y quedaba el suelo iluminado). Ahora, si en el pixel P y C tienen la
+   misma luz, la busqueda comprobada dice lo mismo, y el cambio respecto a las muestras del juego tiene el color de una
+   sombra (todo mas oscuro y mas azulado; o al reves al salir de ella), es sombra. Raya blanca (gris) o amarilla (el azul
+   no baja) no lo cumplen. Sin exigir lo de la busqueda empeoraba en barrotes (sombras periodicas); asi es neutro en el
+   banco y limpia la rafaga 620 (2x y 4x).
+   Probado y no adoptado: luz que se mueve con el vector de la busqueda (no arregla y empeora c60).
+2. Captura con la tecla 9 (antes solo con el archivo). Despues de la primera, empieza en la imagen siguiente.
+Pendiente: sombra sobre superficies pintadas (carril rojo, zona amarilla, letras y flechas blancas): se rompe y rasga
+las marcas (video del usuario). Hace falta su rafaga.
+
 # DeltaNova03 — notas
 
 Base: DeltaNova02 (el usuario la vio como la que menos problemas ha dado). Le quedaba un "garbling" alrededor de la
