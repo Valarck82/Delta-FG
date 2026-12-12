@@ -58,7 +58,7 @@ passes=(
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
 )
-name=DeltaFG25
+name=DeltaFG26
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
@@ -94,7 +94,7 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
     for f in SSTQ SXD SSTS SSTA GSH OKMV MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FRANJA FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES OCLU HOLESGEO HOLESEXIT SXDLUZ OPTID ZIDENT BIDIR PROPC OKMV2 COMPB2 PDELANTE PBORDE PCAJA PHUECO PACEL IDHUECO VALOPT COVP OCUPA GEOLUZ; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
     : > "$here/$name/dlssg/Interruptores_disponibles/INTERMEDIOS.on"
     for f in LPP IDC BORDEID LUZEXACTA; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.on"; done
-    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
+    for f in SOURCECACHE LUZ24 HUD24 C1 LUZSUAVE VELP HUECO24 UNILAT LUZT; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done   # FG23c: solo proveedor   # FG22: apagados por defecto
     mkdir -p "$here/$name/dlssg/DeltaFG_interruptores" && : > "$here/$name/dlssg/DeltaFG_interruptores/FRANJA.off"   # FG22: prueba comparable
 )
 rm -rf -- "$tmp"

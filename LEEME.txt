@@ -1,3 +1,11 @@
+DeltaFG26 = DeltaFG25 + autoridad geometrica (bloque B) + bloque A. Detalle: NOTAS_FG26.md.
+- Duplicados transparentes junto a las ruedas en la vista lateral: eran zonas que solo ve una imagen (el suelo pasa a
+  ~350 px por imagen y la moto casi no se mueve). VELP lleva P con la velocidad real de su superficie (medida en lo que C
+  ve) y UNILAT impide que la busqueda devuelva lo que la geometria rechazo en esas zonas.
+- Interruptores: VELP.off, UNILAT.off, HUECO24.off, LUZT.off (con los cuatro, igual que FG25). Log: DeltaFG26.log.
+Medir en el juego: vista lateral a velocidad (las dos ruedas y el borde de la moto), un guardarrail/barrotes, la vista
+trasera de siempre (neumatico trasero y sombra) y el coste del pase de splat (transporte de P).
+
 DeltaFG25 = DeltaFG24 + reorganizacion neutral (misma imagen) + dos mejoras pequenas de calidad con interruptor.
 - Candidatos de LUZ24 ponderados (LUZSUAVE.off para quitarlo): bordes y estabilidad algo mejores en el banco.
 - C1 (C1.off para quitarlo): la optica vetada no vuelve por el suavizado; cambio casi invisible.

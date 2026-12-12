@@ -325,6 +325,7 @@ static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
 static bool gSrcCache = true;   // FG23c: SOURCECACHE.off (solo proveedor)
 static bool gLuz24 = true, gHud24 = true;   // FG24: LUZ24.off / HUD24.off (flags bits 1 y 2)
 static bool gLuzExacta = false, gC1 = true, gLuzSuave = true;   // FG25: LUZEXACTA.on, C1.off, LUZSUAVE.off (flags bits 3, 4, 5)
+static bool gVelp = true, gHueco24 = true, gUnilat = true, gLuzT = true;   // FG26: VELP.off, HUECO24.off, UNILAT.off, LUZT.off (flags bits 6-9)
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
 constexpr UINT nInter = 15;
@@ -933,6 +934,14 @@ static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 
     if (lx != gLuzExacta || c1 != gC1 || ls != gLuzSuave || tick == 1)
         logmsg("FG25: candidatos ponderados (LUZSUAVE): %s; inner con veto (C1): %s; inversa exacta (LUZEXACTA): %s", ls ? "si" : "no", c1 ? "si" : "no", lx ? "si (LUZEXACTA.on)" : "no");
     gLuzExacta = lx; gC1 = c1; gLuzSuave = ls;
+    bool vp = !(sidePath("DeltaFG_interruptores\\VELP.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    bool hu = !(sidePath("DeltaFG_interruptores\\HUECO24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    bool un = !(sidePath("DeltaFG_interruptores\\UNILAT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    bool lt = !(sidePath("DeltaFG_interruptores\\LUZT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    if (vp != gVelp || hu != gHueco24 || un != gUnilat || lt != gLuzT || tick == 1)
+        logmsg("FG26: velocidad de P calibrada por su superficie (VELP): %s; donante de un solo lado sin busqueda (UNILAT): %s; LUZ24 fuera del relleno (HUECO24): %s; mezcla en t continua (LUZT): %s",
+               vp ? "si" : "no", un ? "si" : "no", hu ? "si" : "no", lt ? "si" : "no");
+    gVelp = vp; gHueco24 = hu; gUnilat = un; gLuzT = lt;
     if (sca != gSrcCache || tick == 1)
         logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
     gSrcCache = sca;
@@ -1438,7 +1447,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
-        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u);   // FG24/FG25: bits 1-5 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
+        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
             // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
@@ -1499,7 +1508,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
-        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u);   // FG24/FG25: bits 1-5 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off
+        k.flags = (zpass ? 1u : 0u) | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gLuzExacta ? 8u : 0u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) | (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u);   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
         cmd->SetComputeRootSignature(h->root);
         cmd->SetDescriptorHeaps(1, &a.heap);
         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();

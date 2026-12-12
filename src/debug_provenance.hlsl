@@ -726,6 +726,59 @@ void splatZ(uint3 id : SV_DispatchThreadID) {
     }
 #endif
 }
+// FG26 (VELP): la velocidad con la que se lleva P hacia t es la de SU superficie entre P y C, medida en los puntos de esa
+// superficie que C si ve (sus escritores de C: desplazamiento real P->C), no la de P-1->P por la razon de tiempos. En NTE
+// (45957, vista lateral a 176 km/h) el suelo se movio P-1->P un 25-37 % mas que P->C: con la recta de P el fondo que
+// la rueda descubre no llegaba a su hueco (relleno y OCUPA: arco translucido con la forma de la rueda) y la busqueda de
+// aceleracion (PACEL) mandaba suelo cercano x2,25 al otro lado (rayas a la derecha de la rueda trasera). Calibra la
+// razon lambda = |P->C| / (kr |P-1->P|) con los vecinos certificados de la misma superficie y el mismo modelo de
+// movimiento (5x5); si no hay, caminando por la recta del movimiento a los dos lados hasta el primero (sin cruzar otra
+// superficie). Si los vecinos que C ve no siguen la recta ni calibrada (giro, cambio de sentido), no se transporta.
+// Sin calibracion: como FG25. Interruptor: flags bit 6 (VELP.off).
+#define VELP_N 48       // pasos de la caminata por cada lado
+#define VELP_ST 10.0    // px de pantalla por paso (hasta 480 px)
+#if FG21_I64
+float velpWalk(float2 sq, float cPq, float2 m, float lm, float kr, uint2 R, out bool found) {
+    float2 u = m / lm;
+    float wsum = 0, lw = 0;
+    [unroll] for (int sd = 0; sd < 2; sd++) {
+        float2 du = sd == 0 ? u : -u;
+        [loop] for (uint i = 1; i <= VELP_N; i++) {
+            float2 sn = sq + du * (float(i) * VELP_ST);
+            if (any(sn < 0) || any(sn >= float2(size))) break;
+            float cn = closeness(prevDepth, sn);
+            if (abs(cn - cPq) > 2 * ZSEP * cPq) break;   // otra superficie en medio: no se mira a traves
+            uint2 n = gridCell(sn, R);
+            uint64_t c2 = covP[n.y * R.x + n.x];
+            if (c2 == 0) continue;
+            float cOn = asfloat(uint(c2 >> 32));
+            if (FON2(13u) ? !(abs(cn - cOn) <= ZSEP * cn) : !(cn >= cOn / BD_IDR && cn <= cOn * BD_IDR)) continue;
+            float2 mn = prevMotionAt(sn);
+            if (length(mn - m) >= 2 + .25 * lm) break;   // otro modelo de movimiento: no calibra
+            uint ri = uint(c2 & 0xffffffffu);
+            float2 vr, sCr;
+            uint k2;
+            float br;
+            source(int2(ri % R.x, ri / R.x), R, vr, k2, br, sCr);
+            float2 km = kr * mn;
+            float kk = dot(km, km);
+            if (kk < 64.0) break;
+            float ln = dot(vr, km) / kk;
+            if (length(vr - ln * km) < 2 + .15 * length(vr)) { float w = 1 / (float(i) * VELP_ST); lw += w * ln; wsum += w; }
+            break;
+        }
+    }
+    found = wsum > 0;
+    return found ? lw / wsum : 1.0;
+}
+#endif
+// factor de velocidad del propietario de P. Con VELP, bits 23-29: 0..8 sin calibrar (aceleracion PACEL 1 + n/4);
+// 9..127 calibrado: lambda = 2^((n - 73) / 32), de 1/4 a 3,2 (paso 2,2 %)
+float velpF(uint lo) {
+    if ((flags & 64u) != 0) return 1 + float((lo >> 23) & 63u) / 16;
+    uint n = (lo >> 23) & 127u;
+    return n < 9u ? 1 + float(n) / 4 : exp(float(int(n) - 73) * (0.693147181 / 32));
+}
 #if FG21_I64
 // FG21: transporte de una celda q de P hacia el instante t con su movimiento propio (P->P-1), velocidad constante.
 // Solo si C no la representa (mapa de cobertura en P, identidad por la razon de cercanias). La velocidad es una hipotesis:
@@ -748,6 +801,9 @@ void transportP(int2 q, uint2 R) {
     float lm = length(m);
     uint nS = 0, nA = 0, nGood = 0, nBad = 0, nR = 0;
     float rsum = 0;
+    bool velp = (flags & 64u) == 0;   // FG26 (VELP)
+    float lsum = 0;
+    uint nL = 0, nLb = 0;
     [loop] for (int dy = -2; dy <= 2; dy++)
         [loop] for (int dx = -2; dx <= 2; dx++) {
             if (dx == 0 && dy == 0) continue;
@@ -767,11 +823,33 @@ void transportP(int2 q, uint2 R) {
             float br;
             source(int2(ri % R.x, ri / R.x), R, vr, kr2, br, sCr);
             if (length(vr - kr * mn) < 2 + .25 * kr * length(mn)) nGood++; else nBad++;
+            if (velp && length(mn - m) < 2 + .25 * lm) {   // FG26 (VELP): mismo modelo de movimiento: calibra
+                float2 km = kr * mn;
+                float kk = dot(km, km);
+                if (kk >= 64.0) {
+                    float ln = dot(vr, km) / kk;
+                    if (length(vr - ln * km) < 2 + .15 * length(vr)) { lsum += ln; nL++; } else nLb++;
+                }
+            }
             rsum += (FON2(13u) ? br : cOn) / max(cn, 1e-7);   // razon C/P (con COVP, cOn ya es de P)
             nR++;
         }
     if (nS < 3 || nA * 2 < nS) return;   // (B) velocidad sin apoyo de la misma superficie
-    if (nBad > nGood) return;            // (B) casos negativos: los vecinos que C ve no siguen la recta
+    bool cal = false;   // FG26 (VELP)
+    float lamQ = 1;
+    uint lcode = 0u;
+    if (velp && kr * lm >= 8) {
+        float lam = 1;
+        if (nL > 0) { lam = lsum / float(nL); cal = true; if (nLb > nL) return; }   // no siguen ni la recta calibrada
+        else if (nLb > 0) return;
+        else lam = velpWalk(sq, cPq, m, lm, kr, R, cal);
+        if (cal) {
+            if (lam < .25 || lam > 3.2) return;   // fuera del modelo: P no sabe donde esta en t
+            lcode = uint(clamp(round(log(lam) * (32 / 0.693147181)) + 73, 9.0, 127.0));
+            lamQ = exp(float(int(lcode) - 73) * (0.693147181 / 32));
+        }
+    }
+    if (!cal && nBad > nGood) return;    // (B) casos negativos: los vecinos que C ve no siguen la recta
     float rho = nR > 0 ? clamp(rsum / float(nR), 1 / PERSPMAX, PERSPMAX) : 1.0;   // (D) razon C/P de los vecinos
     float t = phaseTime();
     // donde lo deja la recta en C: fuera de la pantalla (clase 2) o tapado alli por algo de C (clase 1). Si C muestra
@@ -780,22 +858,22 @@ void transportP(int2 q, uint2 R) {
     float cCe = rho * cPq;
     uint cls = 0u, sc = 0u;
     [loop] for (uint is = 0; is <= 8; is++) {
-        if (is > 0 && !FON2(8u)) break;
-        float sk = is == 0 ? 1.0 : 1.0 + .25 * float(is);   // 1, 1.25 .. 3
+        if (is > 0 && (!FON2(8u) || cal)) break;   // FG26 (VELP): calibrada, sin busqueda de aceleracion
+        float sk = cal ? lamQ : (is == 0 ? 1.0 : 1.0 + .25 * float(is));   // 1, 1.25 .. 3
         float2 xs = sq - sk * kr * m;
-        if (any(xs < 0) || any(xs >= float2(size))) { cls = 2u; sc = uint(round((sk - 1) * 16)); break; }
+        if (any(xs < 0) || any(xs >= float2(size))) { cls = 2u; sc = cal ? lcode : uint(round((sk - 1) * 16)); break; }
         float zc = closeness(currDepth, xs);
         bool accepted = zc > cCe * (1 + ZSEP) + 1e-6;
         if (!accepted && zc >= cCe * (1 - ZSEP) - 1e-6)
             accepted = length(xs + motionLinear(xs) - sq) > 2 + .25 * sk * kr * lm;
-        if (accepted) { cls = 1u; sc = uint(round((sk - 1) * 16)); break; }
+        if (accepted) { cls = 1u; sc = cal ? lcode : uint(round((sk - 1) * 16)); break; }
         if (all(m == float2(0, 0))) break; // 4: todas las siguientes pruebas son identicas
     }
     if (cls == 0u) return;
-    float kt = t * kr * (1 + float(sc) / 16);
+    float kt = t * kr * (cal ? lamQ : (1 + float(sc) / 16));
     float2 xt = sq - kt * m;
     uint key = keyAtT(rho * cPq, cPq, t);
-    uint lo = (cls << 30) | ((nGood > 0 ? 1u : 0u) << 29) | (sc << 23) | uint(q.y * int(R.x) + q.x);
+    uint lo = (cls << 30) | (velp ? ((cal ? sc : sc / 4u) << 23) : (((nGood > 0 ? 1u : 0u) << 29) | (sc << 23))) | uint(q.y * int(R.x) + q.x);
     uint64_t me = (uint64_t(key) << 32) | uint64_t(lo);
     // PCAJA: splat conservador: la caja entre su posicion en t y la de sus vecinos de la misma superficie (lo que se
     // estira al transportarlo no deja huecos por los que se vea el fondo); hasta 6 celdas por eje
@@ -1173,7 +1251,8 @@ float4 srcId(bool useHUD, bool isC, float2 s) {
     return acc / W;
 }
 void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, out float4 og, out bool okC, out bool okP,
-                out float D, out uint key, out float2 c, out float2 p, out bool exitHole, out bool exitOk, out uint donor) {
+                out float D, out uint key, out float2 c, out float2 p, out bool exitHole, out bool exitOk, out uint donor,
+                out bool occO) {   // FG26 (UNILAT): la otra imagen no ve el punto porque otra superficie lo tapa alli (o sale)
     uint2 R = grid();
     uint2 r = gridCell(x, R);
     key = lvZ[0][r];
@@ -1212,6 +1291,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
     bool pWin = false, ocUsed = false, exVeto = false;   // FG22: EXH veto por identidad (no se reabre)
     float DPd = 0;
     float2 pPd = float2(0, 0);
+    float2 xsP = float2(-1, -1);   // FG26 (UNILAT)
 #if FG21_I64
     if (bidir()) {   // FG21: candidato P directo (propietario de la capa P en esta celda)
         uint64_t op = ownP[r.y * R.x + r.x];
@@ -1221,7 +1301,8 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             float2 sq = (float2(int2(qi % R.x, qi / R.x)) + .5) * toScreen;
             float2 m = prevMotionAt(sq);
             float kr = kRatio();
-            float2 pp = x + t * kr * (1 + float((lo >> 23) & 63u) / 16) * m;   // el punto de P que el propietario lleva a x
+            float2 pp = x + t * kr * velpF(lo) * m;   // FG26 (VELP)
+            xsP = pp - kr * velpF(lo) * m;   // FG26 (UNILAT): donde esta ese punto en C   // el punto de P que el propietario lleva a x
             float cPq = closeness(prevDepth, sq);
             DPd = keyZ(kP);
             bool ok = all(pp >= 0) && all(pp <= float2(size)) && abs(closeness(prevDepth, pp) - cPq) <= ZSEP * cPq;   // identidad en P
@@ -1435,6 +1516,14 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
                     peak(abs(loadP(useHUD, int2(x)).rgb - loadC(useHUD, int2(x)).rgb)) < .2;   // y del mismo color (contacto rueda/suelo: misma profundidad, otro material)
         if (same) { c = x; p = x; okC = true; okP = true; D = lerp(zPx, zCx, t); donor = 5u; }   // salidas: EXH
     }
+    // FG26 (UNILAT): certificado de un solo lado = en la otra imagen, donde estaria el punto, hay OTRA superficie DELANTE
+    // (mas cercana que el punto, con margen) o el punto esta fuera. Si alli esta la misma superficie (neumatico que gira
+    // visto de atras: el punto girado sigue en el neumatico), una mas lejana (el fondo por el borde: el punto tenia que
+    // verse; error de trayectoria, no oclusion), o el movimiento no cuadra sin que la profundidad lo pruebe (en una
+    // superficie que gira el movimiento cambia de un sitio a otro), un solo lado no esta probado y no hay autoridad
+    occO = false;
+    if (okC && !okP && donor == 1u) occO = any(p < 0) || any(p >= float2(size)) || closeness(prevDepth, p) > D * (1 + ZSEP) + 1e-6;
+    else if (okP && !okC && donor == 2u) occO = any(xsP < 0) || any(xsP >= float2(size)) || closeness(currDepth, xsP) > D * (1 + ZSEP) + 1e-6;
     float tn = t >= .5 ? 1.0 : 0.0;
     float wC = (okC && okP) ? t : (okC ? 1.0 : (okP ? 0.0 : tn));
     if (!okC && !okP) {
@@ -2013,7 +2102,8 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool exitHole;
     bool exitOk;   // FG20: la salida por el borde se resolvio con la muestra EXH certificada
     uint donor;   // FG21: 1 C directo, 2 P directo, 3 relleno, 0 nada
-    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole, exitOk, donor);
+    bool occO;   // FG26 (UNILAT)
+    geoResolve(x, t, useHUD, gC, gP, og, okC, okP, D, key, c, p, exitHole, exitOk, donor, occO);
     dbg[1][id.xy] = debugRGB(gP.rgb); dbg[2][id.xy] = debugRGB(gC.rgb);
     dbg[3][id.xy] = packFlow(p-x); dbg[4][id.xy] = packFlow(c-x);
     // --- busqueda: validez y luz en grande
@@ -2159,7 +2249,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     }
     // FG24 (LUZ24; FG25: decidido antes de GEOLUZ fina, que donde manda LUZ24 ya no corre): luz del suelo por razones de la misma porcion de suelo (ver aplicar_fg24_luz.py)
     bool luz24 = false;
-    if (bidir() && (flags & 2u) == 0 && FON(20u) && FON(21u) && (okP || okC) && donor != 5u && lppOnPlane(x)) {   // en el suelo
+    if (bidir() && (flags & 2u) == 0 && FON(20u) && FON(21u) && (okP || okC) && donor != 5u && (donor != 3u || (flags & 128u) != 0) && lppOnPlane(x)) {   // FG26 (A3): no en el relleno   // en el suelo
         float cCx = closeness(currDepth, x), cPx = closeness(prevDepth, x);
         float2 mx = motionLinear(x), x3 = x + mx;
         float2 y = x - mx;
@@ -2245,8 +2335,21 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
                     sa += w3 * ca[k3]; sb += w3 * cb[k3]; sw += w3;
                 }
                 a24 = sa / sw; b24 = sb / sw;
+                // FG26 (A1): la mezcla en t de las dos razones, con peso continuo (masa de los candidatos 1 y 2 en la mezcla
+                // y acuerdo entre ellas) en lugar de la rama dura por el ganador discreto: sin salto. a - b = q se conserva.
+                // Interruptor: flags bit 9 (LUZT.off: la rama dura de FG25)
+                if (v1 && v2 && (flags & 512u) == 0) {
+                    float w12 = 0;
+                    [unroll] for (uint k4 = 0; k4 < 2; k4++) {
+                        float s4 = abs(dot(ca[k4], LUMW) - eP) + abs(dot(cb[k4], LUMW) - eC) + cs[k4];
+                        w12 += exp(-(s4 - best) / .05);
+                    }
+                    float wT = (w12 / sw) * (1 - ramp(abs(dot(d1 - (d2 + q), LUMW)), .15, .25));
+                    a24 = lerp(a24, lerp(d2 + q, d1, t), wT); b24 = lerp(b24, lerp(d2, d1 - q, t), wT);
+                }
             }
             // las dos razones de acuerdo: mezcla en t (sombra que se mueve un poco: medio camino)
+            if (!((flags & 32u) == 0 && nx > 0 && (flags & 512u) == 0))   // FG26: con A1 activa ya esta mezclada
             if (v1 && v2 && (bi == 0 || bi == 1) && abs(dot(d1 - (d2 + q), LUMW)) < .2) { a24 = lerp(d2 + q, d1, t); b24 = lerp(d2, d1 - q, t); }
             got24 = v1 || v2 || (nx > 0 && abs(dot(q, LUMW)) > 0);   // sin ninguna razon en x y sin cambio en los donantes: la ruta anterior
         } else if (okC && !okP) {
@@ -2314,8 +2417,15 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     if (bidir() && FON2(15u)) geoOnly = geoOnly && !useS;   // FG22b (GEOLUZ): la sombra quieta comprobada se reilumina
     if (geoOnly) Uraw = 0;
     if (luz24) { Uraw = 0; vetoU = true; }   // FG24: og = relit = la luz nueva; ni optica ni suavizado que la deshaga
+    // FG26 (UNILAT): donante geometrico certificado de un solo lado (C directo o P directo; la otra imagen no ve ese punto
+    // de la superficie). La busqueda necesita ver el punto en las dos imagenes: alli solo puede encajar por casualidad (el
+    // fondo que pasa deprisa junto a la rueda: rayas de la cebra) y su color o su luz devolverian lo que la geometria
+    // rechazo. Sin la busqueda (A, inner y la ruta fl&4 a cero, sin que el suavizado les devuelva peso); la re-iluminacion
+    // solo con la luz quieta comprobada en pantalla (useS), que es otra evidencia. Interruptor: flags bit 8 (UNILAT.off).
+    bool unil = bidir() && (flags & 256u) == 0 && (okC != okP) && (donor == 1u || donor == 2u) && occO && !luz24;
+    if (unil && !useS) { Uraw = 0; vetoU = true; }
     rec[0][id.xy] = pack2(texRaw, Uraw);
-    rec[1][id.xy] = (geoOnly || luz24) ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);
+    rec[1][id.xy] = (geoOnly || luz24 || unil) ? pack2(0, 0) : pack2(both * (bothS ? 1.0 : 0.0) * (1 - gm) * (1 - fineW), singleTerm);
     // para los pases B: donde la geometria lo explica todo (dos muestras, misma luz, y la textura se mira alli) no se
     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
     uint rec2w = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), luz24 ? 0.0 : both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));   // OPT A9
@@ -2339,13 +2449,13 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         }
         if (!occNear) holeS = false;
     }
-    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T && !luz24) ? 4u : 0u) |
+    rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T && !luz24 && !unil) ? 4u : 0u) |
                        (geoOnly ? DBG_GEO_FLAG : 0u) | (useS ? DBG_SST_FLAG : 0u) |
                        (okP ? DBG_GP : 0u) | (okC ? DBG_GC : 0u) | (vP ? DBG_OP : 0u) | (vC ? DBG_OC : 0u) |
                        ((key & 1u) ? DBG_FILLED : 0u) | ((key == 0) ? DBG_MISSING : 0u) | (exitHole ? DBG_EXIT : 0u) | (bothS ? DBG_BOTHS : 0u);
     if (bidir()) {   // FG21: registro de donante para composeB (clase 4 = optica impuesta en el hueco)
         uint dcl = ((nada && (vC || vP)) || holeS) ? 4u : (nada ? 0u : donor);
-        bool vetoO = (both > 0 && !bothS) || luz24;   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
+        bool vetoO = (both > 0 && !bothS) || luz24 || unil;   // FG26 (UNILAT)   // FG22: dos donantes y la busqueda no vale en los dos (otra superficie)
         donR[id.xy] = dcl | (vetoU ? 8u : 0u) | (vetoO ? 16u : 0u) | 32u | (hud24 ? 64u | (uint(hk24 * 255 + .5) << 8) : 0u) | (f32tof16(D) << 16);   // 32: registro valido
     }
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)

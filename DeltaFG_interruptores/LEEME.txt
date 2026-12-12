@@ -91,3 +91,10 @@ FG25 (calidad):
   LUZSUAVE.off     candidatos de LUZ24 sin ponderar (como FG24).
   C1.off           el veto optico solo limita A (como FG24).
   LUZEXACTA.on     reconstruccion de LUZ24 en el dominio de la medida (apagada de serie; ver NOTAS_FG25.md).
+
+FG26 (autoridad geometrica; con los cuatro .off la imagen es la de FG25):
+  VELP.off         P se lleva hacia t con su propio movimiento por la razon de tiempos (como FG25), sin calibrar la
+                   velocidad con los puntos de su superficie que C si ve.
+  UNILAT.off       con un donante certificado de un solo lado, la busqueda y su luz vuelven a mezclarse (como FG25).
+  HUECO24.off      LUZ24 tambien en el relleno de los huecos (como FG25).
+  LUZT.off         mezcla en t de LUZ24 por la rama dura de FG25 (sin el peso continuo).
