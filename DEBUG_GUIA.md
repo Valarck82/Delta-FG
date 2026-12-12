@@ -114,3 +114,8 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 - Vista de procedencia: clase nueva `FRANJA` en verde menta (0.55, 1, 0.75): textura de la geometría con la luz de la búsqueda.
 - FRANJA usa `col[1]` (libre con imagen codificada) para pasar de composeA a composeB el cambio de luz sobre la superficie (f16) y si el donante de C está en el plano del suelo (bit 16). En HDR (transfer 0) no actúa.
 - Carpeta `Interruptores_disponibles`: un archivo vacío por interruptor para copiar a `DeltaFG_interruptores`.
+
+## FG17Debug4 (10 dic 2026)
+
+- Interruptor nuevo `SXDSUAVE` (bit 19). Con él apagado la salida es FG17Debug3 exacta (CPU, ráfaga 15591).
+- SXD guarda en composeA gP, gC y su decisión en `col[3]`/`col[5]` (libres con imagen codificada) y se funde en composeB: donante por mayoría 9x9, peso smoothstep(.2, 1, fracción pintada 9x9). En la vista de procedencia sigue saliendo amarillo (SXD) donde su peso es > .5.

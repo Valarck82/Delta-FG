@@ -4,7 +4,7 @@
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaFG17Debug3"
+#define LS_NAME "DeltaFG17Debug4"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -275,7 +275,7 @@ static bool sidePath(const char *name, wchar_t *path) {
 constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 25;   // Nova13: 5 parejas (la primera es la imagen anterior, sin inventada): capturas mas pequenas   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
 enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4, SlotInter = 5 };
 // FG17Debug2: interruptores en tiempo de ejecucion (carpeta DeltaFG_interruptores junto a la DLL: NOMBRE.off apaga la funcion)
-static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV", "MENU", "EXH", "EXW", "EXHRA", "CUT", "LPP", "GEOPLT", "AGREE", "KABS", "MINCH", "LPPPLANO", "FRANJA", "FOLPLANO"};   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
+static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV", "MENU", "EXH", "EXW", "EXHRA", "CUT", "LPP", "GEOPLT", "AGREE", "KABS", "MINCH", "LPPPLANO", "FRANJA", "FOLPLANO", "SXDSUAVE"};   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
 static UINT gFeatOff = 0;
 static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
 static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT"};

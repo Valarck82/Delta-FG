@@ -1,6 +1,10 @@
+DeltaFG17Debug4 = Debug3 + SXDSUAVE (interruptor SXDSUAVE.off). SXD (entrar/salir de una sombra) ya no deja costuras en
+arco ni muescas dentro de la sombra de la moto: decide el donante por zonas y se funde en el borde. Conserva lo que SXD
+arreglaba (garbling bajo la rueda, duplicados transparentes, rayas del paso de cebra). Log: DeltaFG17Debug4.log.
+
 DeltaFG17Debug3 = FG17Debug2 + dos mejoras de calidad del Bloque 3 (con interruptor cada una) + carpeta Interruptores_disponibles.
-Instalar: copiar el contenido de DeltaFG17Debug3/dlssg (nvngx_dlssg.dll, DeltaFG_interruptores, Interruptores_disponibles)
-a la carpeta custom/.../dlssg de OptiScaler (sustituye la DLL de la Debug2). Log: DeltaFG17Debug3.log.
+Instalar: copiar el contenido de DeltaFG17Debug4/dlssg (nvngx_dlssg.dll, DeltaFG_interruptores, Interruptores_disponibles)
+a la carpeta custom/.../dlssg de OptiScaler (sustituye la DLL anterior). Log: DeltaFG17Debug3.log.
 - FRANJA: en el borde de una sombra que se mueve sobre el suelo (moto, personaje), la imagen inventada usa la textura de la
   geometria (vista 19) con la luz de la busqueda (vista 21): mediana 5x5 del cociente de luminancia (sin motas ni grano) y
   tono medio de la sombra. Solo en el suelo (el donante de C esta en el plano: la superficie del instante t), con cambio

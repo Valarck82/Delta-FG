@@ -940,6 +940,8 @@ float4 loadColor(uint slot, uint2 id) {
     return float4(f16tof32(a), f16tof32(a >> 16), f16tof32(b), f16tof32(b >> 16));
 }
 uint pack2(float a, float b) { return f32tof16(a) | (f32tof16(b) << 16); }
+uint packC10(float3 c) { uint3 q = uint3(saturate(c) * 1023 + .5); return q.x | (q.y << 10) | (q.z << 20); }   // FG17Debug4
+float3 unpackC10(uint a) { return float3(float(a & 1023u), float((a >> 10) & 1023u), float((a >> 20) & 1023u)) / 1023.0; }
 float2 unpack2(uint u) { return float2(f16tof32(u), f16tof32(u >> 16)); }
 bool farther(float a, float D) { return max(a, 1e-7) * (1 + FAR) < max(D, 1e-7); }
 bool nearer(float a, float D) { return max(D, 1e-7) * (1 + NEAR) < max(a, 1e-7); }
@@ -1530,6 +1532,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     if (any(id.xy >= size)) return;
     lppC[id.xy] = float4(0, 0, 0, -1);
     if (transfer != 0) col[1][id.xy] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
+    if (transfer != 0) { col[3][id.xy] = 0u; col[5][id.xy] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     lppD[id.xy] = 0u;
     float4 original = currColor.Load(int3(id.xy, 0));
     rec[0][id.xy] = 0;
@@ -1764,7 +1767,13 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             float3 Lsb = lerp(LsP, LsC, t);
             float dCh = mean3(abs(lg3(Lsb) - lg3(LgC))), dPh = mean3(abs(lg3(Lsb) - lg3(LgP)));
             bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
-            if (clr && confP && agree) { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = debugTag((rec[3][id.xy] & ~7u) | 2u, DBG_SXD); aPaint = sxC ? gC : gP; aPainted = true; }
+            if (clr && confP && agree) {
+                if (FON(19u) && transfer != 0) {   // FG17Debug4 (SXDSUAVE): la decision se guarda y se funde en composeB
+                    col[3][id.xy] = packC10(gP.rgb) | (1u << 30) | (sxC ? (1u << 31) : 0u);
+                    col[5][id.xy] = packC10(gC.rgb);
+                } else { result[id.xy] = sxC ? gC : gP; rec[3][id.xy] = debugTag((rec[3][id.xy] & ~7u) | 2u, DBG_SXD); }
+                aPaint = sxC ? gC : gP; aPainted = true;
+            }
         }
     }
     }
@@ -1825,6 +1834,22 @@ float franjaWeight(uint2 id, float4 og, out float4 ogl) {
     float3 tint = clamp(lrC - (lrC.x + lrC.y + lrC.z) / 3, -.3, .3);
     ogl = float4(og.rgb * exp(lrY + tint), og.a);
     return lcB * ramp(abs(lrY), .03, .08);
+}
+// FG17Debug4 (SXDSUAVE): fundido de SXD. Donante por mayoria 9x9 entre los pixeles que SXD pinta; peso por la fraccion
+// pintada alrededor (1 dentro, ~.5 en el borde, 0 en motas sueltas).
+float sxdSoft(uint2 id, out float3 sc) {
+    sc = 0;
+    if (transfer == 0 || !FON(19u)) return 0;
+    uint s0 = col[3][id];
+    if ((s0 & (1u << 30)) == 0) return 0;
+    float nS = 0, nC = 0;
+    [loop] for (int sy = -4; sy <= 4; sy++)
+        [loop] for (int sx = -4; sx <= 4; sx++) {
+            uint s = col[3][uint2(clamp(int2(id) + int2(sx, sy), int2(0, 0), int2(size) - 1))];
+            if (s & (1u << 30)) { nS += 1; if (s & (1u << 31)) nC += 1; }
+        }
+    sc = lerp(unpackC10(s0), unpackC10(col[5][id]), smoothstep(.3, .7, nC / nS));
+    return smoothstep(.2, 1.0, nS / 81.0);
 }
 groupshared uint bRec0[14 * 14], bRec1[14 * 14];
 groupshared float bA[10 * 10], bI[10 * 10], bU[10 * 10];
@@ -1895,8 +1920,9 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
             debugSilBlend = inc;
         }
     }
+    float3 sxc; float sxw = sxdSoft(id.xy, sxc); outc = float4(lerp(outc.rgb, sxc, sxw), outc.a);   // FG17Debug4 (SXDSUAVE)
     result[id.xy] = outc;
-    rec[3][id.xy] = debugTag(fl, franjaW > .5 && debugSilBlend < .5 ? DBG_FRANJA : debugDominant(U, A, inner, fl, inc, debugSilBlend));
+    rec[3][id.xy] = debugTag(fl, sxw > .5 ? DBG_SXD : (franjaW > .5 && debugSilBlend < .5 ? DBG_FRANJA : debugDominant(U, A, inner, fl, inc, debugSilBlend)));
     dbg[0][id.xy] = debugWeights(U,A,inner,fl,inc,debugSilBlend);
     float4 lc = lppC[id.xy];   // FG16: cuanto cambiaria la sombra nueva respecto a la 14
     if (lc.a >= 0) lppD[id.xy] = asuint(peak(abs(lc.rgb - outc.rgb)));

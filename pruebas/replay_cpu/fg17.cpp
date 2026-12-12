@@ -941,6 +941,8 @@ float4 loadColor(uint slot, uint2 id) {
     return float4(f16tof32(a), f16tof32(a >> 16), f16tof32(b), f16tof32(b >> 16));
 }
 uint pack2(float a, float b) { return f32tof16(a) | (f32tof16(b) << 16); }
+uint packC10(float3 c) { uint3 q = uint3(saturate(c) * 1023 + .5f); return q.x | (q.y << 10) | (q.z << 20); }   // FG17Debug4
+float3 unpackC10(uint a) { return float3(float(a & 1023u), float((a >> 10) & 1023u), float((a >> 20) & 1023u)) / 1023.0f; }
 float2 unpack2(uint u) { return float2(f16tof32(u), f16tof32(u >> 16)); }
 bool farther(float a, float D) { return max(a, 1e-7f) * (1 + FAR) < max(D, 1e-7f); }
 bool nearer(float a, float D) { return max(D, 1e-7f) * (1 + NEAR) < max(a, 1e-7f); }
@@ -1467,6 +1469,7 @@ void composeA(uint3 id , uint lane ) {
     if (any(id.sw_xy() >= size)) return;
     lppC[id.sw_xy()] = float4(0, 0, 0, -1);
     if (transfer != 0) col[1][id.sw_xy()] = 0u;   // FG17Debug3 (FRANJA): cambio de luz sobre la superficie (libre con imagen codificada)
+    if (transfer != 0) { col[3][id.sw_xy()] = 0u; col[5][id.sw_xy()] = 0u; }   // FG17Debug4 (SXDSUAVE): SXD pendiente de fundir en composeB
     lppD[id.sw_xy()] = 0u;
     float4 original = currColor.Load(int3(id.sw_xy(), 0));
     rec[0][id.sw_xy()] = 0;
@@ -1695,7 +1698,13 @@ void composeA(uint3 id , uint lane ) {
             float3 Lsb = lerp(LsP, LsC, t);
             float dCh = mean3(habs(lg3(Lsb) - lg3(LgC))), dPh = mean3(habs(lg3(Lsb) - lg3(LgP)));
             bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
-            if (clr && confP && agree) { result[id.sw_xy()] = sxC ? gC : gP; rec[3][id.sw_xy()] = 2u; aPaint = sxC ? gC : gP; aPainted = true; }
+            if (clr && confP && agree) {
+                if (FON(19u) && transfer != 0) {   // FG17Debug4 (SXDSUAVE): la decision se guarda y se funde en composeB
+                    col[3][id.sw_xy()] = packC10(gP.sw_xyz()) | (1u << 30) | (sxC ? (1u << 31) : 0u);
+                    col[5][id.sw_xy()] = packC10(gC.sw_xyz());
+                } else { result[id.sw_xy()] = sxC ? gC : gP; rec[3][id.sw_xy()] = 2u; }
+                aPaint = sxC ? gC : gP; aPainted = true;
+            }
         }
     }
     }
@@ -1752,6 +1761,22 @@ float franjaWeight(uint2 id, float4 og, float4 &ogl) {
     float3 tint = clamp(lrC - (lrC.x + lrC.y + lrC.z) / 3, -.3f, .3f);
     ogl = float4(og.sw_xyz() * hexp(lrY + tint), og.w);
     return lcB * ramp(habs(lrY), .03f, .08f);
+}
+// FG17Debug4 (SXDSUAVE): fundido de SXD. Donante por mayoria 9x9 entre los pixeles que SXD pinta; peso por la fraccion
+// pintada alrededor (1 dentro, ~.5f en el borde, 0 en motas sueltas).
+float sxdSoft(uint2 id, float3 &sc) {
+    sc = 0;
+    if (transfer == 0 || !FON(19u)) return 0;
+    uint s0 = col[3][id];
+    if ((s0 & (1u << 30)) == 0) return 0;
+    float nS = 0, nC = 0;
+     for (int sy = -4; sy <= 4; sy++)
+         for (int sx = -4; sx <= 4; sx++) {
+            uint s = col[3][uint2(clamp(int2(id) + int2(sx, sy), int2(0, 0), int2(size) - 1))];
+            if (s & (1u << 30)) { nS += 1; if (s & (1u << 31)) nC += 1; }
+        }
+    sc = lerp(unpackC10(s0), unpackC10(col[5][id]), smoothstep(.3f, .7f, nC / nS));
+    return smoothstep(.2f, 1.0f, nS / 81.0f);
 }
 static uint bRec0[14 * 14], bRec1[14 * 14];
 static float bA[10 * 10], bI[10 * 10], bU[10 * 10];
@@ -1818,6 +1843,7 @@ void composeB(uint3 id , uint3 gid , uint3 lid , uint lane ) {
         float dO = min(peak(habs(outc.sw_xyz() - Px.sw_xyz())), peak(habs(outc.sw_xyz() - Cx.sw_xyz())));
         if (dS < SILH_K * dO && dO > .15f) outc = lerp(outc, lerp(Px, Cx, phaseTime()), inc);
     }
+    { float3 sxc; float sxw = sxdSoft(id.sw_xy(), sxc); outc = float4(lerp(outc.sw_xyz(), sxc, sxw), outc.w); }   // FG17Debug4 (SXDSUAVE)
     result[id.sw_xy()] = outc;
     float4 lc = lppC[id.sw_xy()];   // FG16: cuanto cambiaria la sombra nueva respecto a la 14
     if (lc.w >= 0) lppD[id.sw_xy()] = asuint(peak(habs(lc.sw_xyz() - outc.sw_xyz())));

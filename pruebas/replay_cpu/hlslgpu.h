@@ -66,6 +66,7 @@ template<class T,int N> vec<T,N> max(const vec<T,N>&a,const vec<T,N>&b){vec<T,N>
 template<class A,class B,class C,class=typename std::enable_if<is_arith<A>::value>::type> auto clamp(A x,B lo,C hi){typedef typename std::common_type<A,B,C>::type T; return min(max(T(x),T(lo)),T(hi));}
 template<class T,int N> vec<T,N> clamp(const vec<T,N>&x,const vec<T,N>&lo,const vec<T,N>&hi){return min(max(x,lo),hi);}
 inline float saturate(float x){ if (x != x) return 0.f; return x<0?0:(x>1?1:x);}
+inline float smoothstep(float a, float b, float x){ float t = saturate((x - a) / (b - a)); return t * t * (3.f - 2.f * t); }   // FG17Debug4
 template<class T,class S,class=typename std::enable_if<is_arith<T>::value>::type> auto lerp(T a,T b,S s){return a+(b-a)*s;}
 template<class T,int N,class S,class=typename std::enable_if<is_arith<S>::value>::type> vec<T,N> lerp(const vec<T,N>&a,const vec<T,N>&b,S s){return a+(b-a)*T(s);}
 template<class T,int N> T dot(const vec<T,N>&a,const vec<T,N>&b){T s=0; const T*p=&a.x; const T*q=&b.x; for(int i=0;i<N;i++) s+=p[i]*q[i]; return s;}

@@ -173,6 +173,7 @@ static void decodeDepth(const std::string &fn, Store<float> &s, int W, int H) {
     auto b = readFile(fn, (size_t)W * H * 4); s.make(W, H); memcpy(s.v.data(), b.data(), b.size());
 }
 // ---------------------------------------------------------------- estado persistente (Images del proveedor)
+static int Zw = 0, Zh = 0;   // profundidad con tamano propio (FG_ZDIMS=WxH)
 static int W, H, Rw, Rh, hw, hh, ew, eh, qw, qh, nw, nh;
 static int lw[7], lh[7], zw[8], zh[8];
 static Store<float4> sColor[2], sClean[2], sHalf[2], sLp[2], sRes, sLppC;
@@ -195,7 +196,7 @@ static void allocate() {
       for (int l = 0; l < 7; l++) { lw[l] = w; lh[l] = h; for (int s = 0; s < 2; s++) { sLum[s][l].make(w, h); sCen[s][l].make(w, h); }
         sFA[l].make(w, h); sFB[l].make(w, h); if (l < 3) { sFR[l].make(w, h); sFRB[l].make(w, h); } w = (w + 1) / 2; h = (h + 1) / 2; }
       sHint.make(lw[0], lh[0]); sFT.make(lw[0], lh[0]); sHT.make(lw[0], lh[0]); }
-    for (int s = 0; s < 2; s++) { sColor[s].make(W, H); sClean[s].make(W, H); sMV[s].make(Rw, Rh); sZ[s].make(Rw, Rh); }
+    for (int s = 0; s < 2; s++) { sColor[s].make(W, H); sClean[s].make(W, H); sMV[s].make(Rw, Rh); sZ[s].make(Zw, Zh); }
 }
 static void bindAll(int i) {   // tabla de descriptores del hueco i (createImages)
     sColor[1 - i].ro(prevColor); sColor[i].ro(currColor); sMV[i].ro(vectors); sClean[1 - i].ro(prevClean); sClean[i].ro(currClean);
@@ -248,7 +249,7 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     decodeColor(fin.hud, sColor[i], W, H);
     decodeColor(fin.clean, sClean[i], W, H);
     decodeMV(fin.mv, sMV[i], Rw, Rh);
-    decodeDepth(fin.z, sZ[i], Rw, Rh);
+    decodeDepth(fin.z, sZ[i], Zw, Zh);
     bool useClean = true, depthNow = true;
     uint kreset = (g_valid && fidx != g_resetAt) ? 0u : 1u;
     bool depthPair = depthNow && g_lastDepth;
@@ -396,6 +397,7 @@ int main(int argc, char **argv) {
     if (fscanf(p, "%d %d %d %d", &W, &H, &Rw, &Rh) != 4) return 1;
     for (int k = 0; k < 16; k++) if (fscanf(p, "%x", &g_konst[k]) != 1) return 1;
     if (fscanf(p, "%d", &nf) != 1) return 1;
+    { std::string zd = env("FG_ZDIMS", ""); if (zd.empty()) { Zw = Rw; Zh = Rh; } else sscanf(zd.c_str(), "%dx%d", &Zw, &Zh); }
     std::vector<FrameIn> frames(nf);
     for (int f = 0; f < nf; f++) { if (fscanf(p, "%1023s %1023s %1023s %1023s", buf[0], buf[1], buf[2], buf[3]) != 4) return 1; frames[f] = {buf[0], buf[1], buf[2], buf[3]}; }
     fclose(p);
