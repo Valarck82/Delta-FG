@@ -1,0 +1,9 @@
+# FG28: salidas que no deben subirse
+DeltaFG[0-9]*/
+herramientas/replay_cpu/fg17.cpp
+herramientas/replay_cpu/replay
+*.raw
+*.7z
+*.dll
+*.dxil
+__pycache__/
