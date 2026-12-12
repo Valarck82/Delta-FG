@@ -1,4 +1,4 @@
-// DeltaNova05: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova06: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -689,8 +689,14 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define STEX 0.5
 #define SST_T 0.16     // luz quieta en pantalla: P y C con la misma luz en el mismo sitio (log)
 #define SSTD_T 0.35    // y tan distinta de la de las muestras del juego que manda aunque la zona parezca pegada (log)
+#ifndef MENU_ON
+#define MENU_ON 1      // menu encima del juego: solo la busqueda
+#endif
 #ifndef EXH_ON
 #define EXH_ON 1       // hueco de lo que sale por el borde: prolongar el desplazamiento a P de los vecinos validos
+#endif
+#ifndef EXW_ON
+#define EXW_ON 1       // en lo que sale por el borde, la busqueda manda dentro de la zona
 #endif
 #ifndef EXH_RA
 #define EXH_RA 1       // re-anclar los dos vecinos con el movimiento del juego interpolado
@@ -802,6 +808,7 @@ float trustPAt(float2 s) { return floatBilinear(trPm, s / 8 - .5, 1.0 / 65535); 
 // ===============================================================================================================
 // Pintado final
 groupshared uint matches[8];
+static uint hudMatches = 8;   // puntos de prueba donde la imagen con HUD coincide con la limpia (8 = todos)
 bool hudDecision(uint lane) {
     bool useHUD = false;
     if (cleanPair && !reset) {
@@ -817,6 +824,7 @@ bool hudDecision(uint lane) {
         uint count = 0;
         [unroll] for (uint i = 0; i < 8; i++) count += matches[i];
         useHUD = count >= 6;
+        hudMatches = count;
     }
     return useHUD;
 }
@@ -936,14 +944,13 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
             // tapa en P, casi nada
             float pr = dot(prevMotionAt(pe), v0) / max(dot(v0, v0), 1.0);
             bool mvok = dot(v0, v0) < 64 || (pr > EXH_LO && pr < EXH_HI);
-            exitHole = ex0 && ok1;
+            exitHole = ex0;   // sale por el borde de C (con o sin muestra prolongada)
             if (ex0 && ok1 && pine && mvok) {
                 gP = srcP(useHUD, pe);
                 okP = true;
                 okC = false;
                 p = pe;
                 exUsed = true;
-                exitHole = false;
             }
         }
     }
@@ -1013,6 +1020,12 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     float4 o15 = lerp(a, b, wc);
     if (still < .02 && dot(f, f) < 4) o15 = lerp(loadP(useHUD, int2(id.xy)), loadC(useHUD, int2(id.xy)), t);
     if ((flags & 1u) == 0) { result[id.xy] = o15; return; }   // sin profundidad: solo la busqueda
+#if MENU_ON
+    // menu o pantalla completa encima del juego: la imagen que se ve no coincide con la limpia casi en ningun punto de
+    // prueba -> la profundidad y el movimiento del juego son de la escena tapada, no de lo que se ve: solo la busqueda
+    // (como DeltaLS, que no usaba la geometria)
+    if (cleanPair && !reset && hudMatches <= 1) { result[id.xy] = o15; return; }
+#endif
     // --- geometria
     float4 gC, gP, og;
     bool okC, okP;
@@ -1100,6 +1113,11 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     Uraw *= 1 - gm;
     if (useS && difS > SSTD_T) Uraw = 1;   // la luz quieta comprobada (y fuerte) manda aunque la zona parezca pegada
     float singleTerm = (oneC + oneP) * (oneC * trC + oneP * trP) * sv1;
+#if EXW_ON
+    // lo que sale por el borde de C: la muestra de P sola no se puede comprobar; la busqueda (comprobada en las dos
+    // imagenes) manda dentro de la zona (probado lo contrario, que la muestra de P mande: algo peor)
+    if (exitHole && okP) singleTerm = 1;
+#endif
     storeColor(0, id.xy, og);
     storeColor(1, id.xy, relit);
     storeColor(2, id.xy, o15);

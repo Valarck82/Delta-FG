@@ -1,10 +1,10 @@
-// DeltaNova05: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaNova06: generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaNova05"
+#define LS_NAME "DeltaNova06"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -251,7 +251,7 @@ static bool sidePath(const char *name, wchar_t *path) {
     end[1 + strlen(name)] = 0;
     return true;
 }
-constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 28;   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
+constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 35;   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
 enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4 };
 struct Slot {
     UINT kind, pair, phase, count, frame, reset, clean;
@@ -662,7 +662,7 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         h.device->GetCopyableFootprints(&c, 0, 1, 0, &fp, &rows, &rowBytes, &one);
         if (!one || one == UINT64(-1)) one = UINT64(W) * H * 8;
         // LS24: real, movimiento, profundidad y las inventadas de cada pareja; con mas inventadas, menos parejas
-        UINT per = 3 + (count ? count : 1);
+        UINT per = 4 + (count ? count : 1);   // Nova05: + la imagen real con HUD (para ver menus y HUD)
         b.maxPairs = capBudget / per;
         if (b.maxPairs > capPairs) b.maxPairs = capPairs;
         if (b.maxPairs < 3) b.maxPairs = 3;
@@ -1088,6 +1088,10 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 s.pair = q; s.phase = phase; s.count = count; s.frame = h->frames; s.reset = k.reset; s.clean = useClean;
                 s.kind = SlotReal;
                 burstCopy(*h, cmd, useClean ? a.clean[i] : a.color[i], readState, 1.f, 1.f, k.w, k.h, s);
+                if (useClean) {   // Nova05: tambien la imagen que se ve (con HUD o menu)
+                    s.kind = SlotRealHUD;
+                    burstCopy(*h, cmd, a.color[i], readState, 1.f, 1.f, k.w, k.h, s);
+                }
                 s.kind = SlotMotion;
                 auto md = a.mv[i]->GetDesc();
                 burstCopy(*h, cmd, a.mv[i], readState, float(md.Width) * k.mw / k.w, float(md.Height) * k.mh / k.h, k.w, k.h, s);

@@ -100,3 +100,15 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 - Probado y NO adoptado: luz quieta en esos huecos (EXS: rayas blancas fantasma de la pintura), lo contrario (geometria
   pura: igual), prolongar sin la pendiente (peor), P no vale si no se mueve como el punto (OKMV2: algo peor; lo
   contrario: peor), campo de luz de Jacobi (mucho peor y caro), rellenar la razon de luz en la pintura (neutro).
+
+## 06
+- MENU_ON: si la imagen con HUD no coincide con la limpia en casi ningun punto de prueba (<=1 de 8), solo la busqueda.
+  Sin comprobar con verdad (la rafaga del menu no guardaba la imagen que se ve): la captura ahora la guarda (real_hud).
+- EXW_ON: en los pixeles que salen por el borde de C, la busqueda manda dentro de la zona (singleTerm=1). Era lo
+  contrario de "que mande la muestra de P" (algo peor). Simulador con verdad: mejor en 8 de 14 (y60_3 .0510->.0499,
+  c60_2 .0368->.0367, moto_3, por_3, nn_2, m43_1), algo peor en 5 (am_3 .0426->.0432, s86_3, y60_2, y60_4, r60_3).
+- Probado y NO adoptado: la busqueda no sustituye la muestra en los huecos (HSRC) ni con una sola muestra (SRCS
+  apagado): peor; lo contrario: igual. Saltar en la busqueda del vecino las celdas con otro movimiento (la rueda): peor.
+  Geometria pura en lo que sale por el borde: peor. Pixel quieto del mismo material (SMAT): peor. Forma de sombra en la
+  luz quieta (SSTQ): igual. SST2 con "o" en vez de "y" en las fuentes: peor. SSTD .25/.5: igual.
+- Visto (6148, 45 grados por imagen): con la 05 las piernas ya no salen transparentes en el simulador.
