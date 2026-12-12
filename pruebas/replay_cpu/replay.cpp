@@ -259,7 +259,7 @@ static void evaluate(const FrameIn &fin, int fidx, const std::string &histMode, 
     motionToUV = float2(asfloat(g_konst[2]), asfloat(g_konst[3]));
     motionExtent = float2(asfloat(g_konst[4]), asfloat(g_konst[5]));
     depthExtent = float2(asfloat(g_konst[6]), asfloat(g_konst[7]));
-    reset = kreset; inverted = g_konst[9]; featOff = g_konst[10] | (uint)atoi(getenv("FG_OFF") ? getenv("FG_OFF") : "0"); transfer = g_konst[11];
+    reset = kreset; inverted = g_konst[9]; featOff = (g_konst[10] | (uint)atoi(getenv("FG_OFF") ? getenv("FG_OFF") : "0")) & ~(uint)atoi(getenv("FG_ON") ? getenv("FG_ON") : "0"); transfer = g_konst[11];
     cleanPair = (useClean && g_lastClean && g_valid) ? 1u : 0u; flags = zpass ? 1u : 0u; cleanCurr = useClean ? 1u : 0u; options = g_konst[15];
     if (fidx > 0 && fidx != g_resetAt && (reset != g_konst[8] || cleanPair != g_konst[12] || flags != g_konst[13] || cleanCurr != g_konst[14]))
         fprintf(stderr, "aviso: constantes del replay distintas de la captura en la imagen %d\n", fidx);

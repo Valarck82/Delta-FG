@@ -988,6 +988,7 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
     // el movimiento propio de P, a velocidad constante, se queda corto y salta)
     bool exUsed = false;
     exitHole = false;
+    bool ocCand = false; float2 ocPe = 0;   // FG17Debug7 (OCLU): prolongacion de EXH para huecos interiores
     if (key != 0 && !got && dot(v, v) > 64 && FON(7u)) {
         float2 u = v / length(v);
         float dd = 0;
@@ -1027,6 +1028,7 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
             float pr = dot(prevMotionAt(pe), v0) / max(dot(v0, v0), 1.0f);
             bool mvok = dot(v0, v0) < 64 || (pr > EXH_LO && pr < EXH_HI);
             exitHole = ex0;   // sale por el borde de C (con o sin muestra prolongada)
+            ocCand = !ex0 && ok1 && pine && mvok; ocPe = pe;   // FG17Debug7 (OCLU)
             if (ex0 && ok1 && pine && mvok) {
                 gP = srcP(useHUD, pe);
                 okP = true;
@@ -1052,6 +1054,40 @@ void geoResolve(float2 x, float t, bool useHUD, float4 &gC, float4 &gP, float4 &
             okC = false;
             p = p2;
         }   // si no converge: el vector del relleno (vecinos de C) con su prueba de profundidad (giros: campo suave)
+        else if (FON(26u)) {   // FG17Debug7 (OCLU): no converge (el campo salta en el borde de un objeto): el fondo
+            // la primera celda valida en 8 direcciones; de ellas la MAS LEJANA (el fondo, no el objeto que tapa); su
+            // desplazamiento a P lleva al suelo que P ve aqui
+            float bz = 1e9f; float2 ob = 0; float2 vb = 0; bool fnd = false;
+             for (int od = 0; od < 8; od++) {
+                float2 du = float2(cos(od * 0.785398f), sin(od * 0.785398f));
+                 for (int oi = 1; oi <= 24; oi++) {
+                    float2 q = x + du * (oi * 8.0f);
+                    if (any(q < 0) || any(q >= float2(size))) break;
+                    uint2 rq = gridCell(q, R);
+                    uint kq = lvZ[0][rq];
+                    if (kq != 0 && (kq & 1u) == 0) {
+                        float Dq = keyZ(kq);
+                        if (Dq < bz) {
+                            float2 vq = unpackFlow(lvV[0][rq]); float Aq = asfloat(lvA[0][rq]);
+                            float2 cq = q - (1 - Aq) * vq;
+                            bz = Dq; ob = cq + vq - q; vb = vq; fnd = true;
+                        }
+                        break;
+                    }
+                }
+            }
+            float2 pe = x + ob;
+            bool pine = all(pe >= 0) && all(pe <= float2(size));
+            float zp = pine ? closeness(prevDepth, pe) : 0;
+            float pr = dot(prevMotionAt(pe), vb) / max(dot(vb, vb), 1.0f);
+            bool mvok = dot(vb, vb) < 64 || (pr > EXH_LO && pr < EXH_HI);
+            if (fnd && pine && mvok && zp <= bz * (1 + 2 * ZSEP) + 1e-6f && zp >= bz * (1 - 2 * ZSEP) - 1e-6f) {
+                gP = srcP(useHUD, pe);
+                okP = true;
+                okC = false;
+                p = pe;
+            }
+        }
     }
     if (FON(5u)) {   // OKMV_ON (interruptor)
     // lo que P muestra en p tiene que haberse movido en la direccion del punto (el suelo que se acerca, algo menos por la
@@ -1364,8 +1400,8 @@ void shNear0(uint3 id ) {   // 1/32: hay objeto seguido (bloques de 16x16 de med
     uint2 nd = dimsOf(shN0), hd = hdims();
     if (any(id.sw_xy() >= nd)) return;
     uint n = 0;
-    for (uint y = 0; y < 16; y++)
-        for (uint x = 0; x < 16; x++) n += (shK[min(id.sw_xy() * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
+     for (uint y = 0; y < 16 && n <= 25; y++)
+         for (uint x = 0; x < 16 && n <= 25; x++) n += (shK[min(id.sw_xy() * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
     shN0[id.sw_xy()] = n > 25 ? 1u : 0u;
 }
 
@@ -1374,8 +1410,8 @@ void shNear1(uint3 id ) {
     if (any(id.sw_xy() >= nd)) return;
     int R = max(1, int(LPP_NEARF * float(size.x) / 32));
     uint n = 0;
-    for (int dy = -R; dy <= R; dy++)
-        for (int dx = -R; dx <= R; dx++)
+     for (int dy = -R; dy <= R && n == 0u; dy++)
+         for (int dx = -R; dx <= R && n == 0u; dx++)
             if (dx * dx + dy * dy <= R * R) n |= shN0[uint2(clamp(int2(id.sw_xy()) + int2(dx, dy), int2(0, 0), int2(nd) - 1))];
     shN1[id.sw_xy()] = n;
 }
@@ -1386,8 +1422,8 @@ void shFill(uint3 id ) {   // estados que no se saben: los vecinos sabidos de co
     uint me = shQa[id.sw_xy()];
     uint objd = 0;
     int ro = max(1, int(LPP_OBJD * lppScale() / 4));
-    for (int oy = -ro; oy <= ro; oy++)
-        for (int ox = -ro; ox <= ro; ox++)
+     for (int oy = -ro; oy <= ro && objd == 0u; oy++)
+         for (int ox = -ro; ox <= ro && objd == 0u; ox++)
             objd |= (shQa[uint2(clamp(int2(id.sw_xy()) + int2(ox, oy), int2(0, 0), int2(qd) - 1))] >> 16) & 1u;
     float fp = lppUnpack(me & 255u), fc = lppUnpack((me >> 8) & 255u);
     if (fp < 0 || fc < 0) {   // solo donde falta: busca alrededor
@@ -1676,6 +1712,21 @@ void composeA(uint3 id , uint lane ) {
     rec[2][id.sw_xy()] = pack2(both * (1 - lightChg) * (useS ? 0.0f : 1.0f), both * ramp(peak(habs(gC.sw_xyz() - gP.sw_xyz())), .15f, .3f));
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
     bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06f && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
+    // FG17Debug7: holeS solo donde el hueco de la geometria NO tiene muestra de P comprobada (HOLESGEO) / no es la salida
+    // por el borde que ya resuelve EXH (HOLESEXIT). Antes imponia la busqueda aunque la geometria ya tuviera la buena
+    if (holeS && FON(27u) && okP) {   // HOLESGEO: la muestra de P del relleno vale lejos de un objeto mas cercano (oclusor)
+        bool occNear = false;
+        float rr = 24.0f * float(size.x) / 2560.0f;
+         for (int oi = 0; oi < 8; oi++) {
+            float2 dir = float2(cos(oi * 0.785398f), sin(oi * 0.785398f));
+             for (int oj = 1; oj <= 2; oj++) {
+                float2 q = clamp(x + dir * rr * oj, float2(0, 0), float2(size) - 1);
+                if (closeness(currDepth, q) > D * (1 + ZSEP) + 1e-6f) occNear = true;   // algo mas cercano alrededor (oclusor)
+            }
+        }
+        if (!occNear) holeS = false;
+    }
+    holeS = holeS && (!FON(28u) || !exitHole);
     rec[3][id.sw_xy()] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;
@@ -1701,7 +1752,17 @@ void composeA(uint3 id , uint lane ) {
             float3 Lsb = lerp(LsP, LsC, t);
             float dCh = mean3(habs(lg3(Lsb) - lg3(LgC))), dPh = mean3(habs(lg3(Lsb) - lg3(LgP)));
             bool agree = !bothS || (sxC ? dCh <= dPh : dPh <= dCh);
-            if (clr && confP && agree) {
+            if (clr && confP && agree && FON(30u)) {   // FG17Debug7 (SXDLUZ): SXD replanteado como LUZ, no como color de un extremo
+                // la decision de SXD (la sombra va con la pantalla aqui) no dice si en t ya llego: en vez de copiar P o C
+                // entero, la textura de la geometria (gbase) con la luz quieta de este sitio de la pantalla en P y C mezclada
+                // en t; el relit pasa a mandar aqui (sin optica) y composeB lo suaviza con los vecinos (sin costuras)
+                float3 Lsx = lerp(lpAtP(x), lpAtC(x), t);
+                float3 gx = clamp((Lsx + .03f) / (Lb + .03f), 1 / GMAX, GMAX);
+                storeColor(1, id.sw_xy(), float4(gbase.sw_xyz() * gx, gbase.w));
+                rec[0][id.sw_xy()] = pack2(texRaw, 1.0f);
+                rec[1][id.sw_xy()] = pack2(0.0f, 0.0f);
+                rec[2][id.sw_xy()] = pack2(0.0f, unpack2(rec[2][id.sw_xy()]).y);
+            } else if (clr && confP && agree) {
                 if (FON(19u) && transfer != 0) {   // FG17Debug4 (SXDSUAVE): la decision se guarda y se funde en composeB
                     col[3][id.sw_xy()] = packC10(gP.sw_xyz()) | (1u << 30) | (sxC ? (1u << 31) : 0u);
                     col[5][id.sw_xy()] = packC10(gC.sw_xyz());
@@ -1735,9 +1796,9 @@ float franjaWeight(uint2 id, float4 og, float4 &ogl) {
     uint vx = col[1][id];
     if ((vx & 0x10000u) == 0) return 0;
     int RB = max(1, int(hround(6.0f * float(size.x) / 2560.0f)));
-    float lcB = 0;
-     for (int by = -RB; by <= RB; by++)
-         for (int bx = -RB; bx <= RB; bx++) {
+    float lcB = 0; // FG18: conservar el orden original hasta alcanzar el maximo posible
+     for (int by = -RB; by <= RB && lcB < 1.0f; by++)
+         for (int bx = -RB; bx <= RB && lcB < 1.0f; bx++) {
             uint v = col[1][uint2(clamp(int2(id) + int2(bx, by), int2(0, 0), int2(size) - 1))];
             if (v & 0x10000u) lcB = max(lcB, f16tof32(v & 0xffffu));
         }
@@ -1858,9 +1919,11 @@ void shMin(uint3 id ) {
     float4 lc = lppC[id.sw_xy()];
     if (lc.w < 0) return;
     float s = 0;
-     for (int dy = -2; dy <= 2; dy++)
-         for (int dx = -2; dx <= 2; dx++)
-            s += asfloat(lppD[uint2(clamp(int2(id.sw_xy()) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
+    if (FON(15u)) { // MINCH.off: la condicion de aceptacion ya es verdadera
+         for (int dy = -2; dy <= 2; dy++)
+             for (int dx = -2; dx <= 2; dx++)
+                s += asfloat(lppD[uint2(clamp(int2(id.sw_xy()) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
+    }
     if (s / 25 >= LPP_MINCH || !FON(15u)) result[id.sw_xy()] = lc;
 }
 

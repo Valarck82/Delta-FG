@@ -127,3 +127,7 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 ## FG17Debug6 (10 dic 2026)
 
 - Interruptor `HOLES` (bit 25): holeS (búsqueda forzada en huecos rellenos de la geometría). Encendido = Debug5 exacta.
+
+## FG19 (10 dic 2026)
+
+- FG18 + `OCLU` (26), `HOLESGEO` (27), `HOLESEXIT` (28), `SXDLUZ` (30). Todos apagados = FG18 exacta. Las 32 vistas y todos los interruptores se conservan.

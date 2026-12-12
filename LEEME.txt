@@ -1,3 +1,12 @@
+DeltaFG19 = FG18 (Debug6 + 5 optimizaciones exactas de ChatGPT) + los arreglos del bloque 5 de Claude:
+- holeS ya no impone la busqueda donde la geometria resolvio el hueco: HOLESEXIT (salida por el borde de abajo) y HOLESGEO
+  (lejos de objetos mas cercanos). Rayas amarillas/blancas rotas abajo de la pantalla: limpias (rafagas 23908, 24221).
+- OCLU: hueco junto a un objeto (media luna delante de la rueda = rueda transparente): muestra de P del fondo. Mejora parcial.
+- SXDLUZ: SXD replanteado como luz (sin copiar P o C entero): sin sombras falsas ni costuras; ya no hace falta SXD.off.
+Todo con interruptores (Interruptores_disponibles). Con OCLU, HOLESGEO, HOLESEXIT y SXDLUZ apagados = FG18 exacta.
+Comprobado en CPU: igual bit a bit que la Debug7 de Claude en 23908 y 23357; version de depuracion = normal (fixtures).
+Recomendado: FRANJA.off. Log: DeltaFG19.log. Notas completas: NOTAS_bloque5.md.
+
 DeltaFG17Debug6 = Debug5 + interruptor HOLES (holeS). Encendido = Debug5 exacta. Log: DeltaFG17Debug6.log.
 
 DeltaFG17Debug5 = Debug4 + 5 interruptores de ablacion del relit: RELIT, GAIN, WB, SST, LTOPT (ver
