@@ -201,3 +201,16 @@ Sin dxc aqui: comprobado con el simulador de HLSL en C++ (sintaxis/tipos) y ejec
 - Hipotesis a comprobar con el cazador: los tirones y las cinematicas rompen la imagen porque la imagen sin HUD no es del
   mismo momento que la que se ve (o falta) -> la prueba de 8 puntos falla y el pintado usa la que se ve, pero la busqueda
   usaba la limpia. La 13 ya lo cubre si es eso.
+
+## 14
+- Capturas de la 13 (1440p, render 1705x960, ~40-55 fps): 2460 inicio (bien con la 13; casi todas las imagenes del juego
+  son iguales), 2493 vuelta de un menu con corte de camara sin reset (|M| mediana 2229 px -> mezcla rota), 2499 menu de
+  ajustes desplazandose (con la 13 aun roto: filas iguales + saltos grandes), 2526 a pie con la camara girando rapido
+  (bordes del pelo, pierna de atras doble, trozos del paso de cebra junto a los pies), 3023 ulti (el brillo de la espada
+  sale doble/roto: el brillo no tiene vectores), 3280 borde de sombra (11 y 13 iguales: 0.06-0.1 % de pixeles; el fallo es
+  la sombra fina que barre el suelo), 3524 giro brusco (~90 grados por imagen: vectores 0 o absurdos).
+- CUT_ON: en composeA, 16 puntos (rejilla 4x4) del movimiento; si >= 8 tienen |m| > .35*ancho -> imagen real. Capturas de
+  juego (m350, mb, m290, w11, cw, rn, y60, r60, nn, s86, c60, m53, am, s41, 2526): 0 votos. 2493_0: 12, 3524_1: 9.
+- MENU_ON: hudMatches <= 1 -> imagen real (antes o15). Emulador: 2499_1, 2493_0, 3524_1 = imagen real; 2493_1 igual que 13.
+- Pendiente: tecla 8 (en los logs enviados no aparece "tecla 8"), brillo sin vectores (ulti), bordes del personaje con la
+  camara girando, sombra fina que barre (SXS).

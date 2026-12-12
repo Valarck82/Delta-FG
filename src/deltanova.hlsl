@@ -1,4 +1,4 @@
-// DeltaNova13: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
+// DeltaNova14: generacion de fotogramas desde cero, con todo lo aprendido en DeltaLS, DeltaFSR y DeltaSurface.
 // Cada pixel del fotograma inventado tiene dos fuentes de verdad distintas:
 //  - la geometria del juego (profundidad + movimiento, llevados al instante t con perspectiva): QUE superficie va en cada
 //    sitio y donde estaba en P y en C. Da la textura correcta (rayas, rejillas, petalos, edificios, cabezas).
@@ -736,7 +736,7 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #define OKMV_LO 0.3
 #define OKMV_HI 3.0
 #ifndef MENU_ON
-#define MENU_ON 1      // menu encima del juego: solo la busqueda
+#define MENU_ON 1      // menu encima del juego: la imagen real (Nova14; antes solo la busqueda)
 #endif
 #ifndef EXH_ON
 #define EXH_ON 1       // hueco de lo que sale por el borde: prolongar el desplazamiento a P de los vecinos validos
@@ -854,6 +854,21 @@ float trustPAt(float2 s) { return floatBilinear(trPm, s / 8 - .5, 1.0 / 65535); 
 
 // ===============================================================================================================
 // Pintado final
+#ifndef CUT_ON
+#define CUT_ON 1       // corte de camara sin aviso del juego (vectores enormes en casi toda la pantalla): la imagen real
+#endif
+#define CUT_K 0.35     // |movimiento| > CUT_K * ancho de pantalla en al menos 8 de 16 puntos de prueba
+groupshared uint cutVotes[16];
+bool cutDecision(uint lane) {
+    if (lane < 16) {
+        float2 loc = float2((lane % 4) + .5, (lane / 4) + .5) * .25 * float2(size);
+        cutVotes[lane] = length(motionLinear(loc)) > CUT_K * float(size.x) ? 1u : 0u;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint n = 0;
+    [unroll] for (uint i = 0; i < 16; i++) n += cutVotes[i];
+    return n >= 8;
+}
 groupshared uint matches[8];
 static uint hudMatches = 8;   // puntos de prueba donde la imagen con HUD coincide con la limpia (8 = todos)
 bool hudDecision(uint lane) {
@@ -1048,6 +1063,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
 [numthreads(8, 8, 1)]
 void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool useHUD = hudDecision(lane);
+    bool cut = cutDecision(lane);
     if (any(id.xy >= size)) return;
     float4 original = currColor.Load(int3(id.xy, 0));
     rec[0][id.xy] = 0;
@@ -1055,6 +1071,17 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     rec[2][id.xy] = 0;
     rec[3][id.xy] = 2u;   // ya pintado (no tocar en los pases B)
     if (reset) { result[id.xy] = original; return; }
+#if CUT_ON
+    // Nova14: corte de camara que el juego no avisa (giro de 90 grados de una imagen a otra, cambio de plano en una
+    // cinematica): no hay nada que interpolar -> la imagen real (antes salia una mezcla rota de las dos)
+    if (cut) { result[id.xy] = original; return; }
+#endif
+#if MENU_ON
+    // Nova14: menu o pantalla completa encima del juego (la imagen limpia no coincide con la que se ve casi en ningun
+    // punto de prueba): la imagen real. Las listas que se desplazan a saltos con filas iguales no se pueden interpolar
+    // (la busqueda encaja la fila de al lado: manchas blancas, texto que falta)
+    if (cleanPair && hudMatches <= 1) { result[id.xy] = original; return; }
+#endif
     if (useHUD) {
         float3 scene = currClean.Load(int3(id.xy, 0)).rgb;
         if (peak(abs(original.rgb - scene)) > .003 + .004 * peak(abs(scene))) { result[id.xy] = original; return; }
@@ -1088,7 +1115,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // menu o pantalla completa encima del juego: la imagen que se ve no coincide con la limpia casi en ningun punto de
     // prueba -> la profundidad y el movimiento del juego son de la escena tapada, no de lo que se ve: solo la busqueda
     // (como DeltaLS, que no usaba la geometria)
-    if (cleanPair && !reset && hudMatches <= 1) { result[id.xy] = o15; return; }
+    // (Nova14: el menu ya salio arriba con la imagen real)
 #endif
     // --- geometria
     float4 gC, gP, og;

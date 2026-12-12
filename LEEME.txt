@@ -1,13 +1,22 @@
-DeltaNova13 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
+DeltaNova14 - generacion de fotogramas hecha desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll)
 
 Compilar (igual que las DeltaLS):
     bash build.sh
-La DLL queda en DeltaNova13/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
+La DLL queda en DeltaNova14/dlssg/nvngx_dlssg.dll -> copiarla a la carpeta custom de OptiScaler.
 Necesita el DXC 1.8.2505 en ~/.local/share/DeltaFG/dxc-1.8.2505 (el mismo de siempre).
-El log se llama DeltaNova13.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
+El log se llama DeltaNova14.log (junto a la DLL). La rafaga de captura: pulsar la tecla 9 (la de arriba o la del teclado numerico) dentro del juego; tambien vale el
 archivo DeltaFG_captura.txt como antes. La primera vez tarda un poco en empezar (reserva memoria); las siguientes
 empiezan en la imagen siguiente. Cada rafaga ocupa unos 150-250 MB en disco.
 
+Que cambia respecto a la 13:
+- Menus a pantalla completa (ajustes, lista de recompensas, pantalla de inicio): se muestra la imagen real en vez de
+  inventar. Las listas que se desplazan a saltos y tienen filas iguales no se pueden interpolar (salian manchas blancas y
+  texto que faltaba). El menu se mueve a los fps reales, pero limpio.
+- Cortes de camara que el juego no avisa (al volver de un menu, giro brusco de casi 90 grados de una imagen a otra,
+  cambio de plano en una cinematica): el juego da vectores enormes o a cero y salia una mezcla rota de las dos imagenes.
+  Ahora se detecta (16 puntos de prueba del movimiento) y se muestra la imagen real.
+- En el juego normal no cambia nada (ninguna de las capturas de juego, ni el giro violento en moto, lo activa).
+- Sigue todo lo de la 13 (tecla 8 y 9, tirones en el log, capturas mas pequenas).
 Que cambia respecto a la 12:
 - Menus, listas que se desplazan, pantalla de inicio: la busqueda ahora mira la imagen que SE VE. Antes miraba la imagen
   sin HUD (el fondo quieto detras del menu) y no veia moverse el menu: salia el texto doble y rayas arriba y abajo de las
