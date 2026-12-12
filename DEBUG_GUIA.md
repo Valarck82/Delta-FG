@@ -123,3 +123,7 @@ Prueba NTE a 30 FPS base, 2×. Para cada garbling, duplicado o contorno problem�
 ## FG17Debug5 (10 dic 2026)
 
 - Interruptores de ablación: `RELIT` (20, relit = og), `GAIN` (21, ganancia 1), `WB` (22, wb sin lightChg), `SST` (23, useS = false), `LTOPT` (24, ganancia 1 salvo con useS). Todos encendidos = Debug4 exacta.
+
+## FG17Debug6 (10 dic 2026)
+
+- Interruptor `HOLES` (bit 25): holeS (búsqueda forzada en huecos rellenos de la geometría). Encendido = Debug5 exacta.

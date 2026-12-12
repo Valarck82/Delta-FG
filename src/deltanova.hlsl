@@ -1362,8 +1362,8 @@ void shNear0(uint3 id : SV_DispatchThreadID) {   // 1/32: hay objeto seguido (bl
     uint2 nd = dimsOf(shN0), hd = hdims();
     if (any(id.xy >= nd)) return;
     uint n = 0;
-    for (uint y = 0; y < 16; y++)
-        for (uint x = 0; x < 16; x++) n += (shK[min(id.xy * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
+    [loop] for (uint y = 0; y < 16 && n <= 25; y++)
+        [loop] for (uint x = 0; x < 16 && n <= 25; x++) n += (shK[min(id.xy * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
     shN0[id.xy] = n > 25 ? 1u : 0u;
 }
 [numthreads(8, 8, 1)]
@@ -1372,8 +1372,8 @@ void shNear1(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= nd)) return;
     int R = max(1, int(LPP_NEARF * float(size.x) / 32));
     uint n = 0;
-    for (int dy = -R; dy <= R; dy++)
-        for (int dx = -R; dx <= R; dx++)
+    [loop] for (int dy = -R; dy <= R && n == 0u; dy++)
+        [loop] for (int dx = -R; dx <= R && n == 0u; dx++)
             if (dx * dx + dy * dy <= R * R) n |= shN0[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(nd) - 1))];
     shN1[id.xy] = n;
 }
@@ -1384,8 +1384,8 @@ void shFill(uint3 id : SV_DispatchThreadID) {   // estados que no se saben: los 
     uint me = shQa[id.xy];
     uint objd = 0;
     int ro = max(1, int(LPP_OBJD * lppScale() / 4));
-    for (int oy = -ro; oy <= ro; oy++)
-        for (int ox = -ro; ox <= ro; ox++)
+    [loop] for (int oy = -ro; oy <= ro && objd == 0u; oy++)
+        [loop] for (int ox = -ro; ox <= ro && objd == 0u; ox++)
             objd |= (shQa[uint2(clamp(int2(id.xy) + int2(ox, oy), int2(0, 0), int2(qd) - 1))] >> 16) & 1u;
     float fp = lppUnpack(me & 255u), fc = lppUnpack((me >> 8) & 255u);
     if (fp < 0 || fc < 0) {   // solo donde falta: busca alrededor
@@ -1673,7 +1673,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
     rec[2][id.xy] = pack2(both * (1 - lightChg) * (useS ? 0.0 : 1.0), both * ramp(peak(abs(gC.rgb - gP.rgb)), .15, .3));
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
-    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR;
+    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06 && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
     rec[3][id.xy] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;
@@ -1733,9 +1733,9 @@ float franjaWeight(uint2 id, float4 og, out float4 ogl) {
     uint vx = col[1][id];
     if ((vx & 0x10000u) == 0) return 0;
     int RB = max(1, int(round(6.0 * float(size.x) / 2560.0)));
-    float lcB = 0;
-    [loop] for (int by = -RB; by <= RB; by++)
-        [loop] for (int bx = -RB; bx <= RB; bx++) {
+    float lcB = 0; // FG18: conservar el orden original hasta alcanzar el maximo posible
+    [loop] for (int by = -RB; by <= RB && lcB < 1.0; by++)
+        [loop] for (int bx = -RB; bx <= RB && lcB < 1.0; bx++) {
             uint v = col[1][uint2(clamp(int2(id) + int2(bx, by), int2(0, 0), int2(size) - 1))];
             if (v & 0x10000u) lcB = max(lcB, f16tof32(v & 0xffffu));
         }
@@ -1856,8 +1856,10 @@ void shMin(uint3 id : SV_DispatchThreadID) {
     float4 lc = lppC[id.xy];
     if (lc.a < 0) return;
     float s = 0;
-    [unroll] for (int dy = -2; dy <= 2; dy++)
-        [unroll] for (int dx = -2; dx <= 2; dx++)
-            s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
+    if (FON(15u)) { // MINCH.off: la condicion de aceptacion ya es verdadera
+        [unroll] for (int dy = -2; dy <= 2; dy++)
+            [unroll] for (int dx = -2; dx <= 2; dx++)
+                s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
+    }
     if (s / 25 >= LPP_MINCH || !FON(15u)) result[id.xy] = lc;
 }

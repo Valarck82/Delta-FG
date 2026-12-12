@@ -1,0 +1,162 @@
+--- a/src/deltanova.hlsl
++++ b/src/deltanova.hlsl
+@@ -1362,8 +1362,8 @@
+     uint2 nd = dimsOf(shN0), hd = hdims();
+     if (any(id.xy >= nd)) return;
+     uint n = 0;
+-    for (uint y = 0; y < 16; y++)
+-        for (uint x = 0; x < 16; x++) n += (shK[min(id.xy * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
++    [loop] for (uint y = 0; y < 16 && n <= 25; y++)
++        [loop] for (uint x = 0; x < 16 && n <= 25; x++) n += (shK[min(id.xy * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
+     shN0[id.xy] = n > 25 ? 1u : 0u;
+ }
+ [numthreads(8, 8, 1)]
+@@ -1372,8 +1372,8 @@
+     if (any(id.xy >= nd)) return;
+     int R = max(1, int(LPP_NEARF * float(size.x) / 32));
+     uint n = 0;
+-    for (int dy = -R; dy <= R; dy++)
+-        for (int dx = -R; dx <= R; dx++)
++    [loop] for (int dy = -R; dy <= R && n == 0u; dy++)
++        [loop] for (int dx = -R; dx <= R && n == 0u; dx++)
+             if (dx * dx + dy * dy <= R * R) n |= shN0[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(nd) - 1))];
+     shN1[id.xy] = n;
+ }
+@@ -1384,8 +1384,8 @@
+     uint me = shQa[id.xy];
+     uint objd = 0;
+     int ro = max(1, int(LPP_OBJD * lppScale() / 4));
+-    for (int oy = -ro; oy <= ro; oy++)
+-        for (int ox = -ro; ox <= ro; ox++)
++    [loop] for (int oy = -ro; oy <= ro && objd == 0u; oy++)
++        [loop] for (int ox = -ro; ox <= ro && objd == 0u; ox++)
+             objd |= (shQa[uint2(clamp(int2(id.xy) + int2(ox, oy), int2(0, 0), int2(qd) - 1))] >> 16) & 1u;
+     float fp = lppUnpack(me & 255u), fc = lppUnpack((me >> 8) & 255u);
+     if (fp < 0 || fc < 0) {   // solo donde falta: busca alrededor
+@@ -1733,9 +1733,9 @@
+     uint vx = col[1][id];
+     if ((vx & 0x10000u) == 0) return 0;
+     int RB = max(1, int(round(6.0 * float(size.x) / 2560.0)));
+-    float lcB = 0;
+-    [loop] for (int by = -RB; by <= RB; by++)
+-        [loop] for (int bx = -RB; bx <= RB; bx++) {
++    float lcB = 0; // FG18: conservar el orden original hasta alcanzar el maximo posible
++    [loop] for (int by = -RB; by <= RB && lcB < 1.0; by++)
++        [loop] for (int bx = -RB; bx <= RB && lcB < 1.0; bx++) {
+             uint v = col[1][uint2(clamp(int2(id) + int2(bx, by), int2(0, 0), int2(size) - 1))];
+             if (v & 0x10000u) lcB = max(lcB, f16tof32(v & 0xffffu));
+         }
+@@ -1856,8 +1856,10 @@
+     float4 lc = lppC[id.xy];
+     if (lc.a < 0) return;
+     float s = 0;
+-    [unroll] for (int dy = -2; dy <= 2; dy++)
+-        [unroll] for (int dx = -2; dx <= 2; dx++)
+-            s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
++    if (FON(15u)) { // MINCH.off: la condicion de aceptacion ya es verdadera
++        [unroll] for (int dy = -2; dy <= 2; dy++)
++            [unroll] for (int dx = -2; dx <= 2; dx++)
++                s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
++    }
+     if (s / 25 >= LPP_MINCH || !FON(15u)) result[id.xy] = lc;
+ }
+--- a/src/debug_provenance.hlsl
++++ b/src/debug_provenance.hlsl
+@@ -1363,8 +1363,8 @@
+     uint2 nd = dimsOf(shN0), hd = hdims();
+     if (any(id.xy >= nd)) return;
+     uint n = 0;
+-    for (uint y = 0; y < 16; y++)
+-        for (uint x = 0; x < 16; x++) n += (shK[min(id.xy * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
++    [loop] for (uint y = 0; y < 16 && n <= 25; y++)
++        [loop] for (uint x = 0; x < 16 && n <= 25; x++) n += (shK[min(id.xy * 16 + uint2(x, y), hd - 1)] >> 20) & 1u;
+     shN0[id.xy] = n > 25 ? 1u : 0u;
+ }
+ [numthreads(8, 8, 1)]
+@@ -1373,8 +1373,8 @@
+     if (any(id.xy >= nd)) return;
+     int R = max(1, int(LPP_NEARF * float(size.x) / 32));
+     uint n = 0;
+-    for (int dy = -R; dy <= R; dy++)
+-        for (int dx = -R; dx <= R; dx++)
++    [loop] for (int dy = -R; dy <= R && n == 0u; dy++)
++        [loop] for (int dx = -R; dx <= R && n == 0u; dx++)
+             if (dx * dx + dy * dy <= R * R) n |= shN0[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(nd) - 1))];
+     shN1[id.xy] = n;
+ }
+@@ -1385,8 +1385,8 @@
+     uint me = shQa[id.xy];
+     uint objd = 0;
+     int ro = max(1, int(LPP_OBJD * lppScale() / 4));
+-    for (int oy = -ro; oy <= ro; oy++)
+-        for (int ox = -ro; ox <= ro; ox++)
++    [loop] for (int oy = -ro; oy <= ro && objd == 0u; oy++)
++        [loop] for (int ox = -ro; ox <= ro && objd == 0u; ox++)
+             objd |= (shQa[uint2(clamp(int2(id.xy) + int2(ox, oy), int2(0, 0), int2(qd) - 1))] >> 16) & 1u;
+     float fp = lppUnpack(me & 255u), fc = lppUnpack((me >> 8) & 255u);
+     if (fp < 0 || fc < 0) {   // solo donde falta: busca alrededor
+@@ -1808,9 +1808,9 @@
+     uint vx = col[1][id];
+     if ((vx & 0x10000u) == 0) return 0;
+     int RB = max(1, int(round(6.0 * float(size.x) / 2560.0)));
+-    float lcB = 0;
+-    [loop] for (int by = -RB; by <= RB; by++)
+-        [loop] for (int bx = -RB; bx <= RB; bx++) {
++    float lcB = 0; // FG18: conservar el orden original hasta alcanzar el maximo posible
++    [loop] for (int by = -RB; by <= RB && lcB < 1.0; by++)
++        [loop] for (int bx = -RB; bx <= RB && lcB < 1.0; bx++) {
+             uint v = col[1][uint2(clamp(int2(id) + int2(bx, by), int2(0, 0), int2(size) - 1))];
+             if (v & 0x10000u) lcB = max(lcB, f16tof32(v & 0xffffu));
+         }
+@@ -1937,9 +1937,11 @@
+     float4 lc = lppC[id.xy];
+     if (lc.a < 0) return;
+     float s = 0;
+-    [unroll] for (int dy = -2; dy <= 2; dy++)
+-        [unroll] for (int dx = -2; dx <= 2; dx++)
+-            s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
++    if (FON(15u)) { // MINCH.off: la condicion de aceptacion ya es verdadera
++        [unroll] for (int dy = -2; dy <= 2; dy++)
++            [unroll] for (int dx = -2; dx <= 2; dx++)
++                s += asfloat(lppD[uint2(clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(size) - 1))]);
++    }
+     if (s / 25 >= LPP_MINCH || !FON(15u)) {
+         result[id.xy] = lc;
+         uint meta = rec[3][id.xy];
+--- a/src/provider.cpp
++++ b/src/provider.cpp
+@@ -4,7 +4,7 @@
+ // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
+ // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
+ #ifndef LS_NAME
+-#define LS_NAME "DeltaFG17Debug6"
++#define LS_NAME "DeltaFG18"
+ #endif
+ #define LS_WIDE2(x) L##x
+ #define LS_WIDE(x) LS_WIDE2(x)
+--- a/build.sh
++++ b/build.sh
+@@ -8,6 +8,14 @@
+ fi
+ done
+ here="$PWD"
++if ! command -v "${DXC:-dxc}" >/dev/null 2>&1; then
++    echo 'Falta DXC: instala dxc o configura DXC=/ruta/al/binario.' >&2
++    exit 1
++fi
++if ! command -v x86_64-w64-mingw32-g++ >/dev/null && ! command -v "${ZIG:-zig}" >/dev/null; then
++    echo 'Falta MinGW-w64 C++ o Zig para generar la DLL Windows.' >&2
++    exit 1
++fi
+ if command -v x86_64-w64-mingw32-g++ >/dev/null; then
+     compiler=(x86_64-w64-mingw32-g++ -static -include windows.h)
+ else
+@@ -50,7 +58,7 @@
+     "shFill pass_shfill.h p_shFill"
+     "shMin pass_shmin.h p_shMin"
+ )
+-name=DeltaFG17Debug6
++name=DeltaFG18
+ tmp=$(mktemp -d)
+ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
+ (

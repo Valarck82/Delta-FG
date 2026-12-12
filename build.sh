@@ -8,6 +8,14 @@ if [[ -z ${DXC:-} && -x "$portable/bin/dxc" ]]; then
 fi
 done
 here="$PWD"
+if ! command -v "${DXC:-dxc}" >/dev/null 2>&1; then
+    echo 'Falta DXC: instala dxc o configura DXC=/ruta/al/binario.' >&2
+    exit 1
+fi
+if ! command -v x86_64-w64-mingw32-g++ >/dev/null && ! command -v "${ZIG:-zig}" >/dev/null; then
+    echo 'Falta MinGW-w64 C++ o Zig para generar la DLL Windows.' >&2
+    exit 1
+fi
 if command -v x86_64-w64-mingw32-g++ >/dev/null; then
     compiler=(x86_64-w64-mingw32-g++ -static -include windows.h)
 else
@@ -50,7 +58,7 @@ passes=(
     "shFill pass_shfill.h p_shFill"
     "shMin pass_shmin.h p_shMin"
 )
-name=DeltaFG17Debug5
+name=DeltaFG18
 tmp=$(mktemp -d)
 cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
 (
@@ -76,7 +84,7 @@ cp "$here"/src/{provider.cpp,deltanova.hlsl,debug_provenance.hlsl} "$tmp/"
     cp nvngx_dlssg.dll "$here/$name/dlssg/"
     mkdir -p "$here/$name/dlssg/DeltaFG_interruptores" && cp "$here/DeltaFG_interruptores/LEEME.txt" "$here/$name/dlssg/DeltaFG_interruptores/"
     mkdir -p "$here/$name/dlssg/Interruptores_disponibles"   # FG17Debug3: un archivo vacio por interruptor, para copiar y pegar
-    for f in SSTQ SXD SSTS SSTA GSH OKMV MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FRANJA FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
+    for f in SSTQ SXD SSTS SSTA GSH OKMV MENU EXH EXW EXHRA CUT LPP GEOPLT AGREE KABS MINCH LPPPLANO FRANJA FOLPLANO SXDSUAVE RELIT GAIN WB SST LTOPT HOLES; do : > "$here/$name/dlssg/Interruptores_disponibles/$f.off"; done
     : > "$here/$name/dlssg/Interruptores_disponibles/INTERMEDIOS.on"
 )
 rm -rf -- "$tmp"

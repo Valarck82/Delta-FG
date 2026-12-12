@@ -1675,7 +1675,7 @@ void composeA(uint3 id , uint lane ) {
     // re-ilumina; y cuanto difieren las dos muestras del juego (una tapada sin que la profundidad lo vea)
     rec[2][id.sw_xy()] = pack2(both * (1 - lightChg) * (useS ? 0.0f : 1.0f), both * ramp(peak(habs(gC.sw_xyz() - gP.sw_xyz())), .15f, .3f));
     // hueco de la geometria (trayectoria sin comprobar) y la busqueda comprobada en las dos imagenes: la busqueda
-    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06f && trS > HOLE_TR;
+    bool holeS = key != 0 && (key & 1u) != 0 && inC && inP && vC && vP && sCons && err < .06f && trS > HOLE_TR && FON(25u);   // FG17Debug6 (HOLES)
     rec[3][id.sw_xy()] = (((nada && (vC || vP)) || holeS) ? 1u : 0u) | ((vC && vP && err < SILHS_T) ? 4u : 0u);
     float4 aPaint = 0;   // FG16: lo que la 14 pinta ya aqui (para comparar con la sombra nueva)
     bool aPainted = false;

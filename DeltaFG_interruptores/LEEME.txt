@@ -1,8 +1,8 @@
-DeltaFG17Debug5 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
+DeltaFG17Debug6 - interruptores en tiempo de ejecucion (sin reiniciar el juego; se leen cada 30 imagenes reales)
 
 Esta carpeta debe estar JUNTO a nvngx_dlssg.dll (build.sh la copia a dlssg/).
 Para APAGAR una funcion, crea aqui un archivo vacio NOMBRE.off. Para encenderla, borralo o renombralo.
-Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ablacion encendidos = como FG17); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug5.log) apunta cada cambio
+Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ablacion encendidos = como FG17); con FRANJA.off y FOLPLANO.off = FG17 exacto (comprobado en CPU bit a bit). El log (DeltaFG17Debug6.log) apunta cada cambio
 ("interruptores: apagadas: ...") y cada captura guarda la mascara en su manifiesto (constants, palabra 11).
 
   SSTQ      luz quieta solo con forma de sombra
@@ -33,6 +33,8 @@ Sin archivos .off = FG17Debug5 (FG17 + FRANJA + FOLPLANO + SXDSUAVE; los 5 de ab
   WB        apagado: el relit no elige donante por la luz (la validez geometrica igual)
   SST       apagado: la luz quieta en pantalla (useS, SST1 y SST2) nunca sustituye a la luz optica
   LTOPT     apagado: la luz optica no re-ilumina la geometria (solo re-ilumina la luz quieta)
+  HOLES     (Debug6) apagado: en los huecos rellenos de la geometria no se fuerza la busqueda (vista 21) aunque
+            este comprobada en P y C (rayas rotas detras de la rueda / borde de abajo: diagnostico)
 
 Carpeta Interruptores_disponibles (junto a esta): un archivo vacio por interruptor. Para apagar uno, copialo aqui;
 para encenderlo, borralo de aqui. INTERMEDIOS.on se copia igual (activa la captura de intermedios).
