@@ -1,3 +1,8 @@
+DeltaFG31 · 2× y Shader Model 6.6. Consulta NOTAS_FG31.md y README.md.
+La tecla 0 alterna Silueta y la recuperación RGB. El modo de diagnóstico se activa con 7.
+
+Historial de versiones anteriores
+
 DeltaFG28 = DeltaFG27 + modelo unico de correspondencia P->C (CORR) + boton SOLO INTERPOLADOR. Detalle: NOTAS_FG28.md.
 - TECLA 0 (o SOLO_INTERPOLADOR.on): apaga todo lo nuestro a la vez (salvo MENU y CUT) y deja el interpolador base.
   Otra vez la 0: vuelve todo. Sirve para saber si un defecto es del interpolador o de lo que hemos anadido.

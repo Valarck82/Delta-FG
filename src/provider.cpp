@@ -1,10 +1,10 @@
-// DeltaFG17 (Delta FG 17): generacion de fotogramas desde cero (proveedor custom de OptiScaler, nvngx_dlssg.dll).
+// DeltaFG30: generación de fotogramas desde la base experimental de FG11.
 // Geometria del juego (profundidad + movimiento con perspectiva) para QUE superficie va en cada sitio y su textura;
 // busqueda en la imagen (a media resolucion) para lo que se mueve distinto (sombras, reflejos, ruedas). La busqueda solo
 // manda en las zonas cuyo contenido no va pegado a la superficie (pruebas por zonas a 1/8). Ver NOTAS.md.
 // Base ABI/plumbing: DeltaLS24 (que viene de DeltaMFG03).
 #ifndef LS_NAME
-#define LS_NAME "DeltaFG20"
+#define LS_NAME "DeltaFG30"
 #endif
 #define LS_WIDE2(x) L##x
 #define LS_WIDE(x) LS_WIDE2(x)
@@ -19,8 +19,8 @@
 // (census) + brillo; el vector del juego es solo un candidato mas. La busqueda se hace una vez por pareja de
 // imagenes reales; cada fotograma inventado solo pinta. Sin variables de entorno: el diagnostico va al log.
 // Base ABI/plumbing: DeltaMFG03 (Win64 D3D12 feature-provider ABI; todo el trabajo usa la lista del host).
-#include <algorithm>
 #include "pass_halfdown.h"
+#include "pass_prepare_frame.h"
 #include "pass_lpbox.h"
 #include "pass_lumalevel0.h"
 #include "pass_pyrdown.h"
@@ -30,8 +30,6 @@
 #include "pass_transport.h"
 #include "pass_refine.h"
 #include "pass_medianr.h"
-#include "pass_clearocc.h"
-#include "pass_splatocc.h"
 #include "pass_selu.h"
 #include "pass_selblurh.h"
 #include "pass_selblurv.h"
@@ -46,22 +44,7 @@
 #include "pass_splatt.h"
 #include "pass_composea.h"
 #include "pass_composeb.h"
-#include "pass_shclear.h"
-#include "pass_shevid.h"
-#include "pass_shquad.h"
-#include "pass_shblurh.h"
-#include "pass_shblurv.h"
-#include "pass_shnear0.h"
-#include "pass_shnear1.h"
-#include "pass_shfill.h"
-#include "pass_shmin.h"
-#include "pass_corrseed.h"   // FG28 (CORR)
-#include "pass_corrjfa.h"
-#include "pass_corrgather.h"
-#include "pass_dbg_composea.h"
-#include "pass_dbg_composeb.h"
-#include "pass_dbg_shmin.h"
-#include "pass_dbg_paint.h"
+#include "pass_silhouette_debug.h"
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -215,10 +198,8 @@ constexpr UINT ZLEVELS = 8;   // piramide de relleno de la geometria (nivel 0 = 
 //               u36 flowT, u37 hintT, u38..40 flowR, u41..43 flowRB, u44..51 clave, u52..59 movimiento, u60..67 alfa,
 //               u68 ocupacion, u69/u70 perspectiva, u71 vector de la busqueda, u72 media res (escritura),
 //               u73 paso bajo (escritura), u74..77 pruebas, u78 confianza, u79/u80 confianza en C/P,
-//               u81..86 colores, u87..90 registros, u91..100 luz pegada a la pantalla (Nova15)
-//   UAV space2 (FG21): u0..2 propietario de C, propietario de P y cobertura en P (buffers de 64 bits), u3 registro de donante
-//                      (FG28) u4/u5 donante JFA, u6 z observada, u7 campo de correspondencia
-constexpr UINT srvCount = 26, workCount = 108, fg21Count = 8, tableSize = srvCount + 1 + workCount + fg21Count;
+//               u81..86 colores, u87..90 registros, u91 decisión de HUD/corte
+constexpr UINT srvCount = 26, workCount = 92, tableSize = srvCount + 1 + workCount;
 struct Images {
     Tex *color[2]{}, *clean[2]{}, *mv[2]{}, *output{};
     Tex *depth[2]{}, *lz[ZLEVELS]{}, *lv[ZLEVELS]{}, *la[ZLEVELS]{};
@@ -232,13 +213,8 @@ struct Images {
     // Nova
     Tex *half[2]{}, *lp[2]{};   // media resolucion y paso bajo de cada hueco
     bool halfRead[2]{}, lpRead[2]{};
-    Tex *occ{}, *selA{}, *selB{}, *vecH{}, *ev[4]{}, *trT{}, *trC{}, *trP{}, *col[6]{}, *rec[4]{};
-    Tex *sh[10]{};   // Nova15: shK shQa shQb shQc shQd shZ shF shN0 shN1 shL
-    Tex *dbg[5]{}; // debug only: weights, donor colors and offsets
-    Tex *lppC{}, *lppD{};   // FG16: candidato de la sombra nueva y su cambio respecto a la 14
-    Tex *own[3]{}, *donR{};
-    Tex *corr[4]{};   // FG28 (CORR): donante JFA (2, ida y vuelta), z observada, campo final (rejilla del render)   // FG21: ownC, ownP, covP (uint64 por celda de la rejilla) y registro de donante
-    UINT hw{}, hh{}, ew{}, eh{}, qw{}, qh{}, nw{}, nh{};
+    Tex *occ{}, *selA{}, *selB{}, *vecH{}, *ev[4]{}, *trT{}, *trC{}, *trP{}, *col[6]{}, *rec[4]{}, *frameDecision{};
+    UINT hw{}, hh{}, ew{}, eh{};
     ID3D12DescriptorHeap *heap{};
     D3D12_RESOURCE_DESC shape[2]{};
     ~Images() {
@@ -259,13 +235,7 @@ struct Images {
         for (auto &t : ev) drop(t);
         for (auto &t : col) drop(t);
         for (auto &t : rec) drop(t);
-        for (auto &t : sh) drop(t);
-        drop(lppC);
-        drop(lppD);
-        for (auto &t : dbg) drop(t);
-        for (auto &t : own) drop(t);
-        drop(donR);
-        for (auto &t : corr) drop(t);
+        drop(frameDecision);
         drop(output);
         drop(heap);
     }
@@ -282,40 +252,10 @@ static bool sidePath(const char *name, wchar_t *path) {
     end[1 + strlen(name)] = 0;
     return true;
 }
-constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 25;   // Nova13: 5 parejas (la primera es la imagen anterior, sin inventada): capturas mas pequenas   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
-enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4, SlotInter = 5 };
-// FG17Debug2: interruptores en tiempo de ejecucion (carpeta DeltaFG_interruptores junto a la DLL: NOMBRE.off apaga la funcion)
-static const char *gFeatNames[] = {"SSTQ", "SXD", "SSTS", "SSTA", "GSH", "OKMV", "MENU", "EXH", "EXW", "EXHRA", "CUT", "LPP", "GEOPLT", "AGREE", "KABS", "MINCH", "LPPPLANO", "FRANJA", "FOLPLANO", "SXDSUAVE", "RELIT", "GAIN", "WB", "SST", "LTOPT", "HOLES", "OCLU", "HOLESGEO", "HOLESEXIT", "SXDLUZ", "OPTID", "ZIDENT",
-    "BIDIR", "PROPC", "OKMV2", "COMPB2", "PDELANTE", "PBORDE", "PCAJA", "PHUECO", "PACEL",
-    "IDHUECO", "IDC", "VALOPT", "BORDEID", "COVP", "OCUPA", "GEOLUZ"};   // FG22: bits 9..15 del banco 2   // FG21: 32+ = segundo banco (options bits 16+)   // FG20: SXDLUZ = bit 29 (antes el shader usaba el 30 y su .off no hacia nada), OPTID 30, ZIDENT 31   // FG19: + OCLU (26), HOLESGEO (27), HOLESEXIT (28), SXDLUZ (30)   // FG17Debug3: + FRANJA (17), FOLPLANO (18)
-static UINT gFeatOff = 0, gFeatOff2 = 0;   // FG21: segundo banco
-static bool gSrcCache = true;   // FG23c: SOURCECACHE.off (solo proveedor)
-static bool gLuz24 = true, gHud24 = true;   // FG24: LUZ24.off / HUD24.off (flags bits 1 y 2)
-static bool gC1 = true, gLuzSuave = true;   // FG25: C1.off, LUZSUAVE.off (flags bits 4, 5); FG27: sin LUZEXACTA (bit 3 libre)
-static bool gVelp = true, gHueco24 = true, gUnilat = true, gLuzT = true;   // FG26: VELP.off, HUECO24.off, UNILAT.off, LUZT.off (flags bits 6-9)
-static bool gTray = true;   // FG27: TRAY.off (flags bit 10)
-static bool gCorrT = true, gCorrR = true;   // FG28 (CORR): CORRT.off / CORRR.off (flags bits 11 y 12 = encendidos)
-static bool gSoloKey = false, gSoloFile = false;   // FG28: SOLO INTERPOLADOR (tecla 0 o SOLO_INTERPOLADOR.on)
-static bool gSilueta = false;
-static bool soloOn() { return gSoloKey || gSoloFile; }
-static bool contourOn() { return gSilueta && !gSoloFile; }
-// FG28: bits 1..13 de flags. SOLO INTERPOLADOR: todo lo nuestro apagado (los .off de todos los interruptores, OKMV del
-// nucleo incluido con el bit 13) salvo MENU y CUT, que solo dan la imagen real en menus y cortes de camara.
-static UINT switchFlags() {
-    const UINT contour = contourOn() ? 131072u : 0u;
-    if (soloOn()) return contour | 2u | 4u | 16u | 32u | 64u | 128u | 256u | 512u | 1024u | 8192u;
-    // Conserva el trayecto de Silueta única sin OKMV cuando el usuario apaga BIDIR.
-    const UINT baseGeometry = contour && (gFeatOff2 & 1u) ? 8192u : 0u;
-    return contour | baseGeometry | (gLuz24 ? 0u : 2u) | (gHud24 ? 0u : 4u) | (gC1 ? 0u : 16u) | (gLuzSuave ? 0u : 32u) | (gVelp ? 0u : 64u) | (gHueco24 ? 0u : 128u) |
-           (gUnilat ? 0u : 256u) | (gLuzT ? 0u : 512u) | (gTray ? 0u : 1024u) | (gCorrT ? 2048u : 0u) | (gCorrR ? 4096u : 0u);
-}
-static UINT featOffNow() { return soloOn() ? ~((1u << 6) | (1u << 10)) : gFeatOff; }   // MENU (6) y CUT (10) siguen
-static UINT featOff2Now() { return soloOn() ? 0xffffu : gFeatOff2; }
-static bool gInter = false;   // INTERMEDIOS.on: la tecla 9 guarda tambien los buffers intermedios de la pareja
-static const char *gInterNames[] = {"rec0", "rec1", "rec2", "rec3", "col_geometria", "col_reiluminada", "col_busqueda", "lvZ", "lvV", "lvA", "vecH", "shK", "shF", "trT", "donante"};   // FG21: + registro de donante
-constexpr UINT nInter = 15;
+constexpr UINT capPairs = 7, capSlots = capPairs * 8, capWait = 8, capBudget = 35;   // Nova05: + la imagen con HUD   // LS24: + inventadas; 28 huecos como mucho   // LS19: pantalla entera + profundidad   // LS14: espera en imagenes reales
+enum SlotKind : UINT { SlotReal = 0, SlotMotion = 1, SlotGen = 2, SlotRealHUD = 3, SlotDepth = 4 };
 struct Slot {
-    UINT kind, pair, phase, count, frame, reset, clean, aux;
+    UINT kind, pair, phase, count, frame, reset, clean;
     UINT x0, y0, w, h;   // recorte en la imagen de origen
     UINT tw, th;         // tamano de la imagen de origen
     DXGI_FORMAT format;
@@ -329,9 +269,6 @@ struct Burst {
     UINT64 serial{}, size{}, used{};
     UINT wait{}, pairs{}, maxPairs{capPairs}, n{}, session{}, tick{};
     bool armed{}, recording{}, done{}, signaled{}, failed{}, full{};
-    bool hunt{};            // Nova13: cazador de tirones (tecla 8): empieza sola en el proximo tiron
-    float iv[capPairs]{}, med[capPairs]{};   // Nova13: tiempo entre imagenes reales de cada pareja y lo normal (ms)
-    UINT stut[capPairs]{}, prevPair[capPairs]{};
     HANDLE thread{};
     volatile LONG busy{};
     UINT konst[capPairs][16]{};
@@ -345,13 +282,24 @@ struct Burst {
     }
 };
 static Burst *gBurst = nullptr;
-enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, ClearOcc, SplatOcc, SelU, SelBlurH,
+enum Pass { HalfDown, LpBox, Luma0, Pyr, Census, Search, Median, Transport, Refine, MedianR, SelU, SelBlurH,
             SelBlurV, ClearZ, SplatZ, SplatV, PullDown, PushUp, GenVec, Evid, AggT, SplatT, ComposeA, ComposeB,
-            ShClear, ShEvid, ShQuad, ShBlurH, ShBlurV, ShNear0, ShNear1, ShFill, ShMin, CorrSeed, CorrJfa, CorrGather, DebugComposeA, DebugComposeB, DebugShMin, DebugPaint, PassCount };
-constexpr UINT NTS = 17;   // FG22: + 15 (tras splatZ) y 16 (tras composeB, antes de ShMin)   // Nova10: marcas de tiempo por pareja (familias de pases)
+            SilhouetteDebug, PrepareFrame, PassCount };
+static constexpr struct { UINT id; const char *name; } debugViews[] = {
+    {1, "procedencia final"}, {2, "profundidad C"}, {3, "profundidad P"},
+    {4, "profundidad interpolada"}, {5, "cobertura"},
+    {6, "movimiento C"}, {7, "movimiento P"}, {8, "flujo optico"}, {9, "movimiento interpolado"},
+    {10, "donantes geometricos validos"}, {11, "donantes opticos validos"}, {12, "pintura protegida"},
+    {17, "confianza optica"}, {18, "pesos finales"}, {19, "candidato geometrico"},
+    {20, "candidato de luz FG11"}, {21, "candidato optico"}, {23, "ocupacion en P"},
+    {24, "omision de composicion"}, {27, "muestra geometrica P"}, {28, "muestra geometrica C"},
+    {29, "desplazamiento geometrico P"}, {30, "desplazamiento geometrico C"},
+    {32, "huecos y fondo recuperado"}, {34, "muestra optica P"}, {35, "muestra optica C"},
+    {33, "mascara de Silueta unica"},
+};
+constexpr UINT debugViewCount = sizeof(debugViews) / sizeof(debugViews[0]);
+constexpr UINT NTS = 15;   // Nova10: marcas de tiempo por pareja (familias de pases)
 struct Feature {
-    UINT kcodeGroup = 0;   // FG22: razon de intervalos de la pareja (por instancia)
-    bool sm66 = false;     // FG22: camino SM 6.6 de esta instancia
     UINT id{}, feature = 11;
     ID3D12Device *device{};
     ID3D12RootSignature *root{};
@@ -362,8 +310,10 @@ struct Feature {
     UINT phaseBase{}, nextPhase{}, groupCount{}, lastReportedCount{};
     UINT groupReset{}, groupClean{}, groupPair{}, groupRect[2]{};
     UINT index{}, step{}, errors{}, lastRect[2]{};
-    float lastMx{}, lastMy{}, lastDw{}, lastDh{}; UINT lastInv{}; bool lastParams{};   // FG17: parametros de la imagen anterior
     bool valid{}, logged{}, lastClean{};
+    bool silhouette = true, showSilhouette = false;
+    bool zeroWas = false, sixWas = false, sevenWas = false;
+    UINT debugIndex{};
     bool depthNow{}, depthPair{}, lastDepth{};   // LS22
     UINT frames{}, resetCount{};
     // tiempos de GPU: 5 marcas (inicio, tras copiar entradas, tras la busqueda, tras pintar, tras copiar salida)
@@ -395,29 +345,20 @@ struct Feature {
         return bad;
     }
 };
-static bool gSM66 = false;   // FG27: SM 6.6 obligatorio (atomicos de 64 bits: BIDIR); sin el, initPipeline falla
 static bool initPipeline(Feature &h) {
-    struct Sm66Out { Feature &f; ~Sm66Out() { f.sm66 = gSM66; } } sm66Out{h};   // FG22: se guarda en la instancia al salir
-    {   // FG21: SM 6.6 + Int64ShaderOps (los atomicos de 64 bits en buffers son obligatorios en 6.6); FG27: sin camino 6.0
-        D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_6};
-        D3D12_FEATURE_DATA_D3D12_OPTIONS1 o1{};
-        const bool smOk = SUCCEEDED(h.device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))) &&
-                          sm.HighestShaderModel >= D3D_SHADER_MODEL_6_6;
-        const bool i64 = SUCCEEDED(h.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, &o1, sizeof(o1))) && o1.Int64ShaderOps;
-        gSM66 = smOk && i64;
-        logmsg("FG21: shader model maximo 0x%x (6.6: %s), Int64ShaderOps: %s", UINT(sm.HighestShaderModel), smOk ? "si" : "no", i64 ? "si" : "no");
-        if (!gSM66) {   // FG27: sin camino SM 6.0 de respaldo
-            logmsg("FG27: DeltaFG necesita SM 6.6 con Int64ShaderOps (atomicos de 64 bits); esta GPU/driver no lo ofrece: no se crea la generacion de imagenes");
-            return false;
-        }
+    // FG21b: verifica SM 6.6 antes de cargar los shaders. FG09 no usa los atómicos de 64 bits de FG21.
+    D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_6};
+    if (FAILED(h.device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) ||
+        model.HighestShaderModel < D3D_SHADER_MODEL_6_6) {
+        logmsg("CreateFeature: se necesita Shader Model 6.6");
+        return false;
     }
-    D3D12_DESCRIPTOR_RANGE range[4] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, srvCount, 0, 0, 0},
+    D3D12_DESCRIPTOR_RANGE range[3] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, srvCount, 0, 0, 0},
                                        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, srvCount},
-                                       {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, workCount, 0, 1, srvCount + 1},
-                                       {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, fg21Count, 0, 2, srvCount + 1 + workCount}};   // FG21
+                                       {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, workCount, 0, 1, srvCount + 1}};
     D3D12_ROOT_PARAMETER p[3]{};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    p[0].DescriptorTable = {4, range};
+    p[0].DescriptorTable = {3, range};
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     p[1].Constants = {0, 0, 16};
     p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -450,8 +391,6 @@ static bool initPipeline(Feature &h) {
         {p_transport, sizeof(p_transport)},
         {p_refine, sizeof(p_refine)},
         {p_medianR, sizeof(p_medianR)},
-        {p_clearOcc, sizeof(p_clearOcc)},
-        {p_splatOcc, sizeof(p_splatOcc)},
         {p_selU, sizeof(p_selU)},
         {p_selBlurH, sizeof(p_selBlurH)},
         {p_selBlurV, sizeof(p_selBlurV)},
@@ -466,29 +405,15 @@ static bool initPipeline(Feature &h) {
         {p_splatT, sizeof(p_splatT)},
         {p_composeA, sizeof(p_composeA)},
         {p_composeB, sizeof(p_composeB)},
-        {p_shClear, sizeof(p_shClear)},
-        {p_shEvid, sizeof(p_shEvid)},
-        {p_shQuad, sizeof(p_shQuad)},
-        {p_shBlurH, sizeof(p_shBlurH)},
-        {p_shBlurV, sizeof(p_shBlurV)},
-        {p_shNear0, sizeof(p_shNear0)},
-        {p_shNear1, sizeof(p_shNear1)},
-        {p_shFill, sizeof(p_shFill)},
-        {p_shMin, sizeof(p_shMin)},
-        {p_corrSeed, sizeof(p_corrSeed)},   // FG28 (CORR)
-        {p_corrJfa, sizeof(p_corrJfa)},
-        {p_corrGather, sizeof(p_corrGather)},
-        {p_dbg_composeA, sizeof(p_dbg_composeA)},
-        {p_dbg_composeB, sizeof(p_dbg_composeB)},
-        {p_dbg_shMin, sizeof(p_dbg_shMin)},
-        {p_dbg_paint, sizeof(p_dbg_paint)},
+        {p_silhouetteDebug, sizeof(p_silhouetteDebug)},
+        {p_prepareFrame, sizeof(p_prepareFrame)},
     };
-    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "clearOcc", "splatOcc", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "shClear", "shEvid", "shQuad", "shBlurH", "shBlurV", "shNear0", "shNear1", "shFill", "shMin", "corrSeed", "corrJfa", "corrGather", "debugComposeA", "debugComposeB", "debugShMin", "debugPaint"};
+    static const char *names[PassCount] = {"halfDown", "lpBox", "lumaLevel0", "pyrDown", "censusPass", "search", "median", "transport", "refine", "medianR", "selU", "selBlurH", "selBlurV", "clearZ", "splatZ", "splatV", "pullDown", "pushUp", "genVec", "evid", "aggT", "splatT", "composeA", "composeB", "paintSilhouetteDebug", "prepareFrame"};
     D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
     desc.pRootSignature = h.root;
     for (UINT i = 0; i < PassCount; i++) {
         desc.CS = code[i];
-        if (FAILED(h.device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&h.pso[i])))) {   // FG27: sin respaldo SM 6.0
+        if (FAILED(h.device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&h.pso[i])))) {
             logmsg("CreateFeature: pass %s failed", names[i]);
             return false;
         }
@@ -569,30 +494,13 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
     if (!make(a.ew, a.eh, DXGI_FORMAT_R32_UINT, &a.trT) || !make(a.ew, a.eh, DXGI_FORMAT_R32_UINT, &a.trC) ||
         !make(a.ew, a.eh, DXGI_FORMAT_R32_UINT, &a.trP))
         return false;
-    for (auto &t : a.col) if (!make(W, H, DXGI_FORMAT_R32_UINT, &t)) return false;
-    for (auto &t : a.rec) if (!make(W, H, DXGI_FORMAT_R32_UINT, &t)) return false;
-    a.qw = (a.hw + 1) / 2; a.qh = (a.hh + 1) / 2; a.nw = (W + 31) / 32; a.nh = (H + 31) / 32;
-    {   // Nova15: luz pegada a la pantalla
-        const UINT sw[10] = {a.hw, a.qw, a.qw, a.qw, a.qw, a.qw, a.qw, a.nw, a.nw, 16}, sht[10] = {a.hh, a.qh, a.qh, a.qh, a.qh, a.qh, a.qh, a.nh, a.nh, 1};
-        for (UINT k = 0; k < 10; k++) if (!make(sw[k], sht[k], DXGI_FORMAT_R32_UINT, &a.sh[k])) return false;
-        if (!make(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &a.lppC) || !make(W, H, DXGI_FORMAT_R32_UINT, &a.lppD)) return false;
-        for (auto &t : a.dbg) if (!make(W,H,DXGI_FORMAT_R32_UINT,&t)) return false;
-        if (!make(W, H, DXGI_FORMAT_R32_UINT, &a.donR)) return false;   // FG21
-        for (UINT k = 0; k < 4; k++) if (!make(a.zw[0], a.zh[0], k < 2 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R32G32B32A32_FLOAT, &a.corr[k])) return false;   // FG28
-        for (auto &t : a.own) {   // FG21: buffers estructurados de uint64 (una celda de la rejilla del render cada uno)
-            D3D12_RESOURCE_DESC b{};
-            b.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            b.Width = UINT64(a.zw[0]) * a.zh[0] * 8;
-            b.Height = b.DepthOrArraySize = b.MipLevels = b.SampleDesc.Count = 1;
-            b.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            b.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            D3D12_HEAP_PROPERTIES props{};
-            props.Type = D3D12_HEAP_TYPE_DEFAULT;
-            props.CreationNodeMask = props.VisibleNodeMask = 1;
-            if (FAILED(h.device->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &b, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&t))))
-                return false;
-        }
+    if (!make(1, 1, DXGI_FORMAT_R32_UINT, &a.frameDecision)) return false;
+    const bool linearColor = format(d[0].Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT;
+    for (UINT j = 0; j < 6; ++j) {
+        // RGB10 guarda un color completo por entero. El slot 1 se reserva para pesos de debug.
+        if ((linearColor || (j & 1u) == 0 || j == 1) && !make(W, H, DXGI_FORMAT_R32_UINT, &a.col[j])) return false;
     }
+    for (auto &t : a.rec) if (!make(W, H, DXGI_FORMAT_R32_UINT, &t)) return false;
     if (!texture(h, d[0], false, &a.clean[0]) || !texture(h, d[0], false, &a.clean[1])) {
         drop(a.clean[0]); drop(a.clean[1]);
     }
@@ -643,9 +551,10 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
     for (UINT i = 0; i < 2; i++) {   // i = hueco del fotograma actual
         srv(a.color[1 - i], cf);
         srv(a.color[i], cf);
-        srv(a.mv[i], mf);
+        // t0..t3 forman images[] en deltanova.hlsl. t4 es el movimiento actual.
         srv(a.clean[1 - i] ? a.clean[1 - i] : a.color[1 - i], cf);
         srv(a.clean[i] ? a.clean[i] : a.color[i], cf);
+        srv(a.mv[i], mf);
         for (UINT l = 0; l < LEVELS; l++) srv(a.lum[i][l], DXGI_FORMAT_R32_FLOAT);
         for (UINT l = 0; l < LEVELS; l++) srv(a.lum[1 - i][l], DXGI_FORMAT_R32_FLOAT);
         const DXGI_FORMAT zf = a.hasDepth ? format(a.depthShape.Format).view : DXGI_FORMAT_R32_FLOAT;
@@ -682,22 +591,7 @@ static bool createImages(Feature &h, Images &a, const D3D12_RESOURCE_DESC d[2], 
         uav(a.trP, U32);
         for (auto t : a.col) uav(t, U32);
         for (auto t : a.rec) uav(t, U32);
-        for (auto t : a.sh) uav(t, U32);
-        uav(a.lppC, F16);
-        uav(a.lppD, U32);
-        for (auto t : a.dbg) uav(t, U32);
-        for (auto t : a.own) {   // FG21: space2 u0..u2
-            D3D12_UNORDERED_ACCESS_VIEW_DESC u{};
-            u.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-            u.Format = DXGI_FORMAT_UNKNOWN;
-            u.Buffer.NumElements = a.zw[0] * a.zh[0];
-            u.Buffer.StructureByteStride = 8;
-            h.device->CreateUnorderedAccessView(t, nullptr, &u, cpu);
-            cpu.ptr += h.step;
-            written++;
-        }
-        uav(a.donR, U32);   // FG21: space2 u3
-        for (UINT k = 0; k < 4; k++) uav(a.corr[k], k < 2 ? U32 : DXGI_FORMAT_R32G32B32A32_FLOAT);   // FG28: space2 u4..u7
+        uav(a.frameDecision, U32);
     }
     if (written != 2 * tableSize) {
         logmsg("descriptores: %u escritos, esperados %u", written, 2 * tableSize);
@@ -739,13 +633,10 @@ static void pollTimer(Feature &h) {
         const UINT64 *t = static_cast<const UINT64 *>(tp);
         auto span = [&](int a, int b) { return t[b] >= t[a] ? double(t[b] - t[a]) * 1000.0 / double(h.timerFreq) : -1.0; };
         // marcas: 0 inicio, 1 entradas, 2 media res + paso bajo, 3 gris/piramide/census, 4 busqueda+mediana,
-        // 5 perspectiva, 6 transporte (multi frame), 7 ocupacion, 8 splat Z/V, 9 relleno (pull/push), 10 genVec,
+        // 5 perspectiva, 6 transporte (multi frame), 7 limpieza de rejillas, 8 ocupación y splat Z/V, 9 relleno (pull/push), 10 genVec,
         // 11 pruebas+confianza, 12 composeA, 13 composeB, 14 salida
         double fm[NTS - 1];
         for (UINT q = 0; q + 1 < NTS; q++) fm[q] = span(int(q), int(q + 1));
-        // FG22: huecos libres de fm (0, 13, 14, 15; no se imprimian): clearZ+splatZ, splatV, composeB solo, ShMin
-        double xs[4] = {span(7, 15), span(15, 8), span(12, 16), span(16, 13)};
-        fm[0] = xs[0]; fm[13] = xs[1]; fm[14] = xs[2]; fm[15] = xs[3];
         double ms[4] = {span(0, 1), span(1, 6), span(6, 13), span(13, 14)};
         D3D12_RANGE none{0, 0};
         h.timerReadback->Unmap(0, &none);
@@ -754,13 +645,10 @@ static void pollTimer(Feature &h) {
             for (UINT q = 0; q + 1 < NTS; q++) fs[q] += fm[q] > 0 ? fm[q] : 0;
             if (h.timerLogs < 400)
                 logmsg("gpuMs detalle frame=%u fase=%u/%u medio+pasobajo=%.3f piramide+census=%.3f busqueda=%.3f "
-                       "perspectiva+sombra=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
+                       "perspectiva=%.3f transporte=%.3f limpieza=%.3f ocupacionZV=%.3f relleno=%.3f genVec=%.3f "
                        "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
                        h.timerFrame, h.timerPhase, h.timerCount, fm[1], fm[2], fm[3], fm[4], fm[5], fm[6], fm[7], fm[8],
                        fm[9], fm[10], fm[11], fm[12]);
-            if (h.timerLogs < 400)
-                logmsg("gpuMs separado frame=%u fase=%u/%u splatZ=%.3f splatV=%.3f composeB_solo=%.3f shMin=%.3f",
-                       h.timerFrame, h.timerPhase, h.timerCount, fm[0], fm[13], fm[14], fm[15]);
         }
         bool pair = h.timerPhase == 1;
         double *s = pair ? h.sumPair : h.sum;
@@ -778,162 +666,29 @@ static void pollTimer(Feature &h) {
             double *fp = h.famPair;
             UINT n = h.sumPairN ? h.sumPairN : 1;
             logmsg("media detalle (fase con busqueda, n=%u): medio+pasobajo=%.3f piramide+census=%.3f busqueda=%.3f "
-                   "perspectiva+sombra=%.3f transporte=%.3f ocupacion=%.3f splatZV=%.3f relleno=%.3f genVec=%.3f "
+                   "perspectiva=%.3f transporte=%.3f limpieza=%.3f ocupacionZV=%.3f relleno=%.3f genVec=%.3f "
                    "pruebas+confianza=%.3f composeA=%.3f composeB=%.3f",
                    h.sumPairN, fp[1] / n, fp[2] / n, fp[3] / n, fp[4] / n, fp[5] / n, fp[6] / n, fp[7] / n, fp[8] / n,
                    fp[9] / n, fp[10] / n, fp[11] / n, fp[12] / n);
-            logmsg("media separada (fase con busqueda, n=%u): splatZ=%.3f splatV=%.3f composeB_solo=%.3f shMin=%.3f",
-                   h.sumPairN, fp[0] / n, fp[13] / n, fp[14] / n, fp[15] / n);
         }
     }
     h.timerPending = false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Nova13: tiempo entre imagenes reales (reloj de la CPU al llegar cada imagen real) y tirones. Un tiron: la imagen tarda
-// mas de 2.5 veces lo normal (mediana de las ultimas 64) y al menos 20 ms mas. Va al log y a las rafagas.
-static LARGE_INTEGER gQpf{};
-static LONGLONG gLastReal = 0;
-static float gIv[64]{}, gLastIv = 0, gMedIv = 0;
-static UINT gIvN = 0, gStutters = 0;
-static bool gStutterNow = false;
-static float gPrevIv = 0;            // FG21: intervalo de la pareja anterior (Q->P)
-static bool gPrevStutter = false;
-static void realFrameTick(UINT frame) {
-    gPrevIv = gLastIv; gPrevStutter = gStutterNow;
-    LARGE_INTEGER now{};
-    QueryPerformanceCounter(&now);
-    if (!gQpf.QuadPart) QueryPerformanceFrequency(&gQpf);
-    gStutterNow = false;
-    gLastIv = 0;
-    if (gLastReal && gQpf.QuadPart) {
-        float iv = float(double(now.QuadPart - gLastReal) * 1000.0 / double(gQpf.QuadPart));
-        gLastIv = iv;
-        UINT n = gIvN < 64 ? gIvN : 64;
-        if (n >= 16) {
-            float tmp[64];
-            memcpy(tmp, gIv, sizeof(float) * n);
-            std::nth_element(tmp, tmp + n / 2, tmp + n);
-            gMedIv = tmp[n / 2];
-            gStutterNow = iv > 2.5f * gMedIv && iv > gMedIv + 20.f && iv < 5000.f;
-        }
-        if (iv < 5000.f) { gIv[gIvN % 64] = iv; gIvN++; }
-        if (gStutterNow && (++gStutters <= 50 || gStutters % 20 == 0))
-            logmsg("tiron %u: la imagen real %u tardo %.1f ms (lo normal: %.1f ms)", gStutters, frame, iv, gMedIv);
-    }
-    gLastReal = now.QuadPart;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // LS11: rafaga. El archivo DeltaFG_captura.txt (se mira cada 30 evaluaciones) la arranca.
 // Nova04: tambien la tecla 9 (la de arriba o la del teclado numerico), al pulsarla.
-static bool gDebugProvenance = false;
-static UINT gDebugView = 1;
-static const char *debugViewName[] = {"OFF", "procedencia final", "depth actual", "depth anterior", "depth interpolada", "cobertura geometrica", "MV actual", "MV anterior", "flujo optico", "MV interpolado", "validez geometria P/C", "validez optica P/C", "plano y GEOPLT", "sombra P", "sombra C", "zona y exclusion LPP", "motivo LPP", "confianza zona", "pesos finales", "geometria", "relit", "optica", "candidato LPP", "ocupacion P", "bypass/reset/HUD", "evidencia RAW P", "evidencia RAW C", "donante geometrico P", "donante geometrico C", "desplazamiento donante P", "desplazamiento donante C", "magnitud propuesta LPP", "clave de geoResolve"};
-static void debugToggle() {
-    static bool keyWas = false, sixWas = false;
-    const bool keyNow = (GetAsyncKeyState('7') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD7) & 0x8000);
-    const bool sixNow = (GetAsyncKeyState('6') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD6) & 0x8000);
-    const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-    if (keyNow && !keyWas) {
-        gDebugProvenance = !gDebugProvenance;
-        logmsg("debug tecla 7: %s; vista %u %s", gDebugProvenance ? "ON" : "OFF", gDebugView, debugViewName[gDebugView]);
-    }
-    if (sixNow && !sixWas && gDebugProvenance) {
-        constexpr UINT last = UINT(sizeof(debugViewName)/sizeof(debugViewName[0])-1);
-        gDebugView = shift ? (gDebugView==1 ? last : gDebugView-1) : (gDebugView==last ? 1 : gDebugView+1);
-        logmsg("debug vista %u: %s",gDebugView,debugViewName[gDebugView]);
-    }
-    keyWas=keyNow; sixWas=sixNow;
-    static bool zeroWas = false;   // FG28: tecla 0 = SOLO INTERPOLADOR (otra vez: vuelve todo)
-    const bool zeroNow = (GetAsyncKeyState('0') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD0) & 0x8000);
-    if (zeroNow && !zeroWas) {
-        gSoloKey = !gSoloKey;
-        logmsg("tecla 0: SOLO INTERPOLADOR %s%s", soloOn() ? (contourOn() ? "ON (SILUETA_UNICA sin extras)" : "ON (interpolador base)")
-                          : (contourOn() ? "OFF (SILUETA_UNICA + interruptores)" : "OFF (interruptores normales)"),
-               gSoloFile ? " [SOLO_INTERPOLADOR.on presente: sigue encendido]" : "");
-    }
-    zeroWas = zeroNow;
-}
-static bool sidePath(const char *name, wchar_t *path);
-static void logmsg(const char *fmt, ...);
-static void featPoll() {   // FG17Debug2: lee la carpeta de interruptores (cada 30 imagenes reales)
-    static UINT tick = 0;
-    if (tick++ % 30) return;
-    UINT off = 0, off2 = 0; wchar_t path[MAX_PATH]; char name[96];
-    for (UINT b = 0; b < sizeof(gFeatNames) / sizeof(gFeatNames[0]); b++) {
-        snprintf(name, sizeof(name), "DeltaFG_interruptores\\%s.off", gFeatNames[b]);
-        if (sidePath(name, path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) { if (b < 32) off |= 1u << b; else off2 |= 1u << (b - 32); }
-    }
-    bool silhouette = sidePath("DeltaFG_interruptores\\SILUETA_UNICA.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-    if (silhouette != gSilueta || tick == 1) logmsg("SILUETA_UNICA.on presente: %s", silhouette ? "si" : "no");
-    gSilueta = silhouette;
-    // Con SILUETA_UNICA, LPP corrige la sombra fuera del contorno recuperado. LPP.off tiene prioridad.
-    if (!gSilueta && !(sidePath("DeltaFG_interruptores\\LPP.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off |= 1u << 11;
-    // FG22: IDC y BORDEID tambien apagados por defecto (en el banco: vallas mas rotas / bordes mas dentados); X.on los enciende
-    if (!(sidePath("DeltaFG_interruptores\\IDC.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off2 |= 1u << 10;
-    if (!(sidePath("DeltaFG_interruptores\\BORDEID.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)) off2 |= 1u << 12;
-    bool inter = sidePath("DeltaFG_interruptores\\INTERMEDIOS.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-    if (off != gFeatOff || off2 != gFeatOff2 || inter != gInter || tick == 1) {
-        char list[768] = ""; for (UINT b = 0; b < sizeof(gFeatNames) / sizeof(gFeatNames[0]); b++) if ((b < 32 ? off >> b : off2 >> (b - 32)) & 1u) { strcat(list, " "); strcat(list, gFeatNames[b]); }
-        logmsg("interruptores: apagadas:%s (mascara %08x, banco 2 %04x); intermedios en la captura: %s", (off | off2) ? list : " ninguna", off, off2, inter ? "si" : "no");
-    }
-    gFeatOff = off; gFeatOff2 = off2 & 0xffffu; gInter = inter;
-    bool sca = !(sidePath("DeltaFG_interruptores\\SOURCECACHE.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool l24 = !(sidePath("DeltaFG_interruptores\\LUZ24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool h24 = !(sidePath("DeltaFG_interruptores\\HUD24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    if (l24 != gLuz24 || h24 != gHud24 || tick == 1)
-        logmsg("FG24: luz del suelo por razones (LUZ24): %s; HUD sobre el fondo (HUD24): %s", l24 ? "si" : "no (LUZ24.off)", h24 ? "si" : "no (HUD24.off)");
-    gLuz24 = l24; gHud24 = h24;
-    bool c1 = !(sidePath("DeltaFG_interruptores\\C1.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool ls = !(sidePath("DeltaFG_interruptores\\LUZSUAVE.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    if (c1 != gC1 || ls != gLuzSuave || tick == 1)
-        logmsg("FG25: candidatos ponderados (LUZSUAVE): %s; inner con veto (C1): %s", ls ? "si" : "no", c1 ? "si" : "no");
-    gC1 = c1; gLuzSuave = ls;
-    bool vp = !(sidePath("DeltaFG_interruptores\\VELP.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool hu = !(sidePath("DeltaFG_interruptores\\HUECO24.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool un = !(sidePath("DeltaFG_interruptores\\UNILAT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool lt = !(sidePath("DeltaFG_interruptores\\LUZT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    if (vp != gVelp || hu != gHueco24 || un != gUnilat || lt != gLuzT || tick == 1)
-        logmsg("FG26: velocidad de P calibrada por su superficie (VELP): %s; donante de un solo lado sin busqueda (UNILAT): %s; LUZ24 fuera del relleno (HUECO24): %s; mezcla en t continua (LUZT): %s",
-               vp ? "si" : "no", un ? "si" : "no", hu ? "si" : "no", lt ? "si" : "no");
-    gVelp = vp; gHueco24 = hu; gUnilat = un; gLuzT = lt;
-    bool tr = !(sidePath("DeltaFG_interruptores\\TRAY.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    if (tr != gTray || tick == 1)
-        logmsg("FG27: trayectoria de P por el campo de su superficie (TRAY): %s; sin SM 6.0, sin LUZEXACTA/IDC/BORDEID/FRANJA; OKMV y OKMV2 en el nucleo", tr ? "si" : "no");
-    gTray = tr;
-    bool ct = !(sidePath("DeltaFG_interruptores\\CORRT.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool cr = !(sidePath("DeltaFG_interruptores\\CORRR.off", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
-    bool so = sidePath("DeltaFG_interruptores\\SOLO_INTERPOLADOR.on", path) && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-    if (ct != gCorrT || cr != gCorrR || so != gSoloFile || tick == 1)
-        logmsg("FG28: correspondencia P->C en el transporte de P (CORRT): %s; en el relleno (CORRR): %s; SOLO_INTERPOLADOR.on: %s (tecla 0: %s)",
-               ct ? "si" : "no", cr ? "si" : "no", so ? "si" : "no", gSoloKey ? "on" : "off");
-    gCorrT = ct; gCorrR = cr; gSoloFile = so;
-    if (sca != gSrcCache || tick == 1)
-        logmsg("FG23d: occ fusionado en ClearZ/SplatZ; cache de source: %s", sca ? "si" : "no (SOURCECACHE.off)");
-    gSrcCache = sca;
-}
 static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) {
     UINT W = UINT(cd.Width), H = cd.Height;
-    static bool keyWas = false, key8Was = false;
+    static bool keyWas = false;
     bool keyNow = (GetAsyncKeyState('9') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD9) & 0x8000);
     bool keyHit = keyNow && !keyWas;
     keyWas = keyNow;
-    // Nova13: tecla 8 = cazador de tirones: la rafaga se prepara y empieza SOLA en el proximo tiron (con la imagen de
-    // antes del tiron). Otra vez la 8: se desarma. La 9 mientras caza: rafaga normal enseguida.
-    bool k8 = (GetAsyncKeyState('8') & 0x8000) || (GetAsyncKeyState(VK_NUMPAD8) & 0x8000);
-    bool huntHit = k8 && !key8Was;
-    key8Was = k8;
-    if (h.burst && h.burst->hunt && (huntHit || keyHit)) {
-        h.burst->hunt = false;
-        if (huntHit) { logmsg("captura: cazador de tirones desarmado"); return; }
-    }
     if (h.burst && (h.burst->armed || h.burst->recording || h.burst->done || h.burst->thread)) {
-        if (keyHit || huntHit) logmsg("captura: tecla ignorada (aun se esta haciendo o escribiendo la anterior)");
+        if (keyHit) logmsg("captura: tecla 9 ignorada (aun se esta haciendo o escribiendo la anterior)");
         return;
     }
-    if (huntHit) logmsg("captura: tecla 8 (cazador de tirones)");
-    else if (!keyHit) {
+    if (!keyHit) {
         static UINT tick = 0;
         if (++tick % 30) return;
         wchar_t trig[MAX_PATH];
@@ -948,9 +703,6 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         if (!h.burst) return;
     }
     Burst &b = *h.burst;
-    static bool allocInter = false;   // FG17Debug2: el buffer se reserva otra vez si cambia INTERMEDIOS.on
-    if (b.rb && allocInter != gInter) { drop(b.rb); drop(b.fence); }
-    allocInter = gInter;
     bool fresh = !b.rb;   // Nova04: la primera vez se reserva la memoria (puede dar un tiron); despues empieza enseguida
     if (!b.rb) {
         // LS19: la pantalla entera con el formato de la imagen, por cada hueco (real, movimiento, profundidad)
@@ -965,11 +717,10 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         h.device->GetCopyableFootprints(&c, 0, 1, 0, &fp, &rows, &rowBytes, &one);
         if (!one || one == UINT64(-1)) one = UINT64(W) * H * 8;
         // LS24: real, movimiento, profundidad y las inventadas de cada pareja; con mas inventadas, menos parejas
-        UINT per = 4 + (count ? count : 1) + (gInter ? nInter : 0);   // Nova05: + la imagen real con HUD; FG17Debug2: + intermedios
+        UINT per = 4 + (count ? count : 1);   // Nova05: + la imagen real con HUD (para ver menus y HUD)
         b.maxPairs = capBudget / per;
         if (b.maxPairs > capPairs) b.maxPairs = capPairs;
         if (b.maxPairs < 3) b.maxPairs = 3;
-        if (gInter) b.maxPairs = 2;   // FG17Debug2: imagen anterior + 1 pareja con intermedios (memoria de lectura ~0.56 GB)
         UINT slots = b.maxPairs * per;
         b.size = (one + 1024) * slots;
         D3D12_RESOURCE_DESC d{};
@@ -989,18 +740,11 @@ static void burstTrigger(Feature &h, const D3D12_RESOURCE_DESC &cd, UINT count) 
         }
     }
     b.session = UINT(GetTickCount64() / 1000 % 1000000);
+    b.armed = true;
+    b.wait = fresh ? capWait : 1;   // la reserva puede dar un tiron: se espera a que la camara siga normal
     b.pairs = b.n = 0;
     b.used = 0;
     b.failed = b.full = false;
-    if (huntHit) {
-        b.hunt = true;
-        b.armed = false;
-        logmsg("captura: cazador de tirones armado (rafaga %u, %llu MB): se graba sola en el proximo tiron", b.session,
-               (unsigned long long)(b.size >> 20));
-        return;
-    }
-    b.armed = true;
-    b.wait = fresh ? capWait : 1;   // la reserva puede dar un tiron: se espera a que la camara siga normal
     logmsg("captura: rafaga %u preparada (%llu MB); empieza en %u imagenes reales", b.session,
            (unsigned long long)(b.size >> 20), b.wait);
 }
@@ -1043,7 +787,7 @@ static void burstCopy(Feature &h, Cmd *cmd, Tex *src, State st, float sx, float 
     b.slot[b.n++] = s;
 }
 static void burstWrite(Burst &b, const BYTE *base) {
-    static const char *kinds[] = {"real", "movimiento", "inventada", "real_hud", "profundidad", "intermedio"};
+    static const char *kinds[] = {"real", "movimiento", "inventada", "real_hud", "profundidad"};
     char name[96];
     wchar_t path[MAX_PATH];
     snprintf(name, sizeof(name), "DeltaLS_rafaga_%u.txt", b.session);
@@ -1056,15 +800,13 @@ static void burstWrite(Burst &b, const BYTE *base) {
         fprintf(head, "\n");
         fprintf(head, "profundidad %u invertida=%u subrect=%u,%u near=%g far=%g\n", q, b.zinfo[q][0], b.zinfo[q][1], b.zinfo[q][2],
                 b.zplanes[q][0], b.zplanes[q][1]);
-        fprintf(head, "tiempo %u ms=%.2f normal=%.2f tiron=%u anterior=%u\n", q, b.iv[q], b.med[q], b.stut[q], b.prevPair[q]);
     }
     for (UINT j = 0; j < b.n; j++) {
         const Slot &s = b.slot[j];
         UINT bpp = s.w ? UINT(s.rowBytes / s.w) : 0;
         snprintf(name, sizeof(name), "DeltaLS_rafaga_%u_%02u.raw", b.session, j);
-        char kn[48]; if (s.kind == SlotInter) snprintf(kn, sizeof(kn), "inter_%s", gInterNames[s.aux % nInter]); else snprintf(kn, sizeof(kn), "%s", kinds[s.kind]);
         fprintf(head, "slot %u kind=%s pair=%u phase=%u count=%u frame=%u reset=%u clean=%u format=%d bpp=%u size=%ux%u crop=%u,%u,%u,%u file=%s\n",
-                j, kn, s.pair, s.phase, s.count, s.frame, s.reset, s.clean, int(s.format), bpp, s.tw, s.th, s.x0,
+                j, kinds[s.kind], s.pair, s.phase, s.count, s.frame, s.reset, s.clean, int(s.format), bpp, s.tw, s.th, s.x0,
                 s.y0, s.w, s.h, name);
         FILE *out = sidePath(name, path) ? _wfopen(path, L"wb") : nullptr;
         if (!out || !bpp) { if (out) fclose(out); continue; }
@@ -1187,7 +929,6 @@ API(CreateFeature)(Cmd *cmd, UINT feature, Params *p, Feature **out) {
     settings(h, p);
     *out = h;
     logmsg("CreateFeature: feature=%u pipeline ready", h->id);
-    gLastReal = 0;   // Nova13: el tiempo hasta la primera imagen de un FG nuevo no es un tiron
     return ok;
 }
 API(ReleaseFeature)(Feature *h) {
@@ -1342,13 +1083,8 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             k.inverted = p->u("DLSSG.DepthInverted");
             if (phase == 1) { h->depthNow = depthNow; h->depthPair = depthNow && h->lastDepth; }
         }
-        // FG17: los vectores y la profundidad de la imagen anterior se leen con la escala y el formato de la actual: si
-        // cambian de una imagen a otra (resolucion dinamica, otro formato de profundidad), la pareja no se puede usar -> reset
-        const bool paramsChanged = h->lastParams && (k.mx != h->lastMx || k.my != h->lastMy || k.dw != h->lastDw || k.dh != h->lastDh || k.inverted != h->lastInv);
-        k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect)) || (phase == 1 && paramsChanged);
+        k.reset = (phase == 1 && groupInProgress) || !h->valid || p->u("DLSSG.Reset") || memcmp(rect, h->lastRect, sizeof(rect));
         k.transfer = format(cd.Format).view == DXGI_FORMAT_R16G16B16A16_FLOAT ? 0 : (p->u("DLSSG.ColorBuffersHDR") ? 2 : 1);
-        if (phase == 1) { featPoll(); debugToggle(); }
-        { UINT fo = featOffNow(); memcpy(&k.ratio, &fo, sizeof(UINT)); }   // FG17Debug2: mascara de funciones apagadas (el shader no usaba este campo)
     }
     if (enabled && phase > 1) {
         if (memcmp(rect, h->groupRect, sizeof(rect))) return h->reject("subrect changed inside real frame");
@@ -1365,18 +1101,6 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
     }
     if (phase == 1) pollTimer(*h);   // como en DeltaMFG03: solo al empezar una pareja
     burstPoll(*h);
-    if (enabled && phase == 1) realFrameTick(h->frames + 1);   // Nova13: antes de la rafaga (el cazador lo usa)
-    if (enabled) {   // FG21: segundo banco (options 16..31) y dt(P->C)/dt(Q->P) en options 0..7 (codigo/64; 0 = sin transporte de P)
-        if (phase == 1) {
-            UINT kc = 0;
-            if (gLastIv > 0 && gPrevIv > 0 && !gStutterNow && !gPrevStutter && h->valid && !k.reset) {
-                const float r = gLastIv / gPrevIv;
-                if (r >= .25f && r <= 3.9f) kc = UINT(r * 64.f + .5f);
-            }
-            h->kcodeGroup = kc;
-        }
-        k.options = (k.options & 0x7700u) | (gSrcCache ? 0u : 0x800u) | 0x8000u | h->kcodeGroup | ((featOff2Now() | (h->sm66 ? 0u : 1u)) << 16);   // sin SM 6.6: BIDIR apagado; bit 15: razon presente
-    }
     if (enabled && phase == 1) burstTrigger(*h, cd, count);
     bool own = !p->u("DLSSG.IsRecording");
     if (own) {
@@ -1402,54 +1126,19 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         // LS11: rafaga: al empezar cada pareja, la imagen real (sin HUD si la hay) y el movimiento del juego
         Burst *bu = h->burst;
-        bool startNow = false;
         if (bu && phase == 1 && bu->armed) {
             if (bu->wait) bu->wait--;
-            else { bu->armed = false; bu->recording = true; startNow = true; }
-        }
-        if (bu && phase == 1 && bu->hunt && gStutterNow) {   // Nova13: cazador de tirones
-            bu->hunt = false; bu->recording = true; startNow = true;
-            logmsg("captura: tiron de %.1f ms (lo normal %.1f ms): rafaga %u empieza", gLastIv, gMedIv, bu->session);
+            else { bu->armed = false; bu->recording = true; }
         }
         if (bu && bu->recording && bu->full && phase == 1) {   // LS19: sin el hueco de la inventada, el lleno se mira aqui
             bu->recording = false; bu->done = bu->n > 0; logmsg("captura: buffer lleno, se escribe lo que hay");
         }
-        k.flags = ((!k.reset && h->depthPair) ? 1u : 0u) | switchFlags();   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off   // FG17: antes de guardar las constantes de la captura (antes se guardaba flags=0)
         bool burstNow = bu && bu->recording && !bu->full;
         if (burstNow && phase == 1) {
-            // Nova13: al empezar, primero la imagen real ANTERIOR (sigue en el otro hueco): la primera pareja grabada ya
-            // tiene su P (antes se perdia la primera; con el cazador es la imagen de antes del tiron). Sin inventada.
-            if (startNow && bu->pairs == 0 && h->valid && bu->maxPairs > 1) {
-                UINT q = bu->pairs++, j = i ^ 1u;
-                memcpy(bu->konst[q], &k, sizeof(k));
-                bu->iv[q] = 0; bu->med[q] = gMedIv; bu->stut[q] = 0; bu->prevPair[q] = 1;
-                Slot s{};
-                s.pair = q; s.phase = phase; s.count = count; s.frame = h->frames - 1; s.reset = 0; s.clean = h->lastClean;
-                s.kind = SlotReal;
-                burstCopy(*h, cmd, h->lastClean ? a.clean[j] : a.color[j], readState, 1.f, 1.f, k.w, k.h, s);
-                if (h->lastClean) {
-                    s.kind = SlotRealHUD;
-                    burstCopy(*h, cmd, a.color[j], readState, 1.f, 1.f, k.w, k.h, s);
-                }
-                s.kind = SlotMotion;
-                auto md = a.mv[j]->GetDesc();
-                burstCopy(*h, cmd, a.mv[j], readState, float(md.Width) * k.mw / k.w, float(md.Height) * k.mh / k.h, k.w, k.h, s);
-                if (h->lastDepth && a.depth[j]) {
-                    bu->zinfo[q][0] = p->u("DLSSG.DepthInverted");
-                    bu->zinfo[q][1] = p->u("DLSSG.DepthSubrectWidth");
-                    bu->zinfo[q][2] = p->u("DLSSG.DepthSubrectHeight");
-                    bu->zinfo[q][3] = 1;
-                    bu->zplanes[q][0] = p->f("DLSSG.CameraNear", 0);
-                    bu->zplanes[q][1] = p->f("DLSSG.CameraFar", 0);
-                    s.kind = SlotDepth;
-                    burstCopy(*h, cmd, a.depth[j], readState, 1.f, 1.f, k.w, k.h, s);
-                }
-            }
             if (bu->pairs >= bu->maxPairs) { bu->recording = false; bu->done = true; burstNow = false; }
             else {
                 UINT q = bu->pairs++;
                 memcpy(bu->konst[q], &k, sizeof(k));
-                bu->iv[q] = gLastIv; bu->med[q] = gMedIv; bu->stut[q] = gStutterNow ? 1u : 0u; bu->prevPair[q] = 0;
                 Slot s{};
                 s.pair = q; s.phase = phase; s.count = count; s.frame = h->frames; s.reset = k.reset; s.clean = useClean;
                 s.kind = SlotReal;
@@ -1475,7 +1164,33 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, 1);
         const bool zpass = !k.reset && h->depthPair;   // geometria del juego para esta pareja
-        k.flags = (zpass ? 1u : 0u) | switchFlags();   // FG24/FG25/FG26: bits 1-9 = LUZ24.off, HUD24.off, LUZEXACTA.on, C1.off, LUZSUAVE.off, VELP.off, HUECO24.off, UNILAT.off, LUZT.off
+        if (phase == 1) {
+            // Congela el modo al empezar la pareja, también cuando se generan varias fases.
+            bool zero = ((GetAsyncKeyState('0') | GetAsyncKeyState(VK_NUMPAD0)) & 0x8000) != 0;
+            bool six = ((GetAsyncKeyState('6') | GetAsyncKeyState(VK_NUMPAD6)) & 0x8000) != 0;
+            bool seven = ((GetAsyncKeyState('7') | GetAsyncKeyState(VK_NUMPAD7)) & 0x8000) != 0;
+            if (zero && !h->zeroWas) {
+                h->silhouette = !h->silhouette;
+                logmsg("tecla 0: correccion de silueta %s", h->silhouette ? "ON" : "OFF");
+            }
+            if (six && !h->sixWas) {
+                const bool reverse = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+                h->debugIndex = (h->debugIndex + (reverse ? debugViewCount - 1 : 1u)) % debugViewCount;
+                const auto &view = debugViews[h->debugIndex];
+                logmsg("tecla 6: vista %02u %s", view.id, view.name);
+            }
+            if (seven && !h->sevenWas) {
+                h->showSilhouette = !h->showSilhouette;
+                const auto &view = debugViews[h->debugIndex];
+                logmsg("tecla 7: diagnostico %s, vista %02u %s", h->showSilhouette ? "ON" : "OFF", view.id, view.name);
+            }
+            h->zeroWas = zero;
+            h->sixWas = six;
+            h->sevenWas = seven;
+        }
+        // El bit de diagnóstico y su vista viajan en las constantes existentes de esta pareja.
+        k.flags = (zpass ? 1u : 0u) | (h->silhouette ? 2u : 0u)
+                | (h->showSilhouette ? (4u | (debugViews[h->debugIndex].id << 8)) : 0u);
         cmd->SetComputeRootSignature(h->root);
         cmd->SetDescriptorHeaps(1, &a.heap);
         auto gpu = a.heap->GetGPUDescriptorHandleForHeapStart();
@@ -1488,12 +1203,10 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             uavBarrier(cmd);
         };
         auto TS = [&](UINT q) { if (timed) cmd->EndQuery(h->timerHeap, D3D12_QUERY_TYPE_TIMESTAMP, q); };
-        UINT offNow = 0;
-        memcpy(&offNow, &k.ratio, sizeof(offNow));
-        const bool lppSkip = ((offNow >> 11) & 1u) != 0 && !gInter && !gDebugProvenance;   // FG22: LPP apagado: sin sus pases
         texState(cmd, a.half[1 - i], a.halfRead[1 - i], true);
         texState(cmd, a.lp[1 - i], a.lpRead[1 - i], true);
         if (phase == 1) {
+            run(PrepareFrame, 1, 1);
             // media resolucion y paso bajo de la imagen actual (siempre: la proxima pareja los usa)
             texState(cmd, a.half[i], a.halfRead[i], false);
             run(HalfDown, a.hw, a.hh);
@@ -1543,25 +1256,6 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 cmd->Dispatch(a.zw[0], (a.zh[0] + 63) / 64, 1);
                 uavBarrier(cmd);
             }
-            if (!zpass || k.reset) run(ShClear, 1, 1);   // FG17: sin geometria o reset: borra la historia de KABS (shClear con reset)
-            if (zpass && !k.reset) {   // Nova15: luz pegada a la pantalla (no depende del instante)
-                run(ShClear, 1, 1);
-                if (lppSkip) {
-                    PassConst c{0, 1, 0, 0};
-                    cmd->SetPipelineState(h->pso[ShEvid]);
-                    cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
-                    cmd->Dispatch((a.hw + 7) / 8, (a.hh + 7) / 8, 1);
-                    uavBarrier(cmd);
-                } else run(ShEvid, a.hw, a.hh);
-                if (!lppSkip) {   // FG22: solo los lee lppApply (LPP)
-                    run(ShQuad, a.qw, a.qh);
-                    run(ShBlurH, a.qw, a.qh);
-                    run(ShBlurV, a.qw, a.qh);
-                    run(ShNear0, a.nw, a.nh);
-                    run(ShNear1, a.nw, a.nh);
-                    run(ShFill, a.qw, a.qh);
-                }
-            }
         }
         else { TS(2); TS(3); TS(4); }
         TS(5);
@@ -1581,32 +1275,13 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
         }
         TS(6);
         if (zpass) {   // la geometria del juego llevada al instante de esta fase (con perspectiva) y su relleno
-            TS(7);   // FG23d (P1): occ fusionado en ClearZ/SplatZ; su coste pasa al tramo splatZ
             cmd->SetPipelineState(h->pso[ClearZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
+            TS(7);
             cmd->SetPipelineState(h->pso[SplatZ]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
-            if (!soloOn() && (gCorrT || gCorrR) && (featOff2Now() & 1u) == 0) {   // FG28 (CORR): z observada, JFA 256..1, reunion
-                cmd->SetPipelineState(h->pso[CorrSeed]);
-                dispatchZ(cmd, a, 0);
-                uavBarrier(cmd);
-                cmd->SetPipelineState(h->pso[CorrJfa]);
-                UINT np = 0;
-                for (UINT st = 256; st >= 1; st /= 2, np++) {
-                    PassConst c{0, np, st, 0};
-                    cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
-                    cmd->Dispatch((a.zw[0] + 7) / 8, (a.zh[0] + 7) / 8, 1);
-                    uavBarrier(cmd);
-                }
-                cmd->SetPipelineState(h->pso[CorrGather]);
-                PassConst c{0, np, 0, 0};
-                cmd->SetComputeRoot32BitConstants(2, 4, &c, 0);
-                cmd->Dispatch((a.zw[0] + 7) / 8, (a.zh[0] + 7) / 8, 1);
-                uavBarrier(cmd);
-            }
-            TS(15);
             cmd->SetPipelineState(h->pso[SplatV]);
             dispatchZ(cmd, a, 0);
             uavBarrier(cmd);
@@ -1622,7 +1297,7 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
                 uavBarrier(cmd);
             }
         }
-        else { TS(7); TS(15); TS(8); }
+        else { TS(7); TS(8); }
         TS(9);
         run(GenVec, a.hw, a.hh);
         TS(10);
@@ -1632,34 +1307,18 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             run(SplatT, a.ew, a.eh);
         }
         TS(11);
-        run(gDebugProvenance ? DebugComposeA : ComposeA, k.w, k.h);
+        run(ComposeA, k.w, k.h);
         TS(12);
-        if (zpass) run(gDebugProvenance ? DebugComposeB : ComposeB, k.w, k.h);
-        TS(16);   // FG22: composeB sin ShMin
-        if (zpass && !k.reset && !lppSkip && k.transfer != 0) run(gDebugProvenance ? DebugShMin : ShMin, k.w, k.h);   // FG16: la sombra nueva solo donde cambia como una sombra entera
+        if (zpass) run(ComposeB, k.w, k.h);
         TS(13);
         if (burstNow && bu->pairs > 0) {   // LS24: cada imagen inventada, para comparar con el banco
             Slot s{};
             s.kind = SlotGen; s.pair = bu->pairs - 1; s.phase = phase; s.count = count; s.frame = h->frames;
             s.reset = k.reset; s.clean = useClean;
             burstCopy(*h, cmd, a.output, writeState, 1.f, 1.f, k.w, k.h, s);
-            if (gInter && k.flags) {   // FG17Debug2: buffers intermedios de esta pareja (despues de composeB/shMin)
-                Tex *it[nInter] = {a.rec[0], a.rec[1], a.rec[2], a.rec[3], a.col[0], a.col[2], a.col[4], a.lz[0], a.lv[0], a.la[0], a.vecH, a.sh[0], a.sh[6], a.trT, a.donR};
-                for (UINT j = 0; j < nInter; j++) {
-                    auto td = it[j]->GetDesc();
-                    s.kind = SlotInter; s.aux = j;
-                    burstCopy(*h, cmd, it[j], writeState, float(td.Width) / k.w, float(td.Height) / k.h, k.w, k.h, s);
-                }
-            }
         }
-        // Key 9 saved the uncolored output above. Only the displayed generated frame is recolored.
-        if (gDebugProvenance) {
-            cmd->SetPipelineState(h->pso[DebugPaint]);
-            PassConst dc{gDebugView,0,0,0};
-            cmd->SetComputeRoot32BitConstants(2,4,&dc,0);
-            cmd->Dispatch((k.w+7)/8,(k.h+7)/8,1);
-            uavBarrier(cmd);
-        }
+        // La tecla 9 guarda la imagen interpolada limpia. El diagnóstico solo modifica la presentación.
+        if (h->showSilhouette) run(SilhouetteDebug, k.w, k.h);
         copy(cmd, out, writeState, a.output, writeState);
         if (real && real != color) copy(cmd, real, writeState, color, readState);
         realDone = true;
@@ -1695,7 +1354,6 @@ API(EvaluateFeature)(Cmd *cmd, Feature *h, Params *p, void *) {
             return ok;
         }
         memcpy(h->lastRect, rect, sizeof(rect));
-        h->lastMx = k.mx; h->lastMy = k.my; h->lastDw = k.dw; h->lastDh = k.dh; h->lastInv = k.inverted; h->lastParams = true;
         h->index ^= 1;
     }
     h->nextPhase = 0;

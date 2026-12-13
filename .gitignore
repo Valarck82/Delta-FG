@@ -1,1 +1,6 @@
 DeltaFG29/
+DeltaFG31/
+__pycache__/
+*.raw
+*.dxil
+*.dll
