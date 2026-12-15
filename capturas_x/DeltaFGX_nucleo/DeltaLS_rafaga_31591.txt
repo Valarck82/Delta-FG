@@ -1,0 +1,51 @@
+DeltaFGXnucleo rafaga
+parejas 7
+constants 0 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 0 invertida=1 subrect=1280,720 near=0.01 far=75000
+constants 1 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 1 invertida=1 subrect=1280,720 near=0.01 far=75000
+constants 2 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 2 invertida=1 subrect=1280,720 near=0.01 far=75000
+constants 3 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 3 invertida=1 subrect=1280,720 near=0.01 far=75000
+constants 4 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 4 invertida=1 subrect=1280,720 near=0.01 far=75000
+constants 5 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 5 invertida=1 subrect=1280,720 near=0.01 far=75000
+constants 6 00000a00 000005a0 3a4ccccd 3ab60b61 3f800000 3f800000 3f800000 3f800000 00000000 00000001 00000000 00000002 00000001 00000000 00000001 00001100
+profundidad 6 invertida=1 subrect=1280,720 near=0.01 far=75000
+slot 0 kind=real pair=0 phase=1 count=1 frame=1918 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_00.raw
+slot 1 kind=real_hud pair=0 phase=1 count=1 frame=1918 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_01.raw
+slot 2 kind=movimiento pair=0 phase=1 count=1 frame=1918 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_02.raw
+slot 3 kind=profundidad pair=0 phase=1 count=1 frame=1918 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_03.raw
+slot 4 kind=inventada pair=0 phase=1 count=1 frame=1918 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_04.raw
+slot 5 kind=real pair=1 phase=1 count=1 frame=1919 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_05.raw
+slot 6 kind=real_hud pair=1 phase=1 count=1 frame=1919 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_06.raw
+slot 7 kind=movimiento pair=1 phase=1 count=1 frame=1919 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_07.raw
+slot 8 kind=profundidad pair=1 phase=1 count=1 frame=1919 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_08.raw
+slot 9 kind=inventada pair=1 phase=1 count=1 frame=1919 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_09.raw
+slot 10 kind=real pair=2 phase=1 count=1 frame=1920 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_10.raw
+slot 11 kind=real_hud pair=2 phase=1 count=1 frame=1920 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_11.raw
+slot 12 kind=movimiento pair=2 phase=1 count=1 frame=1920 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_12.raw
+slot 13 kind=profundidad pair=2 phase=1 count=1 frame=1920 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_13.raw
+slot 14 kind=inventada pair=2 phase=1 count=1 frame=1920 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_14.raw
+slot 15 kind=real pair=3 phase=1 count=1 frame=1921 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_15.raw
+slot 16 kind=real_hud pair=3 phase=1 count=1 frame=1921 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_16.raw
+slot 17 kind=movimiento pair=3 phase=1 count=1 frame=1921 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_17.raw
+slot 18 kind=profundidad pair=3 phase=1 count=1 frame=1921 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_18.raw
+slot 19 kind=inventada pair=3 phase=1 count=1 frame=1921 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_19.raw
+slot 20 kind=real pair=4 phase=1 count=1 frame=1922 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_20.raw
+slot 21 kind=real_hud pair=4 phase=1 count=1 frame=1922 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_21.raw
+slot 22 kind=movimiento pair=4 phase=1 count=1 frame=1922 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_22.raw
+slot 23 kind=profundidad pair=4 phase=1 count=1 frame=1922 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_23.raw
+slot 24 kind=inventada pair=4 phase=1 count=1 frame=1922 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_24.raw
+slot 25 kind=real pair=5 phase=1 count=1 frame=1923 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_25.raw
+slot 26 kind=real_hud pair=5 phase=1 count=1 frame=1923 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_26.raw
+slot 27 kind=movimiento pair=5 phase=1 count=1 frame=1923 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_27.raw
+slot 28 kind=profundidad pair=5 phase=1 count=1 frame=1923 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_28.raw
+slot 29 kind=inventada pair=5 phase=1 count=1 frame=1923 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_29.raw
+slot 30 kind=real pair=6 phase=1 count=1 frame=1924 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_30.raw
+slot 31 kind=real_hud pair=6 phase=1 count=1 frame=1924 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_31.raw
+slot 32 kind=movimiento pair=6 phase=1 count=1 frame=1924 reset=0 clean=1 format=34 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_32.raw
+slot 33 kind=profundidad pair=6 phase=1 count=1 frame=1924 reset=0 clean=1 format=19 bpp=4 size=1280x720 crop=0,0,1280,720 file=DeltaLS_rafaga_31591_33.raw
+slot 34 kind=inventada pair=6 phase=1 count=1 frame=1924 reset=0 clean=1 format=24 bpp=4 size=2560x1440 crop=0,0,2560,1440 file=DeltaLS_rafaga_31591_34.raw
