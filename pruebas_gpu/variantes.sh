@@ -30,7 +30,7 @@ for v in "${variantes[@]}"; do
     (
         cd "$d"
         while read -r ep header symbol; do
-            defs=(); IFS=, read -r -a parts <<< "$def"; for x in "${parts[@]}"; do [[ -n $x ]] && defs+=(-D "$x"); done
+            defs=(); IFS=, read -r -a parts <<< "$def"; for x in "${parts[@]}"; do if [[ -n $x ]]; then defs+=(-D "$x"); fi; done
             "${DXC:-dxc}" -T cs_6_6 -E "$ep" -O3 "${defs[@]}" -Fo "$ep.dxil" -Fh "$header" -Vn "$symbol" deltanova.hlsl >/dev/null
         done <<< "$passes"
         x86_64-w64-mingw32-g++ -static -include windows.h -std=c++17 -O2 -shared -fno-exceptions -fno-rtti -s \
