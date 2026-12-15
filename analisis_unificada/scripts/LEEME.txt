@@ -1,0 +1,6 @@
+Uso (desde la raíz del repo, con las ráfagas en capturas_unificada/):
+  pip install numpy scipy pillow
+  RAFAGAS=capturas_unificada SALIDA=/ruta/salida python3 analisis_unificada/scripts/errmap.py 5879
+  RAFAGAS=capturas_unificada SALIDA=/ruta/salida python3 analisis_unificada/scripts/quant.py   (después de errmap con las 5)
+  RAFAGAS=capturas_unificada python3 analisis_unificada/scripts/crop3.py 5879 4 0 1000 2000 440 salida.jpg 0.6
+Cada ráfaga carga ~350 MB en memoria por pareja como mucho (float32 a 2560x1440).
