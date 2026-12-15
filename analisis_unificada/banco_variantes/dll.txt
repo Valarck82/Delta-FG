@@ -1,0 +1,7 @@
+base shaders 6dffab6a68691d0a
+sin_TAPADO shaders 38a21cad5634963e
+sin_REVELADO shaders b669cc90b247eed6
+sin_QUIETA shaders e2365fb6bf0283c9
+sin_SILUETA shaders 9ba141d128771b08
+sin_SILQUIETA shaders 9603e137cd206b7d
+sin_LUZQUIETA shaders b76ca4e79c7cbb99
