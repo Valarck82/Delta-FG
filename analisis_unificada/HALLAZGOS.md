@@ -171,3 +171,28 @@ movió" es la pareja que mejor encaja. **Es la explicación más probable, pero 
 **Para demostrarlo al 100 %:** dos clips cortos en la misma zona a 180 km/h, con la vista 6 (movimiento del juego)
 y la vista 8 (vector de la búsqueda). Si en la mitad de abajo la vista 8 sale gris (sin movimiento) o en otra
 dirección donde la vista 6 marca movimiento grande, queda confirmado.
+
+## 7. Vistas 6 y 8 (clips 123104, 123138 y 123210): la hipótesis de la búsqueda "a cero" queda descartada
+
+123104 es la vista 6 (movimiento del juego). 123138 y 123210 son la vista 8 (vector de la búsqueda). Lo
+distingo por el campo: la 6 es radial y limpia, la 8 tiene islas.
+
+- **Píxeles "sin movimiento"** (gris en la vista 8) en la mitad de abajo, sobre la cuadrícula a 180 km/h: 0,1-0,2 %.
+  **La búsqueda no da cero.**
+- **Dirección horizontal al revés que el campo radial**, filas 960-1380:
+  - vista 6: 0,0 %;
+  - vista 8 en el resto del recorrido: 0,6-1,2 %;
+  - vista 8 sobre la cuadrícula: 2,7-3,9 % de media, con una imagen (455) que llega al 14,4 % en el lado
+    izquierdo (img 12).
+- **Amplitud**, por el brillo de la vista: es igual en la 6 y en la 8 dentro de lo que deja medir la escala
+  logarítmica del color. Un error de un periodo de raya no se distingue así.
+
+**Conclusión.** La búsqueda falla en islas sobre la cuadrícula, pero no lo bastante como para explicar sola el
+80-95 % de píxeles "quietos" de las ráfagas. Queda abierto qué ruta los pone. Candidatas: la mezcla en pantalla
+de `resolveCoveredBackground` (cian), `resolveStationaryAppearance` o Silueta única (blanco), la óptica (azul) o
+la luz quieta `useS`.
+
+**Forma de cerrarlo al 100 % sin botones nuevos.** Compilar variantes con un interruptor de compilación por ruta
+(cada una desactiva solo esa ruta; la base sigue siendo la Unificada byte a byte). Pasarlas por el banco GPU del
+PC (`pruebas_gpu/ejecutar.sh`) con las ráfagas 5792, 5879, 5866 y 5654, y medir aquí con `errmap.py` cuál
+quita los rotos de la cuadrícula y cuál los del aro.
