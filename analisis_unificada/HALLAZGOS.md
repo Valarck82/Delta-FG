@@ -55,6 +55,31 @@ está quieto". Los LED de la franja parpadean entre P y C: |P−C| ≈ 140-190/1
 5792. Eso pasa los cortes `error > .074` y `peak(abs(op-oc)) > .135` y la regla se descarta. **Hipótesis, sin
 comprobar en GPU.**
 
+## 2b. El velocímetro de la moto (el aro rojo holográfico del manillar, no el HUD) se duplica
+
+Img 8 (`8_velocimetro_moto_5654.jpg` y `8_velocimetro_moto_5866.jpg`, filas = parejas 1-4, P | inventada | C). En la
+inventada el aro sale partido, a medias, desplazado hacia abajo a la izquierda. En 5866, pareja 4, sale **dos
+veces**: una copia junto al brazo y otra tenue en su sitio.
+
+| Ráfaga, pareja | Píxeles del aro P / inventada / C | Vector del juego bajo el aro | Cercanía bajo el aro |
+|---|---|---|---|
+| 5654, 2 | 119 / 78 / 119 | (0; −0,1) | 0,0147 |
+| 5654, 4 | 110 / 71 / 111 | (0; −0,1) | 0,0152 |
+| 5866, 2 | 285 / 121 / 284 | (61,5; −31,1) = el asfalto | 0,0100 = el asfalto |
+| 5866, 4 | 313 / 230 / 309 | (50,4; −25,7) = el asfalto | 0,0100 = el asfalto |
+
+**Causa.** El aro es un holograma translúcido. No escribe profundidad ni vector. Bajo él, el juego da los del
+asfalto, que en 5866 se mueve 60 px. El aro va pegado a la moto, casi quieto en pantalla: está en el mismo sitio en
+P y C, con la misma cantidad de píxeles. La geometría lo arrastra con el suelo. Lo pone una vez desde P y otra
+desde C, en sitios distintos: de ahí el duplicado. En 5654 el vector es ~0, pero el suelo de detrás sí se mueve.
+La reconstrucción del suelo tapa el 35-40 % del aro.
+
+Es la misma familia que el halo del HUD y el holograma de 8791: una capa translúcida quieta encima de un fondo que
+se mueve. Elegir una fuente por píxel siempre rompe una de las dos capas. En la DeltaFG32 de prueba se arregló el
+halo del HUD componiendo las dos capas (`hudLayer`), pero eso iba en la build descartada y solo cubría el HUD.
+**Propuesta.** Detectar la capa quieta del holograma comparando P(x) y C(x) en el sitio, con el mismo brillo
+rojo y el fondo distinto. Sumarla encima del suelo generado. Interruptor propio, apagado = Unificada.
+
 ## 3. El "contorno negro" junto a la sombra: borde escalonado del neumático
 
 En 5792 y 5879 (img 4 y 5), la base del neumático trasero en la inventada tiene un borde oscuro en escalera,
@@ -82,7 +107,8 @@ caso claro de oscurecimiento en el borde de la sombra. Si lo ves, una ráfaga do
 
 1. **Rayas amarillas abajo:** portar solo `EXHP` (interruptor, apagado = Unificada byte a byte). Es el defecto
    más grande y el más medible: el criterio del ≥90 % se puede comprobar en 5792 y 5879 con `errmap.py`.
-2. **Franja roja:** en píxeles donde el vector local es mucho mayor que el del buje y la apariencia está quieta
+2. **Velocímetro de la moto y franja roja:** son el mismo tipo de error, apariencia quieta que la geometría arrastra.
+   **Franja roja:** en píxeles donde el vector local es mucho mayor que el del buje y la apariencia está quieta
    en pantalla (P(x) ≈ C(x) a paso bajo, aunque parpadeen los LED), usar la apariencia quieta. Interruptor
    propio.
 3. **Borde del neumático:** se mira después de 1 y 2, con una ráfaga nueva.
