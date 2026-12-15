@@ -1078,6 +1078,7 @@ void geoResolve(float2 x, float t, bool useHUD, out float4 gC, out float4 gP, ou
 #define DBG_CONTINUOUS (1u << 23)
 #define DBG_SCREEN_APPEARANCE (1u << 24)
 #define DBG_DIRECT (1u << 25)
+#define PAN_TEST (1u << 26)
 
 uint diagnosticView() {
     uint view = (flags >> 8) & 255u;
@@ -1342,7 +1343,7 @@ bool resolveStationaryAppearance(float2 x, float t, bool useHUD, float2 p, float
     float distance2 = dot(displacement, displacement);
     // La trayectoria material se mueve bastante más que el borde visible.
     if (!(okP || okC) || distance2 < 64 || dot(flow, flow) > .0625 * distance2) return false;
-    if (peak(abs(op.rgb - oc.rgb)) > .135) return false;
+    if (peak(abs(op.rgb - oc.rgb)) > .135 && peak(o15.rgb)<.81) return false;
     float2 motion = qmotion(x), mismatch = displacement - motion;
     float motion2 = dot(motion, motion);
     // En una superficie con flujo uniforme, una coincidencia en pantalla puede ser solo periodicidad.
@@ -1350,14 +1351,23 @@ bool resolveStationaryAppearance(float2 x, float t, bool useHUD, float2 p, float
     float4 realP = loadP(useHUD, int2(x)), realC = loadC(useHUD, int2(x));
     float4 screen = lerp(realP, realC, t);
     float error = peak(abs(realP.rgb-realC.rgb));
+    // Conserva una banda luminosa cuando el contraste existe en ambos
+    // reales y en la coincidencia óptica de la superficie lenta.
+    if (peak(min(min(realP.rgb,realC.rgb),o15.rgb)-og.rgb)>.38 &&
+        distance2 > 9*max(1.0,motion2) && dot(flow,flow) < 16) {
+        color = screen;
+        return true;
+    }
     if (error > .074) return false;
     // RAW 23357. En el contacto rueda/suelo ambos extremos proyectados pueden
     // ser asfalto iluminado. El neumático se mueve mucho menos en ambos reales
     // y su apariencia en x coincide con la óptica. Comprueba a resolución completa
     // porque el filtro de luz incluye el suelo al lado del borde.
-    [branch] if (okP && okC && error < .02 && dot(flow,flow) < .5 &&
-        distance2 > 9 * max(1.0,motion2) && peak(abs(o15.rgb-screen.rgb)) < .02 &&
-        all(min(gP.rgb,gC.rgb) > screen.rgb + .12)) {
+    // En la banda del neumático, un solo extremo válido también puede traer
+    // asfalto. Comprueba la discrepancia real y la velocidad de ambas capas.
+    [branch] if (error < .045 && dot(flow,flow) < 1 &&
+        distance2 > 9 * max(1.0,motion2) && peak(abs(o15.rgb-screen.rgb)) < .035 &&
+        peak(abs(og.rgb-screen.rgb)) > .09) {
         float2 previous = prevMotionAt(x);
         if (9 * dot(previous,previous) < distance2) {
             color = screen;
@@ -1560,18 +1570,26 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // Dos muestras del mismo asfalto iluminado pueden coincidir fuera de ella.
     // Solo reabre la composición si ambos reales mantienen la zona oscura y la
     // óptica se mueve mucho menos que la geometría. Una raya de color sigue su plano.
-    bool checkShade = direct && okP && okC && all(og.rgb > original.rgb + .06);
+    float3 loss = original.rgb-og.rgb;
+    // RAW 4429. Al proyectar dos zonas oscuras sobre asfalto iluminado
+    // se pierde el hueco de luz. Una sombra atenúa los tres canales,
+    // con menos caída en azul. La pintura repetida puede engañar al flujo.
+    bool checkDark = loss.r > .055 && loss.b > .42*loss.r && loss.b < .88*loss.r &&
+                     loss.g > loss.b && loss.g < 1.12*loss.r;
+    bool checkShade = direct && okP && okC && (checkDark || all(loss < -.06));
     float2 f = 0;
     if (!direct || checkShade || (flags & 4u)) f = fAt(x);
     [branch] if (checkShade) {
         float2 v = p-c;
         float speed2 = dot(v,v);
-        // La capa local tiene que seguir el suelo. Una cabeza que atraviesa
-        // un fondo oscuro también es clara en los dos donantes, pero está más cerca.
-        if (speed2 >= 64 && dot(f,f) < .0625 * speed2 &&
-            followsSurface(v,qmotion(x),speed2) &&
-            abs(closeness(currDepth,x)-D) < .12 * D &&
-            peak(abs(loadP(useHUD,int2(x)).rgb-original.rgb)) < .09) direct = false;
+        if (speed2 >= 64 && dot(f,f) < .0625*speed2 &&
+            followsSurface(v,qmotion(x),speed2) && abs(closeness(currDepth,x)-D) < .12*D) {
+            float4 before = loadP(useHUD,int2(x));
+            if (checkDark) {
+                if (peak(abs(lpAtP(x)-lpAtC(x))) < .05)
+                    og = lerp(before,original,t);
+            } else if (peak(abs(before.rgb-original.rgb)) < .09) direct = false;
+        }
     }
     // Los vecinos de composeB aún necesitan texRaw. Solo el diagnóstico pide
     // también el candidato óptico cuando ya se conoce el resultado.
@@ -1693,6 +1711,17 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
                 attached = peak(abs(logScreenP - lg3(lpAtC(qa)))) < SST_T;
             }
         }
+        // RAW 4538. La pintura repetida puede coincidir en pantalla.
+        // Si los donantes viajan con la superficie y observan el mismo
+        // cambio de color, el ancla de silueta no debe volver a copiarla.
+        float3 delta = Ls-Lg;
+        // Una raya blanca también cambia de color al pasar bajo la
+        // sombra de la moto (336). Reserva este veto para pintura cálida.
+        bool warm = max(Ls.r-Ls.b,Lg.r-Lg.b) > .06;
+        bool material = warm && peak(delta)+peak(-delta) > .105 && peak(abs(lsP-lsC)) < .09;
+        float2 v = p-c;
+        if (paint && material && dot(v,v)>64 && (key & 1u)==0u &&
+            followsSurface(v,qmotion(x),dot(v,v))) attached = true;
         if (attached) useS = false;
         preserveMovingTexture = attached && paint;
 #endif
@@ -1789,6 +1818,9 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         rec[3][id.xy] = meta;
         return;
     }
+    // La proyección tiene acceso a los reales en el pase B. Mantén
+    // intacta la composición de FG31 si no se puede verificar el plano.
+    if ((!okC || (key & 1u) || (abs(p.x-c.x)>.04*size.x && abs(p.x-c.x)>2*abs(p.y-c.y))) && midPhase()) meta |= PAN_TEST;
     bool hasReveal = !okC &&
                      revealedBackground(x, c, sc, t, key, useHUD, revealed, continuous);
     if (resolveCoveredBackground(x, t, useHUD, p, c, okP, okC, sp, sc, gP, gC, o15, LgP, LgC,
@@ -1828,6 +1860,88 @@ uint nearbySilhouette(int2 center, uint flagsAtCenter) {
     }
     return suspects;
 }
+// RAW 4371. El vector anterior pertenece a otro giro. La proyección de
+// una superficie plana entre cámaras es una homografía. Reconstrúyela
+// con cuatro vectores actuales alrededor de la zona que tapa el actor.
+float panDet(float2 u,float2 v) { return u.x*v.y-u.y*v.x; }
+
+// La profundidad tiene menos resolución que el color. En el margen del
+// pelo el centro aún puede leer calzada aunque el RGB ya incluya cabeza.
+bool panEdge(Texture2D<float> depth, float2 at, float z) {
+    float2 h = 2.0*float2(size)/float2(grid());
+    float2 dx = float2(h.x,0), dy = float2(0,h.y);
+    float horizontal = max(closeness(depth,at+dx),closeness(depth,at-dx));
+    float vertical = max(closeness(depth,at+dy),closeness(depth,at-dy));
+    return max(horizontal,vertical)>1.3*z;
+}
+
+bool panGround(float2 x, bool useHUD, out float4 color) {
+    color = 0;
+    float2 mc = qmotion(x);
+    if (abs(mc.x)<.04*size.x || abs(mc.x)<2*abs(mc.y)) return false;
+    float z = closeness(currDepth,x);
+    if (z<=1e-6 || abs(z-closeness(prevDepth,x))>.10*z) return false;
+    // El bordillo a la altura de la cabeza puede invalidar toda una
+    // fila. Usa una zona baja y ancha del campo visual. La quinta muestra
+    // en x descarta el modelo donde no coincide con el movimiento nativo.
+    float2 lo = float2(size)*float2(.31,.46);
+    float2 hi = float2(size)*float2(.69,.60);
+    float2 span = hi-lo;
+    float2 a = lo+motionLinear(lo);
+    float2 b = float2(hi.x,lo.y)+motionLinear(float2(hi.x,lo.y));
+    float2 c = float2(lo.x,hi.y)+motionLinear(float2(lo.x,hi.y));
+    float2 d = hi+motionLinear(hi);
+    float2 e = b-d, f = c-d, w = a-b-c+d;
+    float det = panDet(e,f);
+    if (abs(det)<.2*span.x*span.y) return false;
+    float2 k = float2(panDet(w,f),panDet(e,w))/det;
+    // RAW 336 y 39414. La moto también produce movimiento lateral,
+    // pero su perspectiva varía sobre todo con la altura. Exige un giro
+    // horizontal con el signo opuesto al flujo y visible a ambos lados.
+    if (abs(k.x)>.65 || abs(k.x)<max(.045,2*abs(k.y)) || k.x*mc.x>=0) return false;
+    if ((a.x-lo.x)*mc.x<=0 || (b.x-hi.x)*mc.x<=0 ||
+        (c.x-lo.x)*mc.x<=0 || (d.x-hi.x)*mc.x<=0) return false;
+    // La predicción en x debe coincidir con un quinto vector que no entró
+    // en el ajuste. Un vehículo o una pared pueden invalidar una esquina.
+    float2 u = (b-a)*(1+k.x), v = (c-a)*(1+k.y);
+    float2 st = (x-lo)/span;
+    float scale = 1+dot(k,st);
+    if (scale<.25) return false;
+    float2 check = a+(u*st.x+v*st.y)/scale-x-mc;
+    // En el bordillo la altura local difiere ligeramente del plano.
+    // Tolera ese margen solo cuando el otro extremo queda oculto.
+    float error2 = dot(check,check);
+    float tolerance2 = 6.25*silhouetteScale()*silhouetteScale();
+    if (error2 > max(tolerance2,.000625*dot(mc,mc))) return false;
+    // Resolver x=(P(q)+q)/2. La coordenada opuesta se obtiene por simetría.
+    float2 q = x-.5*mc;
+    [unroll] for (int j=0;j<4;j++) {
+        st = (q-lo)/span;
+        float2 prev = a+(u*st.x+v*st.y)/max(.25,1+dot(k,st));
+        q = x-.5*(prev-q);
+    }
+    float2 p = 2*x-q;
+    if (!inside(q) || !inside(p)) return false;
+    float zp = closeness(prevDepth,p), zc = closeness(currDepth,q);
+    float2 residual = qmotion(q)-(p-q);
+    bool seeC = abs(zc-z)<.25*z && dot(residual,residual)<max(1.0,2.56*tolerance2);
+    bool seeP = abs(zp-z)<.25*z;
+    if (seeP && !seeC && zc>1.16*z) color = srcP(useHUD,p);
+    else if (seeC && !seeP && zp>1.16*z) color = srcC(useHUD,q);
+    else if (seeC && seeP && error2 <= tolerance2) {
+        float4 P = srcP(useHUD,p), C = srcC(useHUD,q);
+        color = lerp(P,C,.5);
+        // No promediar el borde de una silueta con una franja despejada.
+        [branch] if (peak(abs(P.rgb-C.rgb))>.04) {
+            bool nearP = panEdge(prevDepth,p,zp);
+            bool nearC = panEdge(currDepth,q,zc);
+            if (nearP != nearC) color = nearC ? P : C;
+        }
+    }
+    else return false;
+    return true;
+}
+
 // pase B: textura comparada en 5x5 -> peso de la busqueda donde la geometria no explica lo que se ve; pesos suavizados
 // 3x3 y mezcla final. Todo en memoria compartida (bloque 8x8 con 3 pixeles de margen).
 groupshared uint bRec0[14 * 14], bRec1[14 * 14];
@@ -1860,6 +1974,19 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
     GroupMemoryBarrierWithGroupSync();
     if (any(id.xy >= size)) return;
     uint fl = rec[3][id.xy];
+    [branch] if (fl & PAN_TEST) {
+        float4 ground;
+        if (panGround(float2(id.xy)+.5,useHUD,ground)) {
+            result[id.xy] = ground;
+            if (flags & 4u) {
+                uint view = diagnosticView();
+                if (view == 33u) col[1][id.xy] = 0u;
+                else if (view == 1u || view == 18u)
+                    col[1][id.xy] = packDiagnosticWeights(1,0,0,0);
+            }
+            return;
+        }
+    }
     if (fl & (2u | DBG_REVEALED | DBG_SCREEN_APPEARANCE | DBG_DIRECT)) return;
     float U = 0, A = 0, inner = 0;
     [unroll] for (int ey = 0; ey <= 2; ey++)

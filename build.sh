@@ -44,7 +44,7 @@ passes=(
     "paintSilhouetteDebug pass_silhouette_debug.h p_silhouetteDebug"
 )
 # FG31 conserva el identificador del binario validado para el log y las capturas.
-name=DeltaFG31
+name=DeltaFG32
 log_name=DeltaFG30
 tmp=$(mktemp -d -- "$TMPDIR/build-fg31-XXXXXX")
 cp "$here"/src/{provider.cpp,deltanova.hlsl} "$tmp/"

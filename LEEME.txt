@@ -1,3 +1,9 @@
+DeltaFG32 · 2× y Shader Model 6.6 = FG31 + Sombra + Cebra, sin otros cambios. Consulta NOTAS_FG32.md.
+- Sombra: hueco de luz y franja del neumático junto a la rueda trasera, sombra sobre asfalto iluminado y veto a la
+  pintura cálida repetida (líneas amarillas).
+- Cebra: proyección plana del suelo al girar la cámara a pie (paso de cebra detrás del personaje).
+La tecla 0 alterna Silueta, la recuperación RGB y Cebra. El modo de diagnóstico se activa con 7.
+
 DeltaFG31 · 2× y Shader Model 6.6. Consulta NOTAS_FG31.md y README.md.
 La tecla 0 alterna Silueta y la recuperación RGB. El modo de diagnóstico se activa con 7.
 

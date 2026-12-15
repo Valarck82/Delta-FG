@@ -1,10 +1,10 @@
-# DeltaFG31
+# DeltaFG32
 
-Generación de fotogramas D3D12 con Shader Model 6.6. Esta versión conserva la DLL de **FG30 Movimiento** que corrigió las transparencias en la prueba en juego. La base es el interpolador experimental de FG11.
+Generación de fotogramas D3D12 con Shader Model 6.6. FG32 es FG31 con los parches de prueba **Sombra** y **Cebra** unidos, sin otros cambios. Consulta [notas de FG32](NOTAS_FG32.md). La base es el interpolador experimental de FG11.
 
 ## Instalación
 
-Descarga `DeltaFG31.zip` de la versión FG31 y extrae la carpeta `DeltaFG31` en `OptiScaler/custom`. Selecciona `DeltaFG31/dlssg/nvngx_dlssg.dll`. Si ya usas FG30 Movimiento con el mismo hash, el binario es idéntico. El registro se sigue llamando `DeltaFG30.log`.
+Compila con `SOURCE_DATE_EPOCH=1797190449 bash build.sh` y extrae la carpeta `DeltaFG32` en `OptiScaler/custom`. Selecciona `DeltaFG32/dlssg/nvngx_dlssg.dll` (SHA-256 `78b7e14d…`, la misma DLL que DeltaFG31 Unificada). El registro se sigue llamando `DeltaFG30.log`.
 
 | Tecla | Función |
 |---|---|
