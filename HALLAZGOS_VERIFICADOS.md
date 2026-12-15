@@ -1,4 +1,4 @@
-# Hallazgos verificados (Delta FG X, 15-dic)
+# Hallazgos verificados (Delta FG X y X2, 15-dic)
 
 Este archivo recoge solo lo que se ha comprobado con datos. Cada punto indica la captura, el píxel o la región, el número medido y cómo repetir la medida. Las hipótesis sin comprobar aparecen marcadas como **causa sin verificar**. Lo que resultó falso está en la última sección, para no repetirlo.
 
@@ -155,13 +155,151 @@ Por bandas, el núcleo solo pierde en:
 - 17803 k2 abajo (0,31 % frente a 0,16 %);
 - los giros de cámara 17846 k5 y 17872 k3/k4 (punto 7).
 
+## 10. El banco en CPU da lo mismo que la DLL en el juego
+
+- **Qué se comparó:** las ráfagas que el usuario capturó en el juego con las DLL del 15-dic.
+  - `DeltaFGX_nucleo`: ráfagas 31580, 31591, 31626 y 31661.
+  - `DeltaFGX`: ráfagas 31682 y 31700.
+  - Son 6 parejas por ráfaga, 36 en total. Están en `capturas_x/` de esta rama.
+- **Cómo:** se ejecutan los mismos fuentes en la CPU con las entradas guardadas en la ráfaga. El resultado se compara con la imagen que la GPU inventó y guardó en la misma ráfaga.
+- **Resultado:**
+  - La diferencia media |GPU − CPU| va de 0,5 a 8,4 /1023, con mediana 2,3.
+  - En 29 de las 36 parejas, menos del 0,9 % de los píxeles de cada banda difiere en más de 0,1. Las 7 restantes son las escenas más caóticas: 31700 k1/k3/k4, 31591 k2/k3/k6 y 31626 k6, con hasta un 2,7 %.
+  - Los rotos casi no cambian:
+
+    | Pareja | GPU (arriba, medio, abajo) | CPU (arriba, medio, abajo) |
+    |---|---|---|
+    | 31682 k1 | 6658, 2599, 3396 | 6629, 2569, 3376 |
+    | 31700 k4 | 31752, 21576, 679 | 31768, 21947, 667 |
+
+- **Conclusión:** lo que falla en el juego está en el interpolador, no en la DLL ni en cómo se le pasan los datos. Si el banco no lo veía, era porque no tenía esas escenas: el personaje girando sobre la cebra y la moto rápida junto a la cebra.
+
+## 11. Siluetas oscuras ("transparencia") junto al personaje y la moto: el flujo óptico entraba en las zonas que se destapan. Arreglado en el núcleo
+
+- **Dónde:**
+  - 31700 k1 y k4: el personaje girando sobre el paso de cebra.
+  - 31682 k3: la moto.
+- **Qué se ve:** siluetas oscuras del personaje sobre las rayas blancas, a los lados. Imagen: `/mnt/project-files/delta_fgx/analisis/05_siluetas_arregladas_31700.jpg`. Columnas: P, antes, ahora y C.
+- **Vista 1 (procedencia):** las siluetas salen en violeta (flujo óptico), justo en la zona de la silueta.
+- **Causa (en el código de la composición):** en la rama de un solo lado, donde en t solo P o solo C ve ese punto, mandaba el flujo óptico si "explicaba P y C".
+  - En una zona que se destapa, P y C no pueden ver lo mismo. Lo que el flujo encuentra ahí es una coincidencia falsa: asfalto con asfalto en otro sitio.
+  - Por eso la silueta sale con el color del asfalto, oscura sobre la raya blanca.
+- **Arreglo:** una condición en esa rama de la composición.
+  - Si el otro lado está tapado por algo más cercano, el flujo no entra y manda la geometría de un lado. "Tapado" quiere decir que la profundidad del otro lado está más cerca que la superficie elegida, con margen ZREL.
+  - Excepción: el flujo sí entra si se mueve con lo que tapa (punto 12).
+- **Medido:**
+  - Píxeles de flujo (violeta en la vista 1) en 31700:
+
+    | Pareja | Antes | Ahora |
+    |---|---|---|
+    | k1 | 161.941 | 80.129 |
+    | k4 | 225.624 | 95.976 |
+
+    Pasan a solo P o solo C (naranja y azul).
+  - La salida cambia (> 0,1) en el 2,5 % de los píxeles en k1 y en el 3,1 % en k4, alrededor del personaje.
+  - En 31682 k3 también mejora (visual).
+  - En los tripletes a 60 fps no hay regresión (punto 14).
+- **Por qué la métrica de rotos no lo veía:** solo cuenta donde P y C coinciden a lo largo del vector del juego. En una zona que se destapa no coinciden, así que es ciega justo ahí. La prueba de este punto es la imagen y la vista 1.
+
+## 12. Postes y troncos con desenfoque de movimiento: ahí el flujo sí acierta, porque la estela se mueve con lo que tapa
+
+- **Qué pasó:** con la condición del punto 11 sola ("tapado, entonces sin flujo"), empeoraba la banda alta de 17803 (postes y árboles).
+- **Causa:** el desenfoque de movimiento del juego pinta la estela del poste fuera de la silueta de la profundidad. Ahí el otro lado está tapado, y aun así el flujo acierta, porque la estela se mueve con el poste.
+- **Arreglo:** el flujo vuelve a entrar si se mueve con lo que tapa, es decir, si |flujo − vector de lo que tapa| < VTOL·|vector| + VTOL_B.
+  - Se probó también aceptar el flujo que se mueve con el fondo: mismo resultado.
+  - Se dejó solo "con lo que tapa": si se mueve con el fondo, es la misma muestra que ya da la geometría de un lado.
+- **Atribución:** con una variante por cambio. La malla del punto 13 sola es neutra, y la condición sola da lo mismo que la condición con malla.
+
+  | Variante | 17803 k2 arriba | 17803 k3 arriba | Media k2 | Media k3 |
+  |---|---|---|---|---|
+  | 15-dic | 1,72 % | 0,59 % | 8,1 | 6,4 |
+  | Solo malla | 1,73 % | 0,60 % | 8,1 | 6,5 |
+  | Solo condición "tapado" (sin malla) | 1,94 % | 0,74 % | 8,3 | 6,6 |
+  | Malla + "tapado" | 2,00 % | 0,77 % | 8,4 | 6,7 |
+  | Malla + "tapado" salvo estela (con lo que tapa o con el fondo) | 1,76 % | 0,62 % | 8,1 | 6,5 |
+  | **Malla + "tapado" salvo estela (solo con lo que tapa; entregado)** | **1,76 %** | **0,62 %** | **8,1** | **6,5** |
+
+- **Mismo arreglo en 31700:** la salida entregada y la de "malla + tapado" difieren solo en el 0,13 % (k1) y el 0,26 % (k4) de los píxeles. Las siluetas siguen arregladas.
+
+## 13. La proyección 2×2 de X ensanchaba lo cercano una celda. Sustituida por una malla; el efecto medido es pequeño
+
+- **Comprobado en el código del 15-dic** (`footprint`, `splatZ` y `splatV`): cada celda proyectada se escribía en las 4 celdas de alrededor del punto destino (floor(d) y +1 en x e y), aunque alguna no tuviera solapamiento.
+  - Como gana lo más cercano, un objeto cercano crecía hasta una celda (2 px a resolución completa) sobre el fondo, hacia la derecha y abajo.
+  - Es lo mismo que FG31 diagnosticó y limitó con `coversCell` (< 0,75).
+- **Probado `coversCell` 0,75 en X:** 55.362 rotos frente a 57.863 en las 30 parejas. Pierde en las mismas 4 parejas.
+- **Sustituida por una malla** (`MALLA=1`):
+  - Cada celda se pone en su centro proyectado.
+  - Las celdas vecinas de la misma superficie (|log(za/zb)| < ZREL) se unen en dos triángulos, que se rasterizan por centros de celda, como en un rasterizador.
+  - Un triángulo de más de `TRI_MAX` = 4 celdas de lado no se dibuja: es un borde de objeto estirado.
+  - Así no hay ensanche, ni huecos donde la superficie se estira poco.
+- **Medido:** neutro en verdad (17803 k2: 1,73 % frente a 1,72 %), y no cambia las siluetas de 31700.
+  - **Las siluetas grandes no venían de aquí, sino del punto 11.**
+  - La malla se deja porque es la forma correcta de proyectar y no empeora nada de lo medido.
+
+## 14. Resultados de DeltaFGX2 (núcleo) frente al 15-dic y a la Unificada
+
+### Tripletes a 60 fps (media ×1023)
+
+| Triplete | Unificada | Núcleo 15-dic | DeltaFGX2_nucleo |
+|---|---|---|---|
+| 17803 k2 | 9,3 | 8,1 | 8,1 |
+| 17803 k3 | 7,6 | 6,4 | 6,5 |
+| 17803 k4 | 10,6 | 8,2 | 8,4 |
+| 17803 k5 | 19,3 | 18,2 | 18,1 |
+| 17814 k2 | 9,8 | 5,9 | 6,0 |
+| 17814 k3 | 6,3 | 5,7 | 5,8 |
+| 17814 k4 | 7,4 | 6,3 | 6,4 |
+| 17814 k5 | 8,5 | 6,9 | 7,0 |
+| 17829 k2 | 10,6 | 9,7 | 9,8 |
+| 17829 k3 | 14,2 | 11,1 | 11,3 |
+| 17829 k4 | 21,2 | 14,3 | 14,4 |
+| 17829 k5 | 19,4 | 13,1 | 13,2 |
+| 17896 k2 | 9,5 | 8,7 | 8,8 |
+| 17896 k3 | 11,4 | 10,0 | 10,1 |
+| 17896 k4 | 11,9 | 10,8 | 10,9 |
+| 17896 k5 | 11,2 | 10,7 | 10,8 |
+
+- Los 16 quedan a ±0,2 del 15-dic y siguen por debajo de la Unificada.
+- **Pequeña regresión medida:** la banda media de 17814 (sombra de la moto vista desde atrás) pasa de 0,56 / 0,66 / 0,87 / 0,95 % a 0,68 / 0,74 / 1,02 / 1,03 % (k2 a k5).
+  - En k4 y k5, la malla sola no la cambia (0,87 % y 0,94 %), y la condición "tapado" sola sí (0,93 % y 1,02 %): viene sobre todo de la condición del punto 11.
+  - Está sin aislar dentro de la condición.
+- Los giros de cámara 17846 y 17872 dan los mismos números que el 15-dic (punto 7).
+
+### Parejas a 30 fps (rotos)
+
+| Versión | Total | Arriba | Medio | Abajo | Pierde en |
+|---|---|---|---|---|---|
+| Unificada | 123.552 | 35.796 | 38.159 | 49.597 | |
+| Núcleo 15-dic | 57.863 | 34.195 | 16.592 | 7.076 | 4 de 30: 5654 k6, 5676 k4, 5676 k6, 5866 k5 |
+| **DeltaFGX2_nucleo** | **53.052 (−57 % frente a la Unificada; −8 % frente al 15-dic)** | 29.699 | 16.342 | 7.011 | 1 de 30: 5676 k4 (984 frente a 804) |
+
+- Las tres parejas que dejó de perder: 5654 k6 (5.596 frente a 5.689), 5676 k6 (445 frente a 465) y 5866 k5 (2.049 frente a 2.138).
+- La mejora está sobre todo en la banda de arriba (34.195 → 29.699).
+- Recuerda que esta métrica es ciega en las zonas que se destapan (punto 11).
+- `DeltaFGX2` (con capas) no se ha vuelto a medir después de este cambio.
+
+## 15. Lectura del código de los arreglos de ChatGPT (FG29, FG31): juicio, no medida
+
+- **FG31 `source`** (leer profundidad y vector del mismo texel): es un arreglo de raíz. X ya lo hacía.
+- **FG31 `coversCell`** (|celda − proyectado| < 0,75): el diagnóstico es de raíz (punto 13), pero el umbral está a mano. Lo correcto es rasterizar por cobertura del centro de la celda, que es lo que hace la malla.
+- **El resto de FG31** (`directSurface`, `singleSurface`, `resolveCoveredBackground`, `resolveStationaryAppearance`, recuperación RGB): son arreglos por caso sobre el resultado, no cambian cómo se proyecta ni cómo se compone.
+- **FG29 "Silueta única":** tapa el síntoma. En X, el equivalente de base es la ocupación quieta con el candidato "mismo sitio de la pantalla" (puntos 5 y 8).
+
 ## Abierto (comprobado que pasa; causa sin aislar)
 
-- **5676 k4:** X sigue con más rotos arriba: 992 con el núcleo solo, frente a 786 de la Unificada. Está sin aislar.
+- **31700 k4, en DeltaFGX2:**
+  - Falta parte de la chaqueta negra. Sus celdas son de superficie de C (tipo 1). Está sin aislar.
+  - Quedan manchas blancas pequeñas a la derecha del personaje. Salen igual con y sin la condición del punto 11; casi todas son flujo con los dos lados.
+- **Trazos finos oscuros en el contorno del personaje** (31700): quedan después del punto 11. Están sin aislar.
+- **31580 k1:** desgarro poligonal en la cebra, abajo a la izquierda. No es del contorno. Está sin aislar.
+- **Bordes dentados en los neumáticos.** Están sin aislar.
+- **5676 k4:** X sigue con más rotos arriba: 957 con DeltaFGX2_nucleo (992 el 15-dic), frente a 786 de la Unificada. Está sin aislar.
 - **Semáforo de 5676 k6 (dato medido):** el vector del juego (−66,8 px) casa con la imagen (error 20). El modelo de cámara con su profundidad predice −52,5 px (error 174), así que para el modelo el semáforo no es mundo quieto.
-- **5654 k6:** X pierde abajo: 1654 con el núcleo solo, frente a 960 de la Unificada. Está sin aislar.
+- **5654 k6:** X pierde abajo: 1.606 con DeltaFGX2_nucleo (1.654 el 15-dic), frente a 960 de la Unificada; en el total ya gana. Está sin aislar.
 
 ## Descartado (resultó falso o sin efecto; no repetir)
 
 - **"El suelo bajo el motor está tapado en P y en C" (falso).** El suelo se ve en las dos; lo que falla es el vector (punto 2). Un relleno con "el mismo sitio de la pantalla" basado en esa idea no cambiaba nada y se quitó.
 - **"Medir el giro solo dentro de la misma superficie basta para quitar el eco" (falso).** Por sí solo no cambió 5676 k4/k6. La causa era la definición de ocupación quieta (punto 8). El giro medido así sí se usa, dentro de ese arreglo.
+- **"El ensanche de la proyección 2×2 explica las siluetas oscuras junto al personaje" (falso).** Al quitarlo con la malla (punto 13), las siluetas de 31700 siguen igual. Venían del flujo en las zonas que se destapan (punto 11).
+- **"`flags = 0` en la cabecera de la ráfaga quiere decir que la DLL del juego tiene apagada una pasada" (falso).** Las constantes de la cabecera se copian antes de poner `flags`, así que ese 0 no prueba nada. La GPU y el banco dan lo mismo (punto 10).
