@@ -144,3 +144,30 @@ pantalla o va con el suelo?".
 
 **Cómo dejarlo al 100 %.** Ráfagas (tecla 9) con la vista 1 activa (o la 33), a 180 km/h sobre la cuadrícula
 amarilla y otra donde se vea el aro. La vista marca píxel a píxel qué ruta del shader eligió cada color.
+
+## 6. Video 20261215_121800 (Unificada, vista 1, 180 km/h)
+
+En la esquina pone "DeltaFG31_Unificada x2". Tiene 1.159 imágenes en vista 1. Colores de la vista 1: verde =
+geometría, azul = óptica (búsqueda), cian = fondo revelado o mezcla en pantalla, naranja = re-iluminado,
+blanco/gris = real o apariencia quieta, rayado = pesos mezclados.
+
+- **Media de las 1.159 imágenes por bandas** (columnas 160-2240): la geometría pasa del 95 % en 480-720 al 85 % en
+  960-1200. El cian sube de 0,7 % a 4,8 % y el azul de 0,6 % a 2,6 %. Las rutas que no son geometría se concentran
+  en la mitad de abajo.
+- **Sombra de la moto a 180 km/h** (img 10): toda la zona de la sombra sale **azul**, de la búsqueda óptica, con
+  puntos rayados. No sale de la geometría. Alrededor de la moto hay un halo cian. Esto explica que la sombra sea
+  inestable: la búsqueda se vuelve a hacer en cada imagen y sobre asfalto uniforme encuentra pareja casi al azar.
+- **Cuadrícula amarilla** (img 11, 32,2 s): los bordes de las rayas amarillas en la mitad de abajo salen como
+  líneas azules finas (óptica). En la franja de abajo hay una banda azul con un corte horizontal: es la franja de
+  salida del punto 1. La zona del velocímetro del HUD enseña el color de la escena (copia directa).
+- **Aro de la moto:** con la resolución del video no se puede asegurar qué ruta lo pinta. Cae en el límite entre
+  verde y cian.
+
+**Cómo encaja con las ráfagas (punto 5).** Allí, entre el 80 y el 95 % de los píxeles rotos de la cuadrícula
+eran "lo que hay quieto en ese sitio de la pantalla". La óptica da exactamente eso cuando su vector de búsqueda
+sale ~0. En un patrón que avanzó casi un periodo, P(x) ≈ C(x) en el 74-81 % de esos píxeles, así que "no se
+movió" es la pareja que mejor encaja. **Es la explicación más probable, pero todavía no está demostrada.**
+
+**Para demostrarlo al 100 %:** dos clips cortos en la misma zona a 180 km/h, con la vista 6 (movimiento del juego)
+y la vista 8 (vector de la búsqueda). Si en la mitad de abajo la vista 8 sale gris (sin movimiento) o en otra
+dirección donde la vista 6 marca movimiento grande, queda confirmado.
