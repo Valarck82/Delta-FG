@@ -196,3 +196,31 @@ la luz quieta `useS`.
 (cada una desactiva solo esa ruta; la base sigue siendo la Unificada byte a byte). Pasarlas por el banco GPU del
 PC (`pruebas_gpu/ejecutar.sh`) con las ráfagas 5792, 5879, 5866 y 5654, y medir aquí con `errmap.py` cuál
 quita los rotos de la cuadrícula y cuál los del aro.
+
+## 8. Banco de variantes (PC, 4 ráfagas × 6 parejas, base = juego con diferencia media de 0-0,02)
+
+Píxeles rotos (método de `errmap.py`, sin el HUD), base → sin Silueta única:
+
+| Ráfaga | Mitad (720-1240) | Franja de abajo (1240-1440) | Píxeles que cambian |
+|---|---|---|---:|
+| 5879 (cuadrícula, 180) | 21.470 → 9.481 (−56 %) | 77.598 → 27.125 (−65 %) | 337.347 |
+| 5792 (cuadrícula, 169) | 20.760 → 17.179 (−17 %) | 37.191 → 23.051 (−38 %) | 522.808 |
+| 5866 (flechas, 180) | 5.592 → 5.335 (−5 %) | 8.461 → 5.861 (−31 %) | 418.278 |
+| 5654 | 10.805 → 9.191 (−15 %) | 7.522 → 7.881 (**+5 %**) | 866.460 |
+
+- **Silueta única es la ruta que congela el patrón.** En 5879, los rotos "quietos" bajan de 73.743 a 20.128 en la
+  franja de abajo y de 19.768 a 5.859 en la mitad. No llega al 90 %, porque el resto de la franja de abajo es la
+  franja de salida (punto 1).
+- **Apagarla entera no vale.** Cambia 0,3-0,9 M píxeles por ráfaga, empeora 5654 abajo y empeora la franja roja:
+  5654 pasa de 365 a 513 píxeles rojos sueltos y de 2.158 a 1.660 conservados; 5879 pasa de 28.040 a 31.191
+  rojos sueltos. Además protege la rueda (FG29).
+- **Las otras cinco rutas apenas influyen.** La que más, `RUTA_TAPADO`: −16 % en la mitad de 5866 y −13 % en la
+  de 5792. Además, en 5654 deja la franja roja con 172 píxeles sueltos en vez de 365, y en 5879 conserva 3.847 en
+  vez de 2.066, pero allí añade un 2 % de sueltos.
+- **El aro holográfico no lo pone ninguna de las seis.** En 5866 conserva 133 de 707 píxeles en la base y 158
+  como mucho en las variantes. Lo pierde la propia geometría, que lo lleva con el vector del asfalto. Necesita una
+  regla nueva, no quitar una.
+
+**Propuesta.** No quitar Silueta única, sino limitarla: que no se active donde el vector del juego, llevado a P y
+a C, explica el mismo color (es suelo que se mueve, no una silueta quieta). Es la regla 4 de `SUELO` de la
+DeltaFG32 de prueba del 15-dic, que se puede portar aislada con su interruptor. Se mide con el mismo banco.
