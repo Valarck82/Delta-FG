@@ -696,6 +696,26 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #endif
 #define SSTA_MV 4.0    // solo con movimiento (px)
 #define SSTA_IT 2      // pasos para encontrar a donde va en C lo que P tenia en el pixel
+// Interruptores de diagnóstico (solo de compilación). A 1 todos = Unificada sin cambios.
+// Cada uno a 0 apaga una sola ruta que pone "lo quieto en pantalla", para medir cuál rompe cada defecto.
+#ifndef RUTA_TAPADO
+#define RUTA_TAPADO 1      // resolveCoveredBackground (cian en la vista 1)
+#endif
+#ifndef RUTA_REVELADO
+#define RUTA_REVELADO 1    // revealedBackground (cian en la vista 1)
+#endif
+#ifndef RUTA_QUIETA
+#define RUTA_QUIETA 1      // resolveStationaryAppearance (blanco en la vista 1)
+#endif
+#ifndef RUTA_SILUETA
+#define RUTA_SILUETA 1     // Silueta única: ancla y sustitución en composeB
+#endif
+#ifndef RUTA_SILQUIETA
+#define RUTA_SILQUIETA 1   // silueta quieta de composeB (P(x) y C(x) iguales -> lerp(Px, Cx))
+#endif
+#ifndef RUTA_LUZQUIETA
+#define RUTA_LUZQUIETA 1   // luz quieta en pantalla (useS)
+#endif
 #ifndef GSH_ON
 #define GSH_ON 1       // re-iluminar con una sola muestra solo con forma de sombra
 #endif
@@ -1737,6 +1757,9 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
             useS = useS && min(adl.r, min(adl.g, adl.b)) > SSTQ_A * max(adl.r, max(adl.g, adl.b));
 #endif
         }
+#if !RUTA_LUZQUIETA
+        useS = false;
+#endif
         if (useS) {
             float dP = okP ? peak(abs(logScreen - logGeoP)) : 0;
             float dC = okC ? peak(abs(logScreen - logGeoC)) : 0;
@@ -1806,7 +1829,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     bool holeS = holeOptical && trS > HOLE_TR;
     // Sin un ancla en este píxel, los votos vecinos tampoco pueden activar la sustitución en composeB.
     bool protect = (flags & 2u) != 0;
-    uint silhouette = protect && !preserveMovingTexture
+    uint silhouette = protect && !preserveMovingTexture && RUTA_SILUETA
         ? classifySilhouette(x, t, useHUD, p, c, okP, okC, sp, sc, f) : 0u;
     meta |= (((nada && (vC || vP)) || holeS) ? 1u : 0u) |
             ((vC && vP && err < SILHS_T) ? 4u : 0u) | silhouette;
@@ -1821,9 +1844,9 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
     // La proyección tiene acceso a los reales en el pase B. Mantén
     // intacta la composición de FG31 si no se puede verificar el plano.
     if ((!okC || (key & 1u) || (abs(p.x-c.x)>.04*size.x && abs(p.x-c.x)>2*abs(p.y-c.y))) && midPhase()) meta |= PAN_TEST;
-    bool hasReveal = !okC &&
+    bool hasReveal = RUTA_REVELADO && !okC &&
                      revealedBackground(x, c, sc, t, key, useHUD, revealed, continuous);
-    if (resolveCoveredBackground(x, t, useHUD, p, c, okP, okC, sp, sc, gP, gC, o15, LgP, LgC,
+    if (RUTA_TAPADO && resolveCoveredBackground(x, t, useHUD, p, c, okP, okC, sp, sc, gP, gC, o15, LgP, LgC,
                                  hasReveal, revealed, surface)) {
         meta |= DBG_REVEALED;
         storeColor(0, id.xy, surface);
@@ -1832,7 +1855,7 @@ void composeA(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
         meta |= DBG_REVEALED | ((continuous && (flags & 4u)) ? DBG_CONTINUOUS : 0u);
         storeColor(0, id.xy, revealed);
         result[id.xy] = revealed;
-    } else if ((meta & 1u) == 0u &&
+    } else if (RUTA_QUIETA && (meta & 1u) == 0u &&
                resolveStationaryAppearance(x, t, useHUD, p, c, f, okP, okC, gP, gC, og,
                                            LgP, LgC, a, b, o15, surface)) {
         meta |= DBG_SCREEN_APPEARANCE;
@@ -2010,7 +2033,7 @@ void composeB(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint3 lid 
     // superficie gira pero la silueta no se mueve) y en este pixel P y C muestran lo mismo, distinto de lo que queda ->
     // eso quieto lo tapa tambien en t
     float realContribution = 0;
-    if (inc > 0) {
+    if (RUTA_SILQUIETA && inc > 0) {
         float4 Px = loadP(useHUD, int2(id.xy)), Cx = loadC(useHUD, int2(id.xy));
         float dO = min(peak(abs(outc.rgb - Px.rgb)), peak(abs(outc.rgb - Cx.rgb)));
         // El centro ya está en registros y el máximo solo puede subir.
