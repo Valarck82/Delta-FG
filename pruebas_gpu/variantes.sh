@@ -15,8 +15,12 @@ fi
 done
 export SALIDA=${SALIDA:-$here/analisis_unificada/banco_variantes}
 mkdir -p "$SALIDA"
+# VARIANTES="etiqueta:DEF1,DEF2 ..." cambia la lista; DLL_EXTRA="etiqueta:/ruta/a/nvngx_dlssg.dll ..." añade DLL ya
+# compiladas (p. ej. builds antiguas) al mismo banco.
+if [[ -n ${VARIANTES:-} ]]; then read -r -a variantes <<< "$VARIANTES"; else
 variantes=(base:"" sin_TAPADO:RUTA_TAPADO=0 sin_REVELADO:RUTA_REVELADO=0 sin_QUIETA:RUTA_QUIETA=0
            sin_SILUETA:RUTA_SILUETA=0 sin_SILQUIETA:RUTA_SILQUIETA=0 sin_LUZQUIETA:RUTA_LUZQUIETA=0)
+fi
 passes=$(grep -oP '^\s+"\K[a-zA-Z0-9]+ pass_[^"]+' build.sh)
 dlls=$(mktemp -d -- "$TMPDIR/variantes-XXXXXX")
 providers=()
@@ -26,7 +30,8 @@ for v in "${variantes[@]}"; do
     (
         cd "$d"
         while read -r ep header symbol; do
-            "${DXC:-dxc}" -T cs_6_6 -E "$ep" -O3 ${def:+-D "$def"} -Fo "$ep.dxil" -Fh "$header" -Vn "$symbol" deltanova.hlsl >/dev/null
+            defs=(); IFS=, read -r -a parts <<< "$def"; for x in "${parts[@]}"; do [[ -n $x ]] && defs+=(-D "$x"); done
+            "${DXC:-dxc}" -T cs_6_6 -E "$ep" -O3 "${defs[@]}" -Fo "$ep.dxil" -Fh "$header" -Vn "$symbol" deltanova.hlsl >/dev/null
         done <<< "$passes"
         x86_64-w64-mingw32-g++ -static -include windows.h -std=c++17 -O2 -shared -fno-exceptions -fno-rtti -s \
             -DLS_NAME='"DeltaFG30"' provider.cpp -ld3d12 -ldxguid -luser32 -o nvngx_dlssg.dll
@@ -35,6 +40,7 @@ for v in "${variantes[@]}"; do
     echo "$label shaders $(cat "$d/shaders.sha")" | tee -a "$SALIDA/dll.txt"
     providers+=("$label" "$d/nvngx_dlssg.dll")
 done
+for extra in ${DLL_EXTRA:-}; do providers+=("${extra%%:*}" "${extra#*:}"); done
 for manifest in "$@"; do
     export MANIFIESTO=$(realpath "$manifest")
     # El gancho mide en la carpeta del banco antes de que se borre y solo guarda resultados.

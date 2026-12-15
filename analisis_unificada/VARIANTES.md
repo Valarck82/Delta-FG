@@ -48,3 +48,22 @@ cuadrícula, la pérdida del aro y los puntos rojos sueltos, y qué rompe.
   "lo quieto en pantalla".
 - `aro_*` y `franja_*`: píxeles rojos quietos en P y C, cuántos conserva la generada y cuántos rojos pone donde
   ninguna real tiene rojo.
+
+## Segunda ronda: lo que queda con Silueta única apagada, y las builds antiguas
+
+Con Silueta única apagada, en 5879 siguen rotos 9.481 píxeles en la mitad y 27.125 en la franja de abajo. El
+62-74 % de ellos sigue siendo "lo quieto en pantalla". Además, el usuario confirma que las rayas ya se rompían
+antes de FG29. Para ver qué ruta pone el resto, y cómo fallaban las primeras builds con las mismas ráfagas:
+
+```bash
+VARIANTES="base: sin_SILUETA:RUTA_SILUETA=0 \
+  silu_tapado:RUTA_SILUETA=0,RUTA_TAPADO=0 silu_revelado:RUTA_SILUETA=0,RUTA_REVELADO=0 \
+  silu_quieta:RUTA_SILUETA=0,RUTA_QUIETA=0 silu_silquieta:RUTA_SILUETA=0,RUTA_SILQUIETA=0 \
+  silu_luz:RUTA_SILUETA=0,RUTA_LUZQUIETA=0 silu_todas:RUTA_SILUETA=0,RUTA_TAPADO=0,RUTA_REVELADO=0,RUTA_QUIETA=0,RUTA_SILQUIETA=0,RUTA_LUZQUIETA=0" \
+DLL_EXTRA="FG28:/ruta/DeltaFG28/dlssg/nvngx_dlssg.dll FG23:/ruta/DeltaFG23/dlssg/nvngx_dlssg.dll" \
+SALIDA=analisis_unificada/banco_variantes2 FG_PROTON=... bash pruebas_gpu/variantes.sh \
+  capturas_unificada/DeltaLS_rafaga_5879.txt capturas_unificada/DeltaLS_rafaga_5792.txt
+```
+
+`DLL_EXTRA` es opcional. Sirve con cualquier build antigua que se cargue en el banco. Si alguna no carga, se quita
+de la lista.
