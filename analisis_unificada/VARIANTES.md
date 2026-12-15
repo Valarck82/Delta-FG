@@ -31,7 +31,7 @@ FG_PROTON=/ruta/a/proton/files bash pruebas_gpu/variantes.sh \
 ```
 
 El script compila 7 DLL (base y las 6 variantes) con el DXC y el MinGW de `build.sh`. Las pasa por el banco GPU
-(una vuelta, 7 parejas por ráfaga). Mide cada salida con `analisis_unificada/scripts/medir_variantes.py` antes
+(dos vueltas, porque el banco exige al menos 2; 7 parejas por ráfaga). Mide cada salida con `analisis_unificada/scripts/medir_variantes.py` antes
 de que el gestor borre la carpeta del banco. Solo guarda resultados en `analisis_unificada/banco_variantes/`: un
 CSV por ráfaga y recortes JPG/PNG de la franja de abajo, el aro y la franja roja. Necesita numpy, scipy y pillow.
 Usa ~0,6 GB de RAM, porque mide una pareja cada vez.

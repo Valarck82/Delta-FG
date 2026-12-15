@@ -39,6 +39,6 @@ for manifest in "$@"; do
     export MANIFIESTO=$(realpath "$manifest")
     # El gancho mide en la carpeta del banco antes de que se borre y solo guarda resultados.
     FG_GPU_RESULTS="$here/analisis_unificada/scripts/gancho_variantes.sh" \
-        bash pruebas_gpu/ejecutar.sh "$MANIFIESTO" 1 "${providers[@]}"
+        bash pruebas_gpu/ejecutar.sh "$MANIFIESTO" 2 "${providers[@]}"
 done
 echo "Resultados en $SALIDA"
