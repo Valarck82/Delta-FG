@@ -67,3 +67,34 @@ SALIDA=analisis_unificada/banco_variantes2 FG_PROTON=... bash pruebas_gpu/varian
 
 `DLL_EXTRA` es opcional. Sirve con cualquier build antigua que se cargue en el banco. Si alguna no carga, se quita
 de la lista.
+
+### FSR 3 Frame Generation con las mismas ráfagas (referencia de un interpolador comercial)
+
+`medir.cpp` ya trae la ruta de FidelityFX (`FG_FFX`). Si se compila con las cabeceras del SDK y se añade la DLL
+de AMD como una variante más, el mismo medidor da los píxeles rotos de FSR 3 FG en la cuadrícula y en el borde:
+
+```bash
+FG_FFX_HEADERS=/ruta/FidelityFX-SDK/ffx-api/include \
+DLL_EXTRA="FSR3:/ruta/amd_fidelityfx_dx12.dll" VARIANTES="base:" \
+SALIDA=analisis_unificada/banco_fsr3 FG_PROTON=... bash pruebas_gpu/variantes.sh \
+  capturas_unificada/DeltaLS_rafaga_5879.txt capturas_unificada/DeltaLS_rafaga_5792.txt
+```
+
+Límite: la ráfaga no guarda la cámara, así que el banco le pasa a FSR un eje neutro y 60° de campo de visión. Si
+FSR sale mucho peor en todo, puede ser por eso y no por el patrón.
+
+**Cómo lo hace FSR 3 FG** (manual de FidelityFX, Frame Interpolation):
+- Profundidad y vectores dilatados a resolución de render, igual que aquí: la mitad.
+- Dos campos de vectores: el del juego y el de su flujo óptico, cada uno con prioridad (profundidad y parecido
+  de color). Los huecos se rellenan con una pirámide.
+- Máscaras de desoclusión hacia P y hacia C.
+- Mezcla final del color por vectores del juego con el del flujo óptico según el parecido de color.
+
+No tiene rutas que pongan "lo quieto en pantalla" para la escena. Lo fijo en pantalla solo lo trata a través del
+color sin HUD. Esa es la diferencia de enfoque que se puede medir con esta ronda.
+
+## Borde de la pantalla
+
+No se toca, como pidió el usuario. Las builds antiguas de `DLL_EXTRA` y FSR 3 dan, sin cambiar nada, la
+comparación de la franja `1240-1440` del CSV. Si alguna sale claramente mejor que la Unificada con las mismas
+ráfagas, eso sería la prueba de una regresión. Si no, se queda como está.
