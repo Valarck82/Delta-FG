@@ -74,14 +74,14 @@ Esto es de X, pero vale para cualquier "capa de luz" o "sombra".
   - En 17896 k2 a k5, los recortes muestran neumáticos sólidos y sin transparencia; el mapa de procedencia es blanco en las ruedas.
   - Bandas medias en 17896:
 
-    | k | X | Unificada |
-    |---|---|---|
-    | 2 | 0,84 % | 1,23 % |
-    | 3 | 0,74 % | 1,24 % |
-    | 4 | 0,84 % | 1,09 % |
-    | 5 | 0,29 % | 0,51 % |
+    | k | Núcleo solo | Con capas | Unificada |
+    |---|---|---|---|
+    | 2 | 0,95 % | 0,85 % | 1,23 % |
+    | 3 | 1,03 % | 0,77 % | 1,24 % |
+    | 4 | 0,91 % | 0,86 % | 1,09 % |
+    | 5 | 0,50 % | 0,37 % | 0,51 % |
 
-  - También en las parejas a 30 fps 5654 k3 y 5676 k3, con la misma versión: ruedas sólidas.
+  - También en las parejas a 30 fps 5654 k3 y 5676 k3: ruedas sólidas.
 
 ## 6. El desenfoque del juego cambia entre fotogramas reales
 
@@ -99,63 +99,69 @@ Esto es de X, pero vale para cualquier "capa de luz" o "sombra".
   - X: 46 %, 53 % y 38 %.
 - En 17846 k2 a k4 y 17872 k5 sí se detecta el corte, y las dos copian la imagen real (salidas idénticas).
 
-## 8. Resultados de Delta FG X frente a la Unificada
+## 8. "Ocupación quieta" aceptaba objetos que se mueven: eco del coche y del semáforo
 
-### X completo (núcleo + capa de luz + capa pegada)
+- **Qué fallaba:** la ocupación quieta debe recoger lo que no es mundo quieto y se queda en su sitio de la pantalla (la moto, sus ruedas). La prueba solo pedía que P viera el mismo objeto (misma cercanía y vector parecido) en ese mismo punto de la pantalla. Eso lo cumple cualquier objeto más ancho que su movimiento.
+- **Casos comprobados:**
+  - 5654 k3: un coche que circula al lado, con un vector de ≈ −70 px. X lo pintaba como mezcla de P y C en el mismo sitio, es decir, con eco. En el mapa de procedencia, el coche entero salía blanco.
+  - 5676 k6: el semáforo de arriba a la izquierda. El 93 % de los píxeles rotos solo en X salían de ese candidato.
+- **Arreglo en el núcleo:** entra en la ocupación quieta solo lo que tiene un vector por debajo de 1/4 del del mundo quieto en ese punto (o de 3 px), o lo que gira en su sitio. El giro se mide como el cambio del vector de una celda a la vecina, solo dentro de la misma superficie, porque en el borde de un objeto el vector salta y eso no es un giro. Además, el candidato "mismo sitio de la pantalla" exige que en x, P y C coincidan a escala gruesa (paso bajo, margen de 4 px, menos de 0,35 en log).
+- **Datos de esa última prueba:** en las ruedas de la moto la superan casi todos los píxeles (no la superan el 0,1–1,7 %, en 5654 k3 y 17896 k2). En la zona del coche no la supera el 34,7 %.
 
-**Parejas a 30 fps:** 76.696 rotos en total, frente a 123.552 de la Unificada (−38 %).
-
-| Banda | X | Unificada |
-|---|---|---|
-| arriba | 36.360 | 35.796 |
-| medio | 24.581 | 38.159 |
-| abajo | 15.755 | 49.597 |
-
-X pierde en 8 de 30 parejas: 5654 k3 y k6; 5676 k1, k2, k4, k5 y k6; 5866 k5. Casi todo es la banda de arriba en 5676.
-
-**Tripletes a 60 fps (media ×1023):**
-
-| Triplete | X | Unificada |
-|---|---|---|
-| 17803 k2 | 8,2 | 9,3 |
-| 17803 k3 | 6,5 | 7,6 |
-| 17803 k4 | 8,7 | 10,6 |
-| 17803 k5 | 19,2 | 19,3 |
-| 17814 k2 | 5,9 | 9,8 |
-| 17814 k3 | 5,5 | 6,3 |
-| 17814 k4 | 5,9 | 7,4 |
-| 17814 k5 | 6,6 | 8,5 |
-| 17829 k2 | 9,8 | 10,6 |
-| 17829 k3 | 11,2 | 14,2 |
-| 17829 k4 | 14,3 | 21,2 |
-| 17829 k5 | 13,1 | 19,4 |
-| 17896 k2 | 8,8 | 9,5 |
-| 17896 k3 | 10,0 | 11,4 |
-| 17896 k4 | 11,1 | 11,9 |
-| 17896 k5 | 10,7 | 11,2 |
-
-En los giros de cámara (17846, 17872) las dos salen rotas. X sale igual o mejor, salvo en 17872 k4 (punto 7).
-
-### Núcleo solo (sin capa de luz ni capa pegada)
-
-- En los tripletes, las medias son prácticamente iguales a X completo.
-- Pierde en la sombra de la moto vista desde atrás. Banda media de 17814, k2 a k5:
-
-  | k | Núcleo | X completo | Unificada |
+  | Caso | Antes | Después | Unificada |
   |---|---|---|---|
-  | 2 | 0,56 % | 0,10 % | 0,47 % |
-  | 3 | 0,67 % | 0,12 % | 0,14 % |
-  | 4 | 0,87 % | 0,24 % | 0,32 % |
-  | 5 | 0,95 % | 0,31 % | 0,46 % |
+  | 5654 k3, rotos arriba | 3877 | 3001 | 2737 |
+  | 5676 k6, rotos arriba | 1056 | 476 | 465 |
+
+  En 17896 las bandas medias no cambian (0,85 % y 0,86 % en k2 y k4) y las ruedas siguen sólidas.
+- **Queda:** a las ruedas del coche les queda un eco pequeño. Giran y además se desplazan con el coche.
+
+## 9. Resultados frente a la Unificada (versión final de hoy)
+
+Las dos versiones comparten núcleo. "Con capas" añade la capa de luz y la capa pegada a la pantalla.
+
+### Parejas a 30 fps (rotos)
+
+| Versión | Total | Arriba | Medio | Abajo | Pierde en |
+|---|---|---|---|---|---|
+| Unificada | 123.552 | 35.796 | 38.159 | 49.597 | |
+| Núcleo solo | 57.863 (−53 %) | 34.195 | 16.592 | 7.076 | 4 de 30: 5654 k6, 5676 k4, 5676 k6 (+28), 5866 k5 (+55) |
+| Con capas | 74.227 (−40 %) | 33.993 | 24.479 | 15.755 | 6 de 30 |
+
+### Tripletes a 60 fps (media ×1023)
+
+| Triplete | Unificada | Núcleo solo | Con capas |
+|---|---|---|---|
+| 17803 k2 | 9,3 | 8,1 | 8,2 |
+| 17803 k3 | 7,6 | 6,4 | 6,4 |
+| 17803 k4 | 10,6 | 8,2 | 8,5 |
+| 17803 k5 | 19,3 | 18,2 | 18,7 |
+| 17814 k2 | 9,8 | 5,9 | 5,9 |
+| 17814 k3 | 6,3 | 5,7 | 5,4 |
+| 17814 k4 | 7,4 | 6,3 | 5,9 |
+| 17814 k5 | 8,5 | 6,9 | 6,6 |
+| 17829 k2 | 10,6 | 9,7 | 9,8 |
+| 17829 k3 | 14,2 | 11,1 | 11,2 |
+| 17829 k4 | 21,2 | 14,3 | 14,4 |
+| 17829 k5 | 19,4 | 13,1 | 13,0 |
+| 17896 k2 | 9,5 | 8,7 | 8,7 |
+| 17896 k3 | 11,4 | 10,0 | 10,0 |
+| 17896 k4 | 11,9 | 10,8 | 11,0 |
+| 17896 k5 | 11,2 | 10,7 | 10,7 |
+
+Por bandas, el núcleo solo pierde en:
+- la sombra de la moto vista desde atrás: banda media de 17814, k2 a k5, con 0,56 / 0,66 / 0,87 / 0,95 %, frente a 0,47 / 0,14 / 0,32 / 0,46 % de la Unificada (con capas: 0,10 / 0,12 / 0,24 / 0,31 %);
+- la banda baja de 17896 k4/k5 (punto 6);
+- 17803 k2 abajo (0,31 % frente a 0,16 %);
+- los giros de cámara 17846 k5 y 17872 k3/k4 (punto 7).
 
 ## Abierto (comprobado que pasa; causa sin aislar)
 
-- **5654 k3 (pareja a 30 fps):** el coche blanco que circula arriba a la izquierda sale con eco en X (una copia transparente desplazada). La Unificada lo dibuja limpio. Es parte de la pérdida de X en la banda de arriba de 5654.
-- **5676 k4, k5 y k6:** X tiene más rotos arriba (1004, 939 y 1056, frente a 786, 463 y 465 de la Unificada). En k6, el 93 % de esos píxeles salen del candidato "mismo sitio de la pantalla" (ocupación quieta), en el semáforo de arriba a la izquierda.
-  - Medido: el vector del juego del semáforo (−66,8 px) casa con la imagen (error 20); el modelo de cámara con su profundidad predice −52,5 px (error 174). Para el modelo, el semáforo no es mundo quieto.
-  - Sin aislar: por qué gana el candidato de la pantalla.
+- **5676 k4:** X sigue con más rotos arriba: 992 con el núcleo solo, frente a 786 de la Unificada. Está sin aislar.
+- **Semáforo de 5676 k6 (dato medido):** el vector del juego (−66,8 px) casa con la imagen (error 20). El modelo de cámara con su profundidad predice −52,5 px (error 174), así que para el modelo el semáforo no es mundo quieto.
+- **5654 k6:** X pierde abajo: 1654 con el núcleo solo, frente a 960 de la Unificada. Está sin aislar.
 
 ## Descartado (resultó falso o sin efecto; no repetir)
 
 - **"El suelo bajo el motor está tapado en P y en C" (falso).** El suelo se ve en las dos; lo que falla es el vector (punto 2). Un relleno con "el mismo sitio de la pantalla" basado en esa idea no cambiaba nada y se quitó.
-- **"El giro de la rueda se detecta por el gradiente del vector entre celdas vecinas" (sin efecto donde se sospechaba).** En el borde de un objeto el gradiente también es grande. Medirlo solo dentro de la misma superficie no cambió 5676 k4/k6, así que la pérdida de arriba en 5676 tiene otra causa, todavía sin aislar.
+- **"Medir el giro solo dentro de la misma superficie basta para quitar el eco" (falso).** Por sí solo no cambió 5676 k4/k6. La causa era la definición de ocupación quieta (punto 8). El giro medido así sí se usa, dentro de ese arreglo.
