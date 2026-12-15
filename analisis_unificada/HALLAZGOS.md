@@ -115,3 +115,32 @@ caso claro de oscurecimiento en el borde de la sombra. Si lo ves, una ráfaga do
 
 Las tres necesitan compilar y probar en tu GPU (aquí no hay GPU ni DXC para D3D12). La prueba en el juego la
 haces tú.
+
+## 5. ¿El velocímetro de la moto y las rayas son la misma causa? (medido 15-dic, 16:20)
+
+No es el mismo objeto, pero sí **la misma decisión, que falla en los dos sentidos**: "¿esto está quieto en
+pantalla o va con el suelo?".
+
+**Velocímetro (aro holográfico).** Está quieto en pantalla, pero el vector del juego dice que se mueve.
+- 5866 (vector del asfalto bajo el aro, 50-60 px): la generada respeta solo el **19 %** de los píxeles del aro
+  quieto (rojo en el mismo sitio en P y C). El 81 % se pierde o se mueve.
+- 5654 (vector ~0 bajo el aro): respeta el **88 %**.
+
+**Rayas y patrones repetidos en la mitad de abajo.** Se mueven con el suelo, pero FG las trata como quietas.
+- Los píxeles rotos aumentan de arriba abajo: 5879 da 0,00 % (0-720), 0,09 % (720-900), 0,40 % (900-1080),
+  0,32 % (1080-1240) y 2,53 % (1240-1440). En 5792: 0,08 %, 0,12 %, 0,29 %, 0,39 % y 1,21 %.
+- En 720-1240, la generada pone **lo que hay quieto en ese sitio de la pantalla** (P(x), C(x) o su media) en el
+  80 % (5792) y el 92 % (5879) de los píxeles rotos. En 1240-1440 (5879), en el 95 %.
+- En el 74-81 % de esos píxeles, P(x) ≈ C(x): el patrón ha avanzado casi un periodo y coincide consigo mismo en
+  pantalla. En esos píxeles, el vector del juego lleva P y C al mismo color, así que el movimiento del juego era
+  correcto y FG no lo usó.
+- En 5654 (sin cuadrícula), solo el 38 %: allí los rotos son de otro tipo.
+
+**Sin demostrar todavía:**
+- Qué regla exacta del shader congela el patrón. Candidatas: luz quieta `useS`, `resolveStationaryAppearance`,
+  Silueta única o la mezcla de `resolveCoveredBackground`. Aquí no hay GPU para ejecutar el shader.
+- Que la sombra inestable del personaje sea la misma decisión. Es probable, porque la sombra también está quieta
+  respecto a la moto mientras el suelo se mueve, pero ninguna de las 5 ráfagas lo enseña claramente.
+
+**Cómo dejarlo al 100 %.** Ráfagas (tecla 9) con la vista 1 activa (o la 33), a 180 km/h sobre la cuadrícula
+amarilla y otra donde se vea el aro. La vista marca píxel a píxel qué ruta del shader eligió cada color.
