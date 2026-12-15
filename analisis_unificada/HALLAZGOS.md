@@ -224,3 +224,22 @@ Píxeles rotos (método de `errmap.py`, sin el HUD), base → sin Silueta única
 **Propuesta.** No quitar Silueta única, sino limitarla: que no se active donde el vector del juego, llevado a P y
 a C, explica el mismo color (es suelo que se mueve, no una silueta quieta). Es la regla 4 de `SUELO` de la
 DeltaFG32 de prueba del 15-dic, que se puede portar aislada con su interruptor. Se mide con el mismo banco.
+
+## 9. Segunda ronda del banco (Silueta apagada con cada ruta, builds antiguas, FSR 3.1.6 FG)
+
+Rotos sumados 5879+5792 (banda media 720–1240 / banda baja 1240–1440):
+Unificada 42.230 / 114.783 · sin Silueta 26.657 / 50.177 · sin ninguna regla 22.898 / 50.175 ·
+FG28 132.493 / 33.784 · FG23d 136.235 / 37.987 · FSR3 29.265 / 18.720.
+
+- Banda media: la Unificada es 3 veces mejor que FG28/FG23d. Con las reglas quietas apagadas queda por debajo de FSR3.
+- Banda baja: la medida antigua mezcla la banda de salida (el punto de C sale por el borde). Allí la referencia de C se
+  recorta y no es fiable. Medido con las capturas del juego (= Unificada): 5879 tiene 26.849 de 77.600 rotos dentro de
+  la imagen; 5792 tiene 16.877 de 37.194. Así, más de la mitad de los rotos de abajo están en la banda de salida.
+  Por eso la comparación con FG28 abajo no demuestra una regresión del borde.
+- medir_variantes.py ahora añade estas columnas: rotos_dentro_<banda> (fuera de la banda de salida), y salida_px,
+  rotos_salida y quietos_salida (la banda de salida medida solo contra P llevado por su movimiento).
+- En los recortes, lo que queda sin reglas es un borde en escalera de 2×2 en las rayas amarillas junto al panel del HUD.
+  FSR3 deja las rayas limpias, pero duplica la sombra de la rueda y empeora la franja roja: 5792 rojo_fuera 2.357 frente a 899.
+- img/13: 5879 p2, salida de la Unificada frente a P llevado. La línea cian marca dónde empieza la banda de salida. Hay
+  rayas rotas encima y debajo de ella.
+- El usuario descarta volver a FG28 o copiar su lógica: esos problemas ya estaban allí. Se trabaja desde la Unificada.

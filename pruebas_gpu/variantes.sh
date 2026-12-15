@@ -4,6 +4,8 @@
 # Uso: FG_PROTON=... bash pruebas_gpu/variantes.sh capturas_unificada/DeltaLS_rafaga_5879.txt [más manifiestos]
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")/.." && pwd)
+# Ruta absoluta antes de cambiar de carpeta: una ruta relativa dejaba los CSV fuera de la salida.
+export SALIDA=$(realpath -m -- "${SALIDA:-$here/analisis_unificada/banco_variantes}")
 source "$here/herramientas/temporales.sh"
 deltafg_temporales "$here/pruebas_gpu/variantes.sh" "$@"
 cd -- "$here"
@@ -13,7 +15,6 @@ if [[ -z ${DXC:-} && -x "$portable/bin/dxc" ]]; then
     export LD_LIBRARY_PATH="$(realpath "$portable/lib")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 done
-export SALIDA=${SALIDA:-$here/analisis_unificada/banco_variantes}
 mkdir -p "$SALIDA"
 # VARIANTES="etiqueta:DEF1,DEF2 ..." cambia la lista; DLL_EXTRA="etiqueta:/ruta/a/nvngx_dlssg.dll ..." añade DLL ya
 # compiladas (p. ej. builds antiguas) al mismo banco.

@@ -61,7 +61,7 @@ VARIANTES="base: sin_SILUETA:RUTA_SILUETA=0 \
   silu_quieta:RUTA_SILUETA=0,RUTA_QUIETA=0 silu_silquieta:RUTA_SILUETA=0,RUTA_SILQUIETA=0 \
   silu_luz:RUTA_SILUETA=0,RUTA_LUZQUIETA=0 silu_todas:RUTA_SILUETA=0,RUTA_TAPADO=0,RUTA_REVELADO=0,RUTA_QUIETA=0,RUTA_SILQUIETA=0,RUTA_LUZQUIETA=0" \
 DLL_EXTRA="FG28:/ruta/DeltaFG28/dlssg/nvngx_dlssg.dll FG23:/ruta/DeltaFG23/dlssg/nvngx_dlssg.dll" \
-SALIDA=analisis_unificada/banco_variantes2 FG_PROTON=... bash pruebas_gpu/variantes.sh \
+SALIDA=$PWD/analisis_unificada/banco_variantes2 FG_PROTON=... bash pruebas_gpu/variantes.sh \
   capturas_unificada/DeltaLS_rafaga_5879.txt capturas_unificada/DeltaLS_rafaga_5792.txt
 ```
 
@@ -76,7 +76,7 @@ de AMD como una variante más, el mismo medidor da los píxeles rotos de FSR 3 F
 ```bash
 FG_FFX_HEADERS=/ruta/FidelityFX-SDK/ffx-api/include \
 DLL_EXTRA="FSR3:/ruta/amd_fidelityfx_dx12.dll" VARIANTES="base:" \
-SALIDA=analisis_unificada/banco_fsr3 FG_PROTON=... bash pruebas_gpu/variantes.sh \
+SALIDA=$PWD/analisis_unificada/banco_fsr3 FG_PROTON=... bash pruebas_gpu/variantes.sh \
   capturas_unificada/DeltaLS_rafaga_5879.txt capturas_unificada/DeltaLS_rafaga_5792.txt
 ```
 

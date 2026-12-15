@@ -50,6 +50,15 @@ for k in pairs:
     lo = np.stack([minimum_filter(lo[..., c], 5) for c in range(3)], -1)
     hi = np.stack([maximum_filter(hi[..., c], 5) for c in range(3)], -1)
     st = (P + C) / 2
+    # Banda de salida: el punto de C sale por el borde (C no sirve de referencia, la ventana de C se recorta).
+    # Ahí solo vale P llevado por su movimiento.
+    yC = yy - .5 * m[..., 1]; xC = xx - .5 * m[..., 0]; yP = yy + .5 * m[..., 1]; xP = xx + .5 * m[..., 0]
+    inC = (yC >= 0) & (yC <= H - 1) & (xC >= 0) & (xC <= W - 1)
+    inP = (yP >= 0) & (yP <= H - 1) & (xP >= 0) & (xP <= W - 1)
+    salida = ~inC & inP
+    rPs = warp(P, .5 * m[..., 0], .5 * m[..., 1])
+    loP = np.stack([minimum_filter(rPs[..., c], 5) for c in range(3)], -1)
+    hiP = np.stack([maximum_filter(rPs[..., c], 5) for c in range(3)], -1); del rPs
     base = rgb(work / f"base_{k}.raw")
     juego = slots.get((k, "inventada"))
     sanity = float(np.abs(base - rgb(juego)).mean()) if juego and juego.is_file() else -1
@@ -62,6 +71,15 @@ for k in pairs:
                "cambia_vs_base": int((np.abs(G - base).max(-1) > 24).sum())}
         for y0, y1 in BANDAS:
             row[f"rotos_{y0}_{y1}"] = int(bad[y0:y1].sum()); row[f"quietos_{y0}_{y1}"] = int(quieto[y0:y1].sum())
+        # Mismas bandas sin la banda de salida, y la banda de salida medida solo contra P.
+        dentro = bad & inC & inP
+        for y0, y1 in BANDAS:
+            row[f"rotos_dentro_{y0}_{y1}"] = int(dentro[y0:y1].sum())
+        badx = salida & (np.maximum(loP - G, G - hiP).max(-1) > 120)
+        badx = binary_opening(badx, np.ones((3, 3))) & ~hud
+        row["salida_px"] = int((salida & ~hud).sum())
+        row["rotos_salida"] = int(badx.sum())
+        row["quietos_salida"] = int((badx & (np.minimum(np.abs(G - P).max(-1), np.abs(G - C).max(-1)) < 60)).sum())
         for name, boxes in (("aro", ARO), ("franja", FRANJA)):
             if burst in boxes:
                 x, y, w, h = boxes[burst]; sl = (slice(y, y + h), slice(x, x + w))
