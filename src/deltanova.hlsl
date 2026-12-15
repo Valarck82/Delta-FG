@@ -716,6 +716,12 @@ void pushUp(uint3 id : SV_DispatchThreadID) {
 #ifndef RUTA_LUZQUIETA
 #define RUTA_LUZQUIETA 1   // luz quieta en pantalla (useS)
 #endif
+#ifndef SILU_CERCA
+#define SILU_CERCA 0       // Silueta única sobre suelo rápido solo cerca de lo que sigue la cámara (0 = como la Unificada)
+#endif
+#ifndef SILU_CERCA_R
+#define SILU_CERCA_R 128.0 // radio en px a 2560 de ancho
+#endif
 #ifndef GSH_ON
 #define GSH_ON 1       // re-iluminar con una sola muestra solo con forma de sombra
 #endif
@@ -1481,6 +1487,23 @@ bool silhouetteAnchor(float2 x, float t, out float2 ap, out float2 ac, out float
     } else if (local < 22 || dot(mp, mc) < .55 * length(mp) * length(mc)) {
         return false;   // Los vectores contradicen una colocación estable en este punto.
     }
+#if SILU_CERCA
+    else {
+        // Suelo rápido que coincide en P y C en el mismo sitio: una raya repetida que avanzó justo
+        // una vez su separación. Solo es silueta si cerca hay algo que sigue a la cámara (moto, rueda).
+        bool near = false;
+        float slow2 = 42 * 42 * silhouetteScale() * silhouetteScale();
+        [loop] for (uint ring = 1; ring <= 3 && !near; ring++) {
+            float rr = SILU_CERCA_R * silhouetteScale() * ring / 3;
+            [unroll] for (uint d = 0; d < 8; d++) {
+                float2 q = x + rr * float2(cos(d * 0.785398), sin(d * 0.785398));
+                float2 mq = qmotion(clamp(q, 0, float2(size) - 1));
+                near = near || dot(mq, mq) < slow2;
+            }
+        }
+        if (!near) return false;
+    }
+#endif
     if (!inside(ap) || !inside(ac)) return false;
     float zp = closeness(prevDepth, ap), zc = closeness(currDepth, ac);
     return min(zp, zc) > 1e-6 && max(zp, zc) < 1.19 * min(zp, zc);   // Debe verse la misma capa.

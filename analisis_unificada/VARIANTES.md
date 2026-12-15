@@ -98,3 +98,22 @@ color sin HUD. Esa es la diferencia de enfoque que se puede medir con esta ronda
 No se toca, como pidió el usuario. Las builds antiguas de `DLL_EXTRA` y FSR 3 dan, sin cambiar nada, la
 comparación de la franja `1240-1440` del CSV. Si alguna sale claramente mejor que la Unificada con las mismas
 ráfagas, eso sería la prueba de una regresión. Si no, se queda como está.
+
+## Tercera ronda: Silueta única limitada a la cercanía de la moto (elegida por el usuario)
+
+Dato (capturas del juego, 5879/5792/5654/5866): los píxeles congelados de la mitad baja (P(x)≈C(x)) están casi todos
+a más de 256 px de lo que se mueve despacio (la moto, menos de 42 px por fotograma). En la 5879 son 76.060 de 76.873.
+Lo que protege la Silueta (rueda, franja roja, aro) está encima de la moto, a 0 px.
+
+`SILU_CERCA=1` hace que, en suelo rápido, la Silueta solo actúe si a SILU_CERCA_R px (a 2560 de ancho) o menos hay algo
+lento. Se comprueban 3 anillos de 8 puntos. Con SILU_CERCA=0 (por defecto) los 26 shaders son idénticos a la Unificada
+(6dffab6a68691d0a). Cambian composeA y composeB, que usan las dos el ancla.
+
+```
+cd ~/Delta-FG && git pull
+VARIANTES="base: cerca64:SILU_CERCA=1,SILU_CERCA_R=64.0 cerca128:SILU_CERCA=1,SILU_CERCA_R=128.0 cerca256:SILU_CERCA=1,SILU_CERCA_R=256.0 sin_SILUETA:RUTA_SILUETA=0" \
+SALIDA=$PWD/analisis_unificada/banco_cerca FG_PROTON=... bash pruebas_gpu/variantes.sh \
+  capturas_unificada/DeltaLS_rafaga_5879.txt capturas_unificada/DeltaLS_rafaga_5792.txt \
+  capturas_unificada/DeltaLS_rafaga_5866.txt capturas_unificada/DeltaLS_rafaga_5654.txt
+```
+Se mira: rotos_dentro de las dos bandas (bajan) y franja/aro conservado y rojo_fuera (no deben empeorar frente a base).
