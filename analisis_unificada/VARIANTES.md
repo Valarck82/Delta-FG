@@ -117,3 +117,7 @@ SALIDA=$PWD/analisis_unificada/banco_cerca FG_PROTON=... bash pruebas_gpu/varian
   capturas_unificada/DeltaLS_rafaga_5866.txt capturas_unificada/DeltaLS_rafaga_5654.txt
 ```
 Se mira: rotos_dentro de las dos bandas (bajan) y franja/aro conservado y rojo_fuera (no deben empeorar frente a base).
+
+Para las builds antiguas, el mismo comando con `DLL_EXTRA="Nova05:/ruta/... FG23d:/ruta/... FG28:/ruta/..."`.
+La columna rotos_coinc_abajo cuenta los rotos de la mitad baja donde P(x)≈C(x), y rotos_nocoinc_abajo los demás.
+Sirven para ver si las builds sin Silueta caían en la misma trampa por otra regla.
