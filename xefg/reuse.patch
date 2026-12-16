@@ -1,5 +1,5 @@
 diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
-index 86697c3..abe332f 100644
+index 86697c3..2decba2 100644
 --- a/src/FrameGenerator.cpp
 +++ b/src/FrameGenerator.cpp
 @@ -10,7 +10,11 @@
@@ -165,15 +165,21 @@ index 86697c3..abe332f 100644
  	}
  
  	if (!params.GetOr<uint32_t>("DLSSG.EnableInterp", 1))
-@@ -973,6 +1103,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -972,7 +1102,13 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+ 
  	if (frameIndex == 1)
  	{
++		{
++			const XMFLOAT3 forward = GetVector(params, "CameraFwd"), right = GetVector(params, "CameraRight");
++			const float f[3] = { forward.x, forward.y, forward.z }, r[3] = { right.x, right.y, right.z };
++			NetworkPort::Camera(f, r);
++		}
  		CaptureRealFrame(cmdList, params);
 +		Spans::Mark("capture of the real frame (back buffer, depth, motion vectors, hudless copies)");
  
  		Plugin::Report({ settings.width, settings.height, frameCount,
  			settings.uiMode != XEFGD_UI_MODE_AUTO, settings.model == XeFGXmxModel, settings.waveMatrix, context == nullptr,
-@@ -980,12 +1111,14 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -980,12 +1116,14 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	}
  
  	const auto result = Interpolate(cmdList, output->GetDesc(), frameIndex, frameCount, time);
@@ -189,13 +195,14 @@ index 86697c3..abe332f 100644
  	if (outputReal)
  		DrawProgressBar(cmdList, output, progress.done, progress.total);
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..275626a 100644
+index 9e55ef5..568097b 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
-@@ -45,8 +45,11 @@
+@@ -45,8 +45,12 @@
  #include <atomic>
  #include <chrono>
  #include <condition_variable>
++#include <cmath>
 +#include <cstdlib>
  #include <cstring>
  #include <deque>
@@ -204,7 +211,7 @@ index 9e55ef5..275626a 100644
  #include <format>
  #include <initializer_list>
  #include <map>
-@@ -278,7 +281,7 @@ namespace
+@@ -278,7 +282,7 @@ namespace
  	constexpr Original<SetViewFn, SetCbv> setCbv;
  	constexpr Original<SetViewFn, SetSrv> setSrv;
  	constexpr Original<SetViewFn, SetUav> setUav;
@@ -213,7 +220,7 @@ index 9e55ef5..275626a 100644
  	constexpr Original<BarrierFn, Barrier> barrier;
  
  	// What XeFG set on the list it records into, from Begin to End
-@@ -311,6 +314,217 @@ namespace
+@@ -311,6 +315,217 @@ namespace
  		return recording && recording->list == list ? recording : nullptr;
  	}
  
@@ -431,7 +438,7 @@ index 9e55ef5..275626a 100644
  	// The port's kernels, buffers and repacked weights on one device
  	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
  	constexpr uint32_t UNetLayers = 12; // and of the U-Net
-@@ -1068,6 +1282,7 @@ namespace
+@@ -1068,6 +1283,7 @@ namespace
  	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
  	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -439,7 +446,7 @@ index 9e55ef5..275626a 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1321,70 @@ namespace
+@@ -1106,9 +1322,139 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -447,6 +454,32 @@ index 9e55ef5..275626a 100644
 +	// every 2 to 6 and the others keep what it wrote last. The key is what has to stay the same for that output to be
 +	// there and fit: sizes, and for a part XeFG's output descriptor (the U-Net's deep tensors are the port's own). A new key runs it in full again, so a resize, or XeFG writing
 +	// a part's output to another texture each frame, never reads a stale or foreign buffer
++	// The camera's rotation per real frame (change of its forward and right axes), from NetworkPort::Camera. Valid once
++	// two frames with axes were seen
++	struct CameraMotion
++	{
++		float forward[3]{}, right[3]{};
++		float turn[6]{};
++		bool axes = false, valid = false;
++		uint64_t frame = 0;
++	} cameraMotion;
++	std::mutex cameraLock;
++
++	// How far the rotation per frame may move from the one of the last full run before reuse runs in full again:
++	// DLSSG_TO_XEFG_REUSE_MOTION, in units of the axes' change per frame (about radians), 0.004 by default, 0 never
++	float ReuseMotionLimit()
++	{
++		static const float limit = []
++			{
++				char setting[16]{};
++				const float v = GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_MOTION", setting, sizeof(setting)) ?
++					float(atof(setting)) : 0.004f;
++				Log::Info("Reuse: full runs when the camera's turn per frame changes by more than {}", v);
++				return v;
++			}();
++		return limit;
++	}
++
 +	struct Reuse
 +	{
 +		const char* name;
@@ -455,8 +488,43 @@ index 9e55ef5..275626a 100644
 +		uint32_t every = 1, calls = 0, changes = 0;
 +		uint64_t key = 0;
 +		bool full = false;
++		float turn[6]{};    // the camera's turn per frame at the last full run
++		uint32_t forced = 0, skipped = 0, evaluated = 0;
++
++		// The camera turns differently than at the last full run: the reused outputs would place things wrong
++		bool Moved()
++		{
++			std::scoped_lock guard(cameraLock);
++			const float limit = ReuseMotionLimit();
++			if (!cameraMotion.valid || limit <= 0.0f)
++				return false;
++			float d = 0.0f;
++			for (int i = 0; i < 6; i++)
++				d = (std::max)(d, std::abs(cameraMotion.turn[i] - turn[i]));
++			return d > limit;
++		}
++
++		void FullRun()
++		{
++			std::scoped_lock guard(cameraLock);
++			std::copy(std::begin(cameraMotion.turn), std::end(cameraMotion.turn), turn);
++		}
 +
 +		bool Due(uint64_t now)
++		{
++			const bool reused = DueInner(now);
++			if (every > 1 && ++evaluated == 1000)
++			{
++				Log::Info("Reuse: {}: {} of 1000 evaluations reused, {} run in full for the camera's motion", name, skipped,
++					forced);
++				evaluated = skipped = forced = 0;
++			}
++			if (reused)
++				skipped++;
++			return reused;
++		}
++
++		bool DueInner(uint64_t now)
 +		{
 +			if (!read)
 +			{
@@ -477,9 +545,17 @@ index 9e55ef5..275626a 100644
 +				if (full && ++changes == 64)
 +					Log::Info("Reuse: {} keeps changing its buffers, it runs every time", name);
 +				full = true, key = now, calls = 0;
++				FullRun();
 +				return false;
 +			}
 +			calls = (calls + 1) % every;
++			if (calls != 0 && Moved())
++			{
++				forced++;
++				calls = 0;
++			}
++			if (calls == 0)
++				FullRun();
 +			return calls != 0;
 +		}
 +	};
@@ -510,7 +586,7 @@ index 9e55ef5..275626a 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1399,10 @@ namespace
+@@ -1123,6 +1469,10 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -521,7 +597,7 @@ index 9e55ef5..275626a 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1433,8 @@ namespace
+@@ -1153,6 +1503,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -530,7 +606,7 @@ index 9e55ef5..275626a 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1452,7 @@ namespace
+@@ -1170,6 +1522,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -538,7 +614,7 @@ index 9e55ef5..275626a 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1473,7 @@ namespace
+@@ -1190,6 +1543,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -546,7 +622,7 @@ index 9e55ef5..275626a 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1501,7 @@ namespace
+@@ -1217,6 +1571,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -554,7 +630,7 @@ index 9e55ef5..275626a 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1332,6 +1617,7 @@ namespace
+@@ -1332,6 +1687,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -562,7 +638,7 @@ index 9e55ef5..275626a 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1642,7 @@ namespace
+@@ -1356,6 +1712,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -570,7 +646,7 @@ index 9e55ef5..275626a 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,8 +1719,14 @@ namespace
+@@ -1432,8 +1789,14 @@ namespace
  
  		UavBarrier(list);
  
@@ -585,7 +661,7 @@ index 9e55ef5..275626a 100644
  			const auto& d = UNetDefs[i];
  			const auto& v = variants[i];
  			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
-@@ -1522,6 +1815,8 @@ namespace
+@@ -1522,6 +1885,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -594,7 +670,7 @@ index 9e55ef5..275626a 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +1922,8 @@ namespace
+@@ -1627,6 +1992,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -603,7 +679,7 @@ index 9e55ef5..275626a 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2145,8 @@ namespace
+@@ -1848,6 +2215,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -612,7 +688,7 @@ index 9e55ef5..275626a 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2261,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2331,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
@@ -641,7 +717,7 @@ index 9e55ef5..275626a 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2194,6 +2515,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2194,6 +2585,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
  	recording = &r;
@@ -649,10 +725,46 @@ index 9e55ef5..275626a 100644
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2562,6 @@ void NetworkPort::End()
+@@ -2240,5 +2632,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
 +	Profile::End();
  	recording = nullptr;
  }
++
++void NetworkPort::Camera(const float forward[3], const float right[3])
++{
++	std::scoped_lock guard(cameraLock);
++	auto& c = cameraMotion;
++	const bool axes = forward[0] != 0.0f || forward[1] != 0.0f || forward[2] != 0.0f;
++	if (axes && c.axes)
++	{
++		for (int i = 0; i < 3; i++)
++		{
++			c.turn[i] = forward[i] - c.forward[i];
++			c.turn[3 + i] = right[i] - c.right[i];
++		}
++		if (!c.valid)
++			Log::Info("Reuse: the game gives the camera's axes, reuse follows its turns");
++		c.valid = true;
++	}
++	else
++		c.valid = false;
++	c.axes = axes;
++	std::copy(forward, forward + 3, c.forward);
++	std::copy(right, right + 3, c.right);
++}
+diff --git a/src/NetworkPort.h b/src/NetworkPort.h
+index c303885..ee30708 100644
+--- a/src/NetworkPort.h
++++ b/src/NetworkPort.h
+@@ -76,4 +76,8 @@ namespace NetworkPort
+ 	};
+ 
+ 	KernelProgress Progress();
++
++	// The real frame's camera axes (zero when the game gives none), once per real frame: reuse runs the reused parts
++	// in full again when the camera's rotation per frame changed since their last full run
++	void Camera(const float forward[3], const float right[3]);
+ } // namespace NetworkPort
