@@ -10,3 +10,5 @@ Variables de entorno (opciones de lanzamiento de Steam, antes de `%command%`):
 
 Solo actúa con el "network port" activo (productos punto INT8 en RDNA2). Si XeFG cambia de textura de salida cada frame, la reutilización de la red gruesa se desactiva sola (lo dice el log).
 - `DLSSG_TO_XEFG_PROFILE=1`: mide con timestamps de GPU cada dispatch de cada evaluación de XeFG (los de Intel por tamaño y hash del shader o por capa de la red, y los del port por parte y orden) y escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada uno, en orden. Cada intervalo incluye las barreras y copias justo antes del dispatch.
+- Con `DLSSG_TO_XEFG_PROFILE=1` también sale "Profile (dll's evaluation)": el tiempo de las copias y capturas de dlssg-to-xefg alrededor de XeFG, que suman con XeFG lo que marca OptiScaler.
+- `DLSSG_TO_XEFG_DUMP=1`: guarda cada shader que XeFG crea en la carpeta `xefg_shaders` junto al DLL, con el mismo nombre que en el perfil (p. ej. `42068B_5927_....dxil`).

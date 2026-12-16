@@ -1,16 +1,210 @@
+diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
+index 86697c3..abe332f 100644
+--- a/src/FrameGenerator.cpp
++++ b/src/FrameGenerator.cpp
+@@ -10,7 +10,11 @@
+ 
+ #include <DirectXMath.h>
+ 
++#include <chrono>
+ #include <cmath>
++#include <format>
++#include <map>
++#include <vector>
+ #include <numbers>
+ #include <string>
+ #include <utility>
+@@ -40,6 +44,130 @@ FrameGenerator::Context::~Context()
+ 	}
+ }
+ 
++
++// DLSSG_TO_XEFG_PROFILE=1: GPU time of the dll's own work around XeFG in each evaluation (the copies and captures
++// OptiScaler's figure includes and the network port's profile doesn't), by timestamps between the steps on the game's
++// list. Averages every 10 s go to the log
++namespace Spans
++{
++	constexpr uint32_t Slots = 8, PerSlot = 16;
++	struct Slot
++	{
++		bool pending = false;
++		std::vector<const char*> labels;
++	};
++	bool read = false, on = false, failed = false;
++	ID3D12Device* device = nullptr;
++	ComPtr<ID3D12QueryHeap> heap;
++	ComPtr<ID3D12Resource> readback;
++	uint64_t frequency = 0;
++	Slot slots[Slots];
++	uint32_t next = 0;
++	Slot* open = nullptr;
++	ID3D12GraphicsCommandList* list = nullptr;
++	std::map<std::string, std::pair<double, uint32_t>> stats;
++	uint32_t evaluations = 0;
++	double total = 0.0;
++	auto since = std::chrono::steady_clock::now();
++
++	static void Collect(uint32_t index)
++	{
++		auto& slot = slots[index];
++		if (!slot.pending)
++			return;
++		slot.pending = false;
++		const uint32_t count = uint32_t(slot.labels.size());
++		const D3D12_RANGE range{ index * PerSlot * sizeof(uint64_t), (index * PerSlot + count) * sizeof(uint64_t) };
++		uint64_t* ticks = nullptr;
++		if (count < 2 || FAILED(readback->Map(0, &range, reinterpret_cast<void**>(&ticks))))
++			return;
++		std::vector<uint64_t> t(ticks + index * PerSlot, ticks + index * PerSlot + count);
++		const D3D12_RANGE nothing{};
++		readback->Unmap(0, &nothing);
++		const double toMs = 1000.0 / double(frequency);
++		if (!t.front() || t.back() <= t.front() || double(t.back() - t.front()) * toMs > 1000.0)
++			return;
++		for (uint32_t i = 1; i < count; i++)
++		{
++			auto& stat = stats[slot.labels[i]];
++			stat.first += t[i] >= t[i - 1] ? double(t[i] - t[i - 1]) * toMs : 0.0;
++			stat.second++;
++		}
++		total += double(t.back() - t.front()) * toMs;
++		evaluations++;
++		if (std::chrono::steady_clock::now() - since > std::chrono::seconds(10))
++		{
++			Log::Info("Profile (dll's evaluation): {} evaluations, {:.3f} ms each in all, OptiScaler's figure", evaluations,
++				total / evaluations);
++			for (const auto& [label, stat] : stats)
++				Log::Info("Profile (dll's evaluation): {:>8.1f} us  {}{}", stat.first * 1000.0 / stat.second, label,
++					stat.second != evaluations ? std::format("  (in {} of them)", stat.second) : std::string());
++			stats.clear(), evaluations = 0, total = 0.0, since = std::chrono::steady_clock::now();
++		}
++	}
++
++	static void Mark(const char* label)
++	{
++		if (!open || open->labels.size() >= PerSlot)
++			return;
++		list->EndQuery(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, uint32_t(open - slots) * PerSlot + uint32_t(open->labels.size()));
++		open->labels.push_back(label);
++	}
++
++	static void Begin(ID3D12Device* d, ID3D12GraphicsCommandList* l)
++	{
++		if (!read)
++		{
++			read = true;
++			char setting[8]{};
++			on = GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)) && setting[0] == '1';
++		}
++		if (!on || failed || !d || !l)
++			return;
++		if (!heap || device != d)
++		{
++			heap.Reset(), readback.Reset();
++			for (auto& slot : slots)
++				slot = {};
++			ComPtr<ID3D12CommandQueue> queue;
++			const D3D12_COMMAND_QUEUE_DESC queueDesc{ D3D12_COMMAND_LIST_TYPE_DIRECT };
++			const D3D12_QUERY_HEAP_DESC heapDesc{ D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Slots * PerSlot };
++			const D3D12_HEAP_PROPERTIES heapProperties{ D3D12_HEAP_TYPE_READBACK };
++			const D3D12_RESOURCE_DESC bufferDesc{ D3D12_RESOURCE_DIMENSION_BUFFER, 0, Slots * PerSlot * sizeof(uint64_t), 1, 1,
++				1, DXGI_FORMAT_UNKNOWN, { 1, 0 }, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE };
++			if (FAILED(d->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue))) ||
++				FAILED(queue->GetTimestampFrequency(&frequency)) || !frequency ||
++				FAILED(d->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&heap))) ||
++				FAILED(d->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE, &bufferDesc,
++					D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))))
++			{
++				Log::Warn("Profile: no timestamp queries on the game's device, the dll's copies aren't measured");
++				failed = true;
++				return;
++			}
++			device = d;
++		}
++		Collect(next);
++		open = &slots[next];
++		open->labels.clear();
++		list = l;
++		Mark("begin");
++	}
++
++	static void End(const char* label)
++	{
++		if (!open)
++			return;
++		Mark(label);
++		const uint32_t index = uint32_t(open - slots);
++		list->ResolveQueryData(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * PerSlot, UINT(open->labels.size()),
++			readback.Get(), index * PerSlot * sizeof(uint64_t));
++		open->pending = true;
++		open = nullptr;
++		next = (next + 1) % Slots;
++	}
++} // namespace Spans
++
+ static void XeFGLogCallback(const char* message, xefgd_logging_level_t level, void*)
+ {
+ 	switch (level)
+@@ -937,9 +1065,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+ 	{
+ 		GpuTimer& timer;
+ 		ID3D12GraphicsCommandList* list;
+-		~Timed() { timer.End(list); }
++		~Timed() { Spans::End("progress bar, other"); timer.End(list); }
+ 	} timed{ timer, cmdList };
+ 	timer.Begin(device.Get(), cmdList);
++	Spans::Begin(device.Get(), cmdList);
+ 
+ 	// While the network port's kernels are being created: a bar in the real and the generated frames, only where the
+ 	// game gets both, else it would blink with every other frame. Never in the back buffer
+@@ -949,6 +1078,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+ 	{
+ 		Copy(cmdList, outputReal, OutputState, backbuffer, BackbufferState);
+ 		DrawProgressBar(cmdList, outputReal, progress.done, progress.total);
++		Spans::Mark("copy of the real frame to its output");
+ 	}
+ 
+ 	if (!params.GetOr<uint32_t>("DLSSG.EnableInterp", 1))
+@@ -973,6 +1103,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+ 	if (frameIndex == 1)
+ 	{
+ 		CaptureRealFrame(cmdList, params);
++		Spans::Mark("capture of the real frame (back buffer, depth, motion vectors, hudless copies)");
+ 
+ 		Plugin::Report({ settings.width, settings.height, frameCount,
+ 			settings.uiMode != XEFGD_UI_MODE_AUTO, settings.model == XeFGXmxModel, settings.waveMatrix, context == nullptr,
+@@ -980,12 +1111,14 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+ 	}
+ 
+ 	const auto result = Interpolate(cmdList, output->GetDesc(), frameIndex, frameCount, time);
++	Spans::Mark("XeFG's evaluation (with the per dispatch profile's own cost)");
+ 
+ 	// Without a usable pair (first frame, reset) the real frame is shown again, that's not an error
+ 	if (result == InterpolateResult::Interpolated)
+ 		Copy(cmdList, output, OutputState, context->outputs[frameIndex - 1].Get(), OutputState);
+ 	else
+ 		Copy(cmdList, output, OutputState, backbuffer, BackbufferState);
++	Spans::Mark("copy of the generated frame to the output");
+ 
+ 	if (outputReal)
+ 		DrawProgressBar(cmdList, output, progress.done, progress.total);
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..33c171c 100644
+index 9e55ef5..275626a 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
-@@ -45,6 +45,7 @@
+@@ -45,8 +45,11 @@
  #include <atomic>
  #include <chrono>
  #include <condition_variable>
 +#include <cstdlib>
  #include <cstring>
  #include <deque>
++#include <filesystem>
++#include <fstream>
  #include <format>
-@@ -278,7 +279,7 @@ namespace
+ #include <initializer_list>
+ #include <map>
+@@ -278,7 +281,7 @@ namespace
  	constexpr Original<SetViewFn, SetCbv> setCbv;
  	constexpr Original<SetViewFn, SetSrv> setSrv;
  	constexpr Original<SetViewFn, SetUav> setUav;
@@ -19,7 +213,7 @@ index 9e55ef5..33c171c 100644
  	constexpr Original<BarrierFn, Barrier> barrier;
  
  	// What XeFG set on the list it records into, from Begin to End
-@@ -311,6 +312,217 @@ namespace
+@@ -311,6 +314,217 @@ namespace
  		return recording && recording->list == list ? recording : nullptr;
  	}
  
@@ -237,7 +431,7 @@ index 9e55ef5..33c171c 100644
  	// The port's kernels, buffers and repacked weights on one device
  	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
  	constexpr uint32_t UNetLayers = 12; // and of the U-Net
-@@ -1068,6 +1280,7 @@ namespace
+@@ -1068,6 +1282,7 @@ namespace
  	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
  	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -245,7 +439,7 @@ index 9e55ef5..33c171c 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1319,70 @@ namespace
+@@ -1106,9 +1321,70 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -316,7 +510,7 @@ index 9e55ef5..33c171c 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1397,10 @@ namespace
+@@ -1123,6 +1399,10 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -327,7 +521,7 @@ index 9e55ef5..33c171c 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1431,8 @@ namespace
+@@ -1153,6 +1433,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -336,7 +530,7 @@ index 9e55ef5..33c171c 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1450,7 @@ namespace
+@@ -1170,6 +1452,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -344,7 +538,7 @@ index 9e55ef5..33c171c 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1471,7 @@ namespace
+@@ -1190,6 +1473,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -352,7 +546,7 @@ index 9e55ef5..33c171c 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1499,7 @@ namespace
+@@ -1217,6 +1501,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -360,7 +554,7 @@ index 9e55ef5..33c171c 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1332,6 +1615,7 @@ namespace
+@@ -1332,6 +1617,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -368,7 +562,7 @@ index 9e55ef5..33c171c 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1640,7 @@ namespace
+@@ -1356,6 +1642,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -376,7 +570,7 @@ index 9e55ef5..33c171c 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,8 +1717,14 @@ namespace
+@@ -1432,8 +1719,14 @@ namespace
  
  		UavBarrier(list);
  
@@ -391,7 +585,7 @@ index 9e55ef5..33c171c 100644
  			const auto& d = UNetDefs[i];
  			const auto& v = variants[i];
  			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
-@@ -1522,6 +1813,8 @@ namespace
+@@ -1522,6 +1815,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -400,7 +594,7 @@ index 9e55ef5..33c171c 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +1920,8 @@ namespace
+@@ -1627,6 +1922,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -409,7 +603,7 @@ index 9e55ef5..33c171c 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2143,8 @@ namespace
+@@ -1848,6 +2145,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -418,15 +612,36 @@ index 9e55ef5..33c171c 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2259,7 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2261,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
 +	Profile::Pipeline(pso, size, hash);
++
++	// DLSSG_TO_XEFG_DUMP=1: every pipeline's blob (DXIL with its root signature) to xefg_shaders next to the dll, named
++	// as the profile names them
++	static const bool dump = []
++		{
++			char setting[8]{};
++			return GetEnvironmentVariableA("DLSSG_TO_XEFG_DUMP", setting, sizeof(setting)) && setting[0] == '1';
++		}();
++	if (dump)
++	{
++		const auto folder = ThisModulePath().parent_path() / L"xefg_shaders";
++		std::error_code error;
++		std::filesystem::create_directories(folder, error);
++		const auto file = folder / std::format(L"{}B_{:04x}_{:016x}.dxil", size, uint32_t(hash & 0xffff), hash);
++		if (!std::filesystem::exists(file, error))
++		{
++			std::ofstream out(file, std::ios::binary);
++			out.write(static_cast<const char*>(blob), std::streamsize(size));
++			Log::Info("Dump: {}B {:04x} -> xefg_shaders", size, uint32_t(hash & 0xffff));
++		}
++	}
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2194,6 +2492,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2194,6 +2515,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
  	recording = &r;
@@ -434,7 +649,7 @@ index 9e55ef5..33c171c 100644
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2539,6 @@ void NetworkPort::End()
+@@ -2240,5 +2562,6 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
