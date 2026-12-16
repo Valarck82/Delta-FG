@@ -285,6 +285,17 @@ Por bandas, el núcleo solo pierde en:
 - **El resto de FG31** (`directSurface`, `singleSurface`, `resolveCoveredBackground`, `resolveStationaryAppearance`, recuperación RGB): son arreglos por caso sobre el resultado, no cambian cómo se proyecta ni cómo se compone.
 - **FG29 "Silueta única":** tapa el síntoma. En X, el equivalente de base es la ocupación quieta con el candidato "mismo sitio de la pantalla" (puntos 5 y 8).
 
+## Fallos de Claude / no repetir (16-dic, prueba del usuario en el juego con X6)
+
+Vídeo del usuario: `Videocaptura de pantalla_20261215_234032.mp4`. Sus palabras: "no arreglaste nada, el borde lo sigo viendo, parece que depende el angulo en que pones la camara se ve más [...] pero la moto, la sombra y cuando la moto pasa por las lineas de transito se ven peor, y tambien el velocimetro de la moto se duplica".
+
+- **El banco dijo que mejoraba y el juego lo contradice.** Los puntos 16 y 17 (X5 y X6) mejoraban en tripletes, parejas y recortes del banco, pero en el juego:
+  - el marco de la esquina de abajo a la izquierda **sigue**, y se ve más según el ángulo de la cámara: `FLUJO_GEO` y la transición de 64 px (`RAMPA_ON`) **no lo arreglan**;
+  - **X6 empeora frente a X3 y a la Unificada**: la moto, su sombra, la moto al pasar por las líneas del suelo, y el velocímetro de la moto se duplica.
+- **No te fíes de los números del banco sin comprobarlo en el juego.** El banco reproduce la GPU en las ráfagas guardadas (punto 10), pero unas pocas ráfagas no representan lo que el usuario ve en movimiento. Toda mejora se valida con un vídeo del usuario antes de darla por buena.
+- **Errores de diagnóstico de Claude:** dijo que el marco era un desfase de 2–4 px de P (falso, punto 16), que la moto duplicada venía de la ocupación quieta (falso, punto 17) y luego dio el marco por arreglado con medidas del banco (el juego dice que no).
+- La causa del marco sigue sin aislar. Los puntos 16 y 17 quedan como "probado en el banco, rechazado en el juego". La versión de referencia para comparar sigue siendo X3 / la Unificada.
+
 ## 16. Marco azul de la esquina de abajo a la izquierda y desgarro de la cebra: flujo sobre geometría verificada y cambio brusco de lado (X5)
 
 - **Lo que ve el usuario:** en el juego, un marco transparente con la forma de la franja azul de la vista 1 (solo P) en la esquina de abajo a la izquierda (vídeo 215411, imagen `capturas_x/analisis/09_marco_azul_215411.jpg`).
