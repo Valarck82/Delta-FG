@@ -9,3 +9,4 @@ Variables de entorno (opciones de lanzamiento de Steam, antes de `%command%`):
 - `DLSSG_TO_XEFG_COARSE_REUSE=2..6`: red de flujo gruesa (1/64): la entrada y las 7 convoluciones de 224 canales solo 1 de cada N; su cabeza y la red de refinado corren en cada frame.
 
 Solo actúa con el "network port" activo (productos punto INT8 en RDNA2). Si XeFG cambia de textura de salida cada frame, la reutilización de la red gruesa se desactiva sola (lo dice el log).
+- `DLSSG_TO_XEFG_PROFILE=1`: mide con timestamps de GPU cada dispatch de cada evaluación de XeFG (los de Intel por tamaño y hash del shader o por capa de la red, y los del port por parte y orden) y escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada uno, en orden. Cada intervalo incluye las barreras y copias justo antes del dispatch.

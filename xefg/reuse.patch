@@ -1,5 +1,5 @@
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..0daef6d 100644
+index 9e55ef5..33c171c 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
 @@ -45,6 +45,7 @@
@@ -10,7 +10,242 @@ index 9e55ef5..0daef6d 100644
  #include <cstring>
  #include <deque>
  #include <format>
-@@ -1106,6 +1107,66 @@ namespace
+@@ -278,7 +279,7 @@ namespace
+ 	constexpr Original<SetViewFn, SetCbv> setCbv;
+ 	constexpr Original<SetViewFn, SetSrv> setSrv;
+ 	constexpr Original<SetViewFn, SetUav> setUav;
+-	constexpr Original<DispatchFn, Dispatch> dispatch;
++	constexpr Original<DispatchFn, Dispatch> dispatchRaw;
+ 	constexpr Original<BarrierFn, Barrier> barrier;
+ 
+ 	// What XeFG set on the list it records into, from Begin to End
+@@ -311,6 +312,217 @@ namespace
+ 		return recording && recording->list == list ? recording : nullptr;
+ 	}
+ 
++	// Per dispatch GPU times of XeFG's evaluations (DLSSG_TO_XEFG_PROFILE=1): a timestamp after every dispatch recorded
++	// between Begin and End, XeFG's own (by blob size and hash, or the network layer it is) and the port's (by part
++	// and order), and one at Begin. A timestamp is written once all work before it is done, so each interval is that
++	// dispatch with the barriers and copies just before it. Averages over the evaluations of about 10 s go to the log
++	namespace Profile
++	{
++		constexpr uint32_t Slots = 8, PerSlot = 512;
++
++		struct Stat
++		{
++			double sum = 0.0;
++			uint32_t count = 0;
++		};
++
++		struct Slot
++		{
++			bool pending = false;
++			std::vector<std::string> labels; // label of stamp i, i >= 1: the interval from stamp i - 1
++		};
++
++		bool read = false, on = false, failed = false;
++		ID3D12Device* device = nullptr;
++		ComPtr<ID3D12QueryHeap> heap;
++		ComPtr<ID3D12Resource> readback;
++		uint64_t frequency = 0;
++		Slot slots[Slots];
++		uint32_t next = 0;
++		ID3D12GraphicsCommandList* list = nullptr; // the evaluation being stamped, null: none
++		Slot* open = nullptr;
++		// Stats by order and label: "07 XeFG 4000B 1a2b" keeps the evaluation's sequence
++		std::map<std::string, Stat> stats;
++		uint32_t evaluations = 0;
++		double totalSum = 0.0;
++		std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
++		// XeFG's pipelines by blob size and hash, for the labels
++		std::unordered_map<ID3D12PipelineState*, std::pair<size_t, uint64_t>> blobs;
++		std::mutex blobLock;
++		thread_local const char* part = nullptr; // the port's part being recorded
++		thread_local uint32_t partDispatch = 0;
++
++		bool Enabled()
++		{
++			if (!read)
++			{
++				read = true;
++				char setting[8]{};
++				on = GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)) && setting[0] == '1';
++				if (on)
++					Log::Info("Profile: GPU time of every dispatch of XeFG's evaluations, averages every 10 s");
++			}
++			return on && !failed;
++		}
++
++		void Pipeline(ID3D12PipelineState* pso, size_t size, uint64_t hash)
++		{
++			std::scoped_lock guard(blobLock);
++			blobs[pso] = { size, hash };
++		}
++
++		std::string XeFGLabel(ID3D12PipelineState* pso, const Shader* shader)
++		{
++			if (shader)
++				return std::format("XeFG {}", LayerNames[int(shader->layer)]);
++			std::scoped_lock guard(blobLock);
++			const auto it = blobs.find(pso);
++			return it == blobs.end() ? std::string("XeFG ?") : std::format("XeFG {}B {:04x}", it->second.first,
++				uint32_t(it->second.second & 0xffff));
++		}
++
++		bool Create(ID3D12Device* d)
++		{
++			ComPtr<ID3D12CommandQueue> queue;
++			const D3D12_COMMAND_QUEUE_DESC queueDesc{ D3D12_COMMAND_LIST_TYPE_DIRECT };
++			const D3D12_QUERY_HEAP_DESC heapDesc{ D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Slots * PerSlot };
++			const D3D12_HEAP_PROPERTIES heapProperties{ D3D12_HEAP_TYPE_READBACK };
++			const D3D12_RESOURCE_DESC bufferDesc{ D3D12_RESOURCE_DIMENSION_BUFFER, 0, Slots * PerSlot * sizeof(uint64_t),
++				1, 1, 1, DXGI_FORMAT_UNKNOWN, { 1, 0 }, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE };
++			if (FAILED(d->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue))) ||
++				FAILED(queue->GetTimestampFrequency(&frequency)) || !frequency ||
++				FAILED(d->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&heap))) ||
++				FAILED(d->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE, &bufferDesc,
++					D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))))
++			{
++				Log::Warn("Profile: no timestamp queries on XeFG's device, nothing is measured");
++				heap.Reset();
++				readback.Reset();
++				return false;
++			}
++			device = d;
++			return true;
++		}
++
++		void Report()
++		{
++			Log::Info("Profile: {} evaluations, {:.3f} ms per evaluation in all (dispatches and what is between them)",
++				evaluations, totalSum / evaluations);
++			for (const auto& [label, stat] : stats)
++				if (stat.count * 2 >= evaluations)
++					Log::Info("Profile: {:>8.1f} us  {}{}", stat.sum * 1000.0 / stat.count, label,
++						stat.count != evaluations ? std::format("  (in {} of them)", stat.count) : std::string());
++			stats.clear();
++			evaluations = 0;
++			totalSum = 0.0;
++			since = std::chrono::steady_clock::now();
++		}
++
++		// The slot about to be reused was recorded Slots evaluations ago
++		void Collect(uint32_t index)
++		{
++			auto& slot = slots[index];
++			if (!slot.pending)
++				return;
++			slot.pending = false;
++			const uint32_t count = uint32_t(slot.labels.size());
++			const D3D12_RANGE range{ index * PerSlot * sizeof(uint64_t), (index * PerSlot + count) * sizeof(uint64_t) };
++			uint64_t* ticks = nullptr;
++			if (count < 2 || FAILED(readback->Map(0, &range, reinterpret_cast<void**>(&ticks))))
++				return;
++			std::vector<uint64_t> t(ticks + index * PerSlot, ticks + index * PerSlot + count);
++			const D3D12_RANGE nothing{};
++			readback->Unmap(0, &nothing);
++
++			if (!t.front() || t.back() <= t.front())
++				return;
++			const double toMs = 1000.0 / double(frequency);
++			if (double(t.back() - t.front()) * toMs > 1000.0)
++				return;
++			for (uint32_t i = 1; i < count; i++)
++			{
++				const double ms = t[i] >= t[i - 1] ? double(t[i] - t[i - 1]) * toMs : 0.0;
++				auto& stat = stats[std::format("{:03} {}", i, slot.labels[i])];
++				stat.sum += ms, stat.count++;
++			}
++			totalSum += double(t.back() - t.front()) * toMs;
++			evaluations++;
++			if (std::chrono::steady_clock::now() - since > std::chrono::seconds(10) && evaluations)
++				Report();
++		}
++
++		void Stamp(ID3D12GraphicsCommandList* l, std::string label)
++		{
++			if (!open || l != list || open->labels.size() >= PerSlot)
++				return;
++			const uint32_t index = uint32_t(open - slots) * PerSlot + uint32_t(open->labels.size());
++			l->EndQuery(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index);
++			open->labels.push_back(std::move(label));
++		}
++
++		void Begin(ID3D12GraphicsCommandList* l)
++		{
++			if (!Enabled() || !l)
++				return;
++			ComPtr<ID3D12Device> d;
++			if (FAILED(l->GetDevice(IID_PPV_ARGS(&d))))
++				return;
++			if (!heap || device != d.Get())
++			{
++				heap.Reset(), readback.Reset();
++				for (auto& slot : slots)
++					slot = {};
++				stats.clear(), evaluations = 0, totalSum = 0.0;
++				if (!Create(d.Get()))
++				{
++					failed = true;
++					return;
++				}
++			}
++			Collect(next);
++			open = &slots[next];
++			open->labels.clear();
++			list = l;
++			Stamp(l, "begin");
++		}
++
++		void End()
++		{
++			if (!open)
++				return;
++			Stamp(list, "end (after XeFG's last dispatch)");
++			const uint32_t index = uint32_t(open - slots);
++			list->ResolveQueryData(heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * PerSlot, UINT(open->labels.size()),
++				readback.Get(), index * PerSlot * sizeof(uint64_t));
++			open->pending = true;
++			open = nullptr;
++			list = nullptr;
++			next = (next + 1) % Slots;
++		}
++
++		// Names the port's dispatches of a part while it lives
++		struct Part
++		{
++			const char* previous;
++			Part(const char* name) : previous(part) { part = name, partDispatch = 0; }
++			~Part() { part = previous; }
++		};
++	} // namespace Profile
++
++	// Every dispatch the dll records goes through here: XeFG's own and the port's, stamped while profiled
++	thread_local std::string xefgLabel;
++	void dispatch(ID3D12GraphicsCommandList* list, UINT x, UINT y, UINT z)
++	{
++		dispatchRaw(list, x, y, z);
++		if (!Profile::open || list != Profile::list)
++			return;
++		if (Profile::part)
++			Profile::Stamp(list, std::format("port {} #{:02} ({}x{}x{})", Profile::part, Profile::partDispatch++, x, y, z));
++		else
++			Profile::Stamp(list, std::format("{} ({}x{}x{})", xefgLabel.empty() ? std::string("XeFG ?") : xefgLabel, x, y,
++				z));
++	}
++
+ 	// The port's kernels, buffers and repacked weights on one device
+ 	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
+ 	constexpr uint32_t UNetLayers = 12; // and of the U-Net
+@@ -1068,6 +1280,7 @@ namespace
+ 	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
+ 	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
+ 	{
++		Profile::Part profilePart("repack");
+ 		auto& part = port.coarse;
+ 		for (uint32_t i = 0; i < Layers; i++)
+ 		{
+@@ -1106,9 +1319,70 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -77,7 +312,11 @@ index 9e55ef5..0daef6d 100644
  	// The captured coarse net, the port's way. Failed: nothing recorded
  	Result RecordCoarse(Recording& r)
  	{
-@@ -1123,6 +1184,10 @@ namespace
++		Profile::Part profilePart("coarse");
+ 		// Before any descriptor offset: it sets the descriptor size
+ 		ComPtr<ID3D12Device> device;
+ 		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
+@@ -1123,6 +1397,10 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -88,7 +327,7 @@ index 9e55ef5..0daef6d 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1218,8 @@ namespace
+@@ -1153,6 +1431,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -97,7 +336,7 @@ index 9e55ef5..0daef6d 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1237,7 @@ namespace
+@@ -1170,6 +1450,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -105,7 +344,39 @@ index 9e55ef5..0daef6d 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1432,8 +1500,14 @@ namespace
+@@ -1190,6 +1471,7 @@ namespace
+ 	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
+ 	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
+ 	{
++		Profile::Part profilePart("repack");
+ 		auto& part = port.refine;
+ 		for (uint32_t i = 0; i < 8; i++)
+ 		{
+@@ -1217,6 +1499,7 @@ namespace
+ 	// The captured refinement net, the port's way. Failed: nothing recorded
+ 	Result RecordRefine(Recording& r)
+ 	{
++		Profile::Part profilePart("refine");
+ 		ComPtr<ID3D12Device> device;
+ 		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
+ 			return Result::Failed;
+@@ -1332,6 +1615,7 @@ namespace
+ 	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
+ 	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
+ 	{
++		Profile::Part profilePart("repack");
+ 		auto& part = port.unet;
+ 		for (uint32_t i = 0; i < UNetLayers; i++)
+ 		{
+@@ -1356,6 +1640,7 @@ namespace
+ 	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
+ 	Result RecordUNet(Recording& r)
+ 	{
++		Profile::Part profilePart("unet");
+ 		ComPtr<ID3D12Device> device;
+ 		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
+ 			return Result::Failed;
+@@ -1432,8 +1717,14 @@ namespace
  
  		UavBarrier(list);
  
@@ -120,3 +391,53 @@ index 9e55ef5..0daef6d 100644
  			const auto& d = UNetDefs[i];
  			const auto& v = variants[i];
  			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
+@@ -1522,6 +1813,8 @@ namespace
+ 		for (const auto& c : r.captured)
+ 		{
+ 			Apply(r.list, c.rootSignature, c.pso, c.args);
++			if (Profile::open)
++				xefgLabel = Profile::XeFGLabel(c.pso, c.shader) + " (XeFG's, replayed)";
+ 			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
+ 			UavBarrier(r.list);
+ 		}
+@@ -1627,6 +1920,8 @@ namespace
+ 		for (const auto& c : r.skipped)
+ 		{
+ 			Apply(r.list, c.rootSignature, c.pso, c.args);
++			if (Profile::open)
++				xefgLabel = Profile::XeFGLabel(c.pso, c.shader) + " (XeFG's, unshared)";
+ 			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
+ 			UavBarrier(r.list);
+ 		}
+@@ -1848,6 +2143,8 @@ namespace
+ 
+ 	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
+ 	{
++		if (Profile::open)
++			xefgLabel = Profile::XeFGLabel(r->pso, r->shader);
+ 		if (Shared(*r, x, y, z))
+ 			return;
+ 		Retime(*r);
+@@ -1962,6 +2259,7 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+ 		return;
+ 
+ 	const uint64_t hash = Fnv(blob, size);
++	Profile::Pipeline(pso, size, hash);
+ 
+ 	if (size == SplatSize && hash == SplatHash)
+ 	{
+@@ -2194,6 +2492,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+ 	static thread_local Recording r;
+ 	r = Recording{ list, path, time };
+ 	recording = &r;
++	Profile::Begin(list);
+ 
+ 	std::scoped_lock guard(lock);
+ 	if (time > 0.0f && !shareOff)
+@@ -2240,5 +2539,6 @@ void NetworkPort::End()
+ 		Replay(*recording);
+ 		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
+ 	}
++	Profile::End();
+ 	recording = nullptr;
+ }
