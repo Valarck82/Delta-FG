@@ -1,4 +1,4 @@
-# Hallazgos verificados (Delta FG X y X2, 15-dic)
+# Hallazgos verificados (Delta FG X, X2, X3, X5 y X6, 15 y 16-dic)
 
 Este archivo recoge solo lo que se ha comprobado con datos. Cada punto indica la captura, el píxel o la región, el número medido y cómo repetir la medida. Las hipótesis sin comprobar aparecen marcadas como **causa sin verificar**. Lo que resultó falso está en la última sección, para no repetirlo.
 
@@ -285,14 +285,61 @@ Por bandas, el núcleo solo pierde en:
 - **El resto de FG31** (`directSurface`, `singleSurface`, `resolveCoveredBackground`, `resolveStationaryAppearance`, recuperación RGB): son arreglos por caso sobre el resultado, no cambian cómo se proyecta ni cómo se compone.
 - **FG29 "Silueta única":** tapa el síntoma. En X, el equivalente de base es la ocupación quieta con el candidato "mismo sitio de la pantalla" (puntos 5 y 8).
 
+## 16. Marco azul de la esquina de abajo a la izquierda y desgarro de la cebra: flujo sobre geometría verificada y cambio brusco de lado (X5)
+
+- **Lo que ve el usuario:** en el juego, un marco transparente con la forma de la franja azul de la vista 1 (solo P) en la esquina de abajo a la izquierda (vídeo 215411, imagen `capturas_x/analisis/09_marco_azul_215411.jpg`).
+- **Corrección de un diagnóstico mío anterior (era falso):** dije que el lado de P llegaba 2 a 4 px tarde y que la profundidad de P de 17803 iba un 1,4 % desviada. En parejas reales del juego (5866_3, 5792_3, 5654_3, 31661_4) la profundidad de P casa con el modelo de cámara al 0,1–0,2 % y la ida y vuelta es exacta. Ese desfase lo crea el banco de tripletes al componer vectores; no está en el juego. Ver "Descartado".
+- **Causa 1 (medida en 31661_4):** donde las dos imágenes ven el suelo (ruta "las dos"), el flujo óptico (a media resolución) sustituía a la geometría de una superficie quieta verificada aunque se moviera casi igual: mediana 18 px de diferencia sobre |v| = 402 (4,5 %) en la raya amarilla; 13,9 px (14,5 %) en la banda de arriba de 17896. Casa P y C "mejor" solo porque cada imagen real tiene distinto desenfoque de movimiento. Rompe los bordes de lo pintado: raya amarilla cortada y trozos sueltos en el borde de la franja (imagen `capturas_x/analisis/12_esquina_31661_X3_vs_X5.jpg`).
+  - **Arreglo (`FLUJO_GEO`, solo en la ruta "las dos"):** en una superficie de mundo quieto verificada, si el flujo se mueve como la geometría (dentro de `VTOL`), manda la geometría. La luz que va con la pantalla sigue entrando por `matchLight` (va después en el código).
+  - Aplicarlo también donde solo un lado ve el punto empeoraba la pared borrosa de la vista lateral (17896 arriba 0,34 → 0,50 %): ahí el flujo sí acierta (punto 12). Por eso solo en "las dos".
+- **Causa 2:** en el borde de la franja, el paso de "las dos" a "solo uno" era brusco. P y C nunca coinciden del todo, así que un cambio brusco dibuja una línea.
+  - **Arreglo (`RAMPA_ON`, `RAMPA_BORDE 64`):** el peso de cada lado baja de forma continua en los 64 px junto al borde de la pantalla. **Ojo: el usuario puede verlo como un apaño.** Es una transición gradual con un ancho elegido a mano; en la verdad es neutra (±0,07 puntos). Si se quiere quitar, se puede probar `RAMPA_ON 0` con `FLUJO_GEO 1`.
+- **Verdad a 60 fps, X3 → X5 (media ×1023):** 17803 k2–k5 8,2/6,5/8,4/18,0 → 8,0/6,4/8,2/17,6; 17829 9,9/11,3/14,4/13,4 → 9,8/11,1/14,1/13,4; 17896 8,7/9,9/10,8/10,7 → 8,8/10,0/10,9/10,7; 17814 igual. Banda media: 17803 k2 0,29 → 0,12 %, k3 0,58 → 0,36 %; 17829 k4 1,26 → 1,04 %. Lo peor: subidas de hasta 0,07 puntos en la banda de arriba (17829 k5 2,82 → 2,89 %).
+- **Casos de ChatGPT con X5:** 31700 (izq 0, der 1, puntos 1, manga 628, manga2 314, pelo 127) idéntico a X3. Sombra de la moto vista desde atrás (17814, banda media 0,11/0,15/0,24/0,29 %) igual. Desgarro de la cebra de 31580 k1: zona con error > 0,15 del 2,86 % al 1,94 %; píxeles de flujo en la zona 10.518 → 391. Es el mismo mecanismo que la causa 1.
+- **Parejas a 30 fps (rotos):** X3 56.176, X5 57.510 (+2,4 %, sobre todo banda media). Pierde las mismas dos que X3 (5654 k6, 5676 k4). Recuerda que esta métrica premia que P y C coincidan, que es justo lo que el flujo forzaba.
+
+## 17. Moto duplicada "delante de sí misma", transparente: la imagen anterior proyectada en línea recta (X6)
+
+- **Lo que ve el usuario:** "como si la parte trasera y delantera de la moto se duplicaran delante de ella misma, pero solo de color transparente". Vídeo 224505, fotogramas 23–24 (`capturas_x/analisis/11_moto_duplicada_video_224505.jpg`), y ráfaga 44919 de `DeltaFGX3_nucleo` (en `capturas_x/DeltaFGX3_nucleo/`, 7 parejas seguidas, moto de lado).
+- **El banco reproduce el juego en esa ráfaga:** pareja 3, recorte de la moto: |GPU − CPU| mediana 0,0005, p99 0,025.
+- **Qué son los píxeles de la copia (medido píxel a píxel):** píxeles oscuros alrededor de las ruedas donde P(x) y C(x) son suelo. Son ruta "solo P" con superficie de P (tipo 2). Su origen en P es goma de la rueda (cercanía 0,0185–0,019, luminancia 0,03–0,13) llevada a t por 0,54 × (−vector anterior). Ejemplo: x1116 y1015, origen bp − x = (+14,2, +21,1), vector anterior allí (+26,5, +38,3).
+- **Causa:** para lo que no es mundo quieto, `forwardP` supone velocidad constante (−vector del fotograma anterior). La goma de una rueda que gira va en círculo; seguir la cuerda en línea recta la saca del círculo y la deja sobre el suelo, detrás de la rueda trasera y delante de la delantera. Lo mismo pasa si el objeto acelera o frena. Las ruedas en sí (ocupación quieta, blanco en la vista 1) están bien.
+- **Arreglo (`AVANCE_VERIF`, en `surfacesCP` y `splatCell`):** C sí mide qué hay en el sitio previsto. Si allí ve algo claramente más lejos que el punto (fuera de `ZREL`), el punto no puede estar allí (nada que esté detrás lo tapa): la previsión es falsa y P no proyecta ese punto. Lo dibujan la superficie de C y lo que ven las dos imágenes. Si C ve algo más cerca, el punto puede estar tapado y se queda. El mundo quieto (modelo de cámara) no cambia. No añade lecturas de memoria en la GPU (`zcf` ya se leía).
+- **Resultado (píxeles oscuros junto a la moto donde P y C son suelo; entre paréntesis, los de ruta "solo P"):**
+
+  | Pareja | X3 (juego) | X6 |
+  |---|---|---|
+  | 1 | 1.834 (1.226) | 727 (119) |
+  | 2 | 1.157 (630) | 633 (107) |
+  | 3 | 1.409 (503) | 1.072 (166) |
+  | 4 | 1.277 (1.026) | 376 (125) |
+  | 5 | 1.716 (656) | 1.184 (100) |
+  | 6 | 2.631 (1.776) | 1.103 (246) |
+
+  Imagen: `capturas_x/analisis/13_ruedas_44919_X3_vs_X6.jpg`.
+- **Lo que queda:** bajo el motor, entre las ruedas, la raya blanca sale rota en tiras (ruta "ninguno", 55–751 px por pareja, sin cambio). Ninguna de las dos imágenes ve ese suelo en su sitio: el suelo se mueve ~300 px por fotograma y las ruedas lo tapan en P y en C. Sin verificar si se puede hacer mejor.
+- **Regresiones de X6:** en marcha al escribir esto (31700, 31580, 31661, 16 tripletes, 30 pares). Si no aparecen aquí, están por medir.
+
+## 18. Coste en GPU de X3 frente a la Unificada
+
+| Pase | X3 (ms) | Unificada (ms) |
+|---|---|---|
+| Total | 8,45 | 4,90 |
+| Ajuste del modelo de cámara | 2,51 | 0,15 |
+| composeA | 3,50 | 2,05 |
+| Proyección | 1,12 | 0,15 |
+
+Todo es trabajo del núcleo; no hay pases añadidos como parche.
+
 ## Abierto (comprobado que pasa; causa sin aislar)
 
 - **31700 k4, en DeltaFGX2:**
   - Falta parte de la chaqueta negra. Sus celdas son de superficie de C (tipo 1). Está sin aislar.
   - Quedan manchas blancas pequeñas a la derecha del personaje. Salen igual con y sin la condición del punto 11; casi todas son flujo con los dos lados.
 - **Trazos finos oscuros en el contorno del personaje** (31700): quedan después del punto 11. Están sin aislar.
-- **31580 k1:** desgarro poligonal en la cebra, abajo a la izquierda. No es del contorno. Está sin aislar.
-- **Bordes dentados en los neumáticos.** Están sin aislar.
+- **31580 k1:** desgarro poligonal en la cebra: aislado y arreglado en X5 (punto 16).
+- **Bordes dentados en los neumáticos.** La parte de fuera de la rueda era la copia del punto 17 (arreglada en X6); el resto, sin aislar.
+- **Suelo bajo el motor** (punto 17): ruta "ninguno", raya blanca en tiras.
 - **5676 k4:** X sigue con más rotos arriba: 957 con DeltaFGX2_nucleo (992 el 15-dic), frente a 786 de la Unificada. Está sin aislar.
 - **Semáforo de 5676 k6 (dato medido):** el vector del juego (−66,8 px) casa con la imagen (error 20). El modelo de cámara con su profundidad predice −52,5 px (error 174), así que para el modelo el semáforo no es mundo quieto.
 - **5654 k6:** X pierde abajo: 1.606 con DeltaFGX2_nucleo (1.654 el 15-dic), frente a 960 de la Unificada; en el total ya gana. Está sin aislar.
@@ -303,3 +350,6 @@ Por bandas, el núcleo solo pierde en:
 - **"Medir el giro solo dentro de la misma superficie basta para quitar el eco" (falso).** Por sí solo no cambió 5676 k4/k6. La causa era la definición de ocupación quieta (punto 8). El giro medido así sí se usa, dentro de ese arreglo.
 - **"El ensanche de la proyección 2×2 explica las siluetas oscuras junto al personaje" (falso).** Al quitarlo con la malla (punto 13), las siluetas de 31700 siguen igual. Venían del flujo en las zonas que se destapan (punto 11).
 - **"`flags = 0` en la cabecera de la ráfaga quiere decir que la DLL del juego tiene apagada una pasada" (falso).** Las constantes de la cabecera se copian antes de poner `flags`, así que ese 0 no prueba nada. La GPU y el banco dan lo mismo (punto 10).
+- **"El marco azul es la franja de P llegando 2 a 4 px tarde; la profundidad de P de 17803 va un 1,4 % desviada" (falso).** Es un artefacto del banco de tripletes al componer vectores. En parejas reales, 0,1–0,2 % (punto 16).
+- **"La moto duplicada viene de la ocupación quieta, que mezcla P(x) y C(x) en el mismo sitio" (falso).** Las ruedas en ocupación quieta salen bien; la copia es la superficie de P fuera de la rueda (punto 17).
+- **Catmull-Rom en las muestras finales y suavizado bilineal del vector ganador (X4) (sin efecto o peor).** Más nitidez, pero la verdad empeora en todos los tripletes (media +0,1 a +0,3; banda de abajo hasta +0,25 puntos).
