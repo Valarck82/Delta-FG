@@ -1,0 +1,106 @@
+diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
+index 9e55ef5..ea480ef 100644
+--- a/src/NetworkPort.cpp
++++ b/src/NetworkPort.cpp
+@@ -45,6 +45,7 @@
+ #include <atomic>
+ #include <chrono>
+ #include <condition_variable>
++#include <cstdlib>
+ #include <cstring>
+ #include <deque>
+ #include <format>
+@@ -1106,6 +1107,66 @@ namespace
+ 	// NotReady: kernels are still being created, nothing recorded
+ 	enum class Result { Failed, NotReady, Done };
+ 
++	// Controlled-loss reuse between evaluations (DeepReuse): a part, or the U-Net's deep layers, runs on one call of
++	// every 2 or 4 and the others keep what it wrote last. The key is what has to stay the same for that output to be
++	// there and fit: sizes, and for a part XeFG's output descriptor (the U-Net's deep tensors are the port's own). A new key runs it in full again, so a resize, or XeFG writing
++	// a part's output to another texture each frame, never reads a stale or foreign buffer
++	struct Reuse
++	{
++		const char* name;
++		const char* variable;
++		bool read = false;
++		uint32_t every = 1, calls = 0, changes = 0;
++		uint64_t key = 0;
++		bool full = false;
++
++		bool Due(uint64_t now)
++		{
++			if (!read)
++			{
++				read = true;
++				char setting[8]{};
++				if (GetEnvironmentVariableA(variable, setting, sizeof(setting)))
++				{
++					const int n = atoi(setting);
++					every = n == 2 || n == 3 || n == 4 ? uint32_t(n) : 1;
++				}
++				Log::Info("Reuse: {} runs on 1 of every {} evaluations", name, every);
++			}
++			if (every <= 1)
++				return false;
++
++			if (!full || key != now)
++			{
++				if (full && ++changes == 64)
++					Log::Info("Reuse: {} keeps changing its buffers, it runs every time", name);
++				full = true, key = now, calls = 0;
++				return false;
++			}
++			calls = (calls + 1) % every;
++			return calls != 0;
++		}
++	};
++
++	// DLSSG_TO_XEFG_DEEP_REUSE: the U-Net's deep layers, DLSSG_TO_XEFG_DEEP_FROM (2 to 5, 3 by default) to 6
++	Reuse deepReuse{ "the fusion U-Net's deep layers", "DLSSG_TO_XEFG_DEEP_REUSE" };
++	// DLSSG_TO_XEFG_COARSE_REUSE: the whole coarse flow net (its 1/64 flows, which the refinement net corrects)
++	Reuse coarseReuse{ "the coarse flow net", "DLSSG_TO_XEFG_COARSE_REUSE" };
++	constexpr uint32_t DeepLast = 6;
++
++	uint32_t DeepFrom()
++	{
++		static const uint32_t from = []
++			{
++				char setting[8]{};
++				const int n = GetEnvironmentVariableA("DLSSG_TO_XEFG_DEEP_FROM", setting, sizeof(setting)) ? atoi(setting) : 3;
++				return n >= 2 && n <= 5 ? uint32_t(n) : 3u;
++			}();
++		return from;
++	}
++
++	uint64_t Mix(uint64_t a, uint64_t b) { return (a ^ b) * 0x100000001b3ull + (a >> 29); }
++
+ 	// The captured coarse net, the port's way. Failed: nothing recorded
+ 	Result RecordCoarse(Recording& r)
+ 	{
+@@ -1121,6 +1182,11 @@ namespace
+ 		if (!AllConstants(c, k, { 12, 11, 11, 11, 11, 11, 11, 11, 9 }) || !features.ptr || !flow.ptr)
+ 			return Result::Failed;
+ 
++		// Left out: XeFG's flow texture still holds the last run's flows (same descriptor, same sizes)
++		if (Repacked(port.coarse, r.path) && coarseReuse.Due(Mix(flow.ptr,
++			Mix(c[0].groups[0], c[0].groups[1]))))
++			return Result::Done;
++
+ 		const auto& k0 = *k[0];
+ 		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
+ 		const int sizeClass = CoarseSizeClass(w1);
+@@ -1432,8 +1498,14 @@ namespace
+ 
+ 		UavBarrier(list);
+ 
++		// The deep layers' last output t[6] stays, the up layers after it take this call's skips
++		const uint32_t from = DeepFrom();
++		const bool reuse = deepReuse.Due(Mix(Mix(W, H), uint64_t(dot)));
++
+ 		for (uint32_t i = 0; i < UNetLayers; i++)
+ 		{
++			if (reuse && i >= from && i <= DeepLast)
++				continue;
+ 			const auto& d = UNetDefs[i];
+ 			const auto& v = variants[i];
+ 			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;

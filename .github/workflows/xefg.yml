@@ -1,0 +1,49 @@
+# Builds dlssg-to-xefg (upstream commit below) with xefg/reuse.patch applied, on every push of this branch.
+# The dll is uploaded as the run's artifact, laid out as OptiScaler's custom\dlssg-to-xefg\dlssg folder
+name: dlssg-to-xefg reuse
+
+on:
+  push:
+    paths: ['xefg/**', '.github/workflows/xefg.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: delta
+
+      - uses: actions/checkout@v4
+        with:
+          repository: FakeMichau/dlssg-to-xefg
+          ref: cd12f3a141b4114bc72c5e673b0e214d3e2ff1a7
+          path: up
+          submodules: true
+
+      - name: dxil-spirv dependencies
+        run: git -C up/third_party/dxil-spirv submodule update --init third_party/spirv-headers subprojects/dxbc-spirv
+
+      - name: Apply patch
+        working-directory: up
+        run: git apply --whitespace=nowarn ../delta/xefg/reuse.patch
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build
+        working-directory: up
+        run: msbuild dlssg-to-xefg.sln -p:Configuration=Release -p:Platform=x64 -m
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $plugin = "package\custom\dlssg-to-xefg"
+          New-Item -ItemType Directory -Force "$plugin\dlssg" | Out-Null
+          Copy-Item up\bin\Release\dlssg_to_xefg_intel_is_better.dll "$plugin\dlssg"
+          Copy-Item up\LICENSE $plugin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dlssg-to-xefg-reuse
+          path: package
