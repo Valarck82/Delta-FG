@@ -4,8 +4,8 @@ Parche sobre dlssg-to-xefg (FakeMichau, GPLv3), commit `cd12f3a`. El workflow `.
 
 Variables de entorno (opciones de lanzamiento de Steam, antes de `%command%`):
 
-- `DLSSG_TO_XEFG_DEEP_REUSE=2|3|4`: capas profundas de la U-Net de fusión (por defecto de la 3 a la 6) solo 1 de cada N llamadas; el resto reutiliza su última salida.
+- `DLSSG_TO_XEFG_DEEP_REUSE=2..6`: capas profundas de la U-Net de fusión (por defecto de la 3 a la 6) solo 1 de cada N llamadas; el resto reutiliza su última salida.
 - `DLSSG_TO_XEFG_DEEP_FROM=2..5`: primera capa reutilizada (2 = más ahorro, más pérdida).
-- `DLSSG_TO_XEFG_COARSE_REUSE=2|3|4`: red de flujo gruesa (1/64) solo 1 de cada N; la red de refinado sigue corrigiendo cada frame.
+- `DLSSG_TO_XEFG_COARSE_REUSE=2..6`: red de flujo gruesa (1/64): la entrada y las 7 convoluciones de 224 canales solo 1 de cada N; su cabeza y la red de refinado corren en cada frame.
 
 Solo actúa con el "network port" activo (productos punto INT8 en RDNA2). Si XeFG cambia de textura de salida cada frame, la reutilización de la red gruesa se desactiva sola (lo dice el log).

@@ -1,5 +1,5 @@
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..ea480ef 100644
+index 9e55ef5..0daef6d 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
 @@ -45,6 +45,7 @@
@@ -15,7 +15,7 @@ index 9e55ef5..ea480ef 100644
  	enum class Result { Failed, NotReady, Done };
  
 +	// Controlled-loss reuse between evaluations (DeepReuse): a part, or the U-Net's deep layers, runs on one call of
-+	// every 2 or 4 and the others keep what it wrote last. The key is what has to stay the same for that output to be
++	// every 2 to 6 and the others keep what it wrote last. The key is what has to stay the same for that output to be
 +	// there and fit: sizes, and for a part XeFG's output descriptor (the U-Net's deep tensors are the port's own). A new key runs it in full again, so a resize, or XeFG writing
 +	// a part's output to another texture each frame, never reads a stale or foreign buffer
 +	struct Reuse
@@ -36,7 +36,7 @@ index 9e55ef5..ea480ef 100644
 +				if (GetEnvironmentVariableA(variable, setting, sizeof(setting)))
 +				{
 +					const int n = atoi(setting);
-+					every = n == 2 || n == 3 || n == 4 ? uint32_t(n) : 1;
++					every = n >= 2 && n <= 6 ? uint32_t(n) : 1;
 +				}
 +				Log::Info("Reuse: {} runs on 1 of every {} evaluations", name, every);
 +			}
@@ -57,7 +57,7 @@ index 9e55ef5..ea480ef 100644
 +
 +	// DLSSG_TO_XEFG_DEEP_REUSE: the U-Net's deep layers, DLSSG_TO_XEFG_DEEP_FROM (2 to 5, 3 by default) to 6
 +	Reuse deepReuse{ "the fusion U-Net's deep layers", "DLSSG_TO_XEFG_DEEP_REUSE" };
-+	// DLSSG_TO_XEFG_COARSE_REUSE: the whole coarse flow net (its 1/64 flows, which the refinement net corrects)
++	// DLSSG_TO_XEFG_COARSE_REUSE: the coarse flow net but its head (its 1/64 flows, which the refinement net corrects)
 +	Reuse coarseReuse{ "the coarse flow net", "DLSSG_TO_XEFG_COARSE_REUSE" };
 +	constexpr uint32_t DeepLast = 6;
 +
@@ -77,19 +77,35 @@ index 9e55ef5..ea480ef 100644
  	// The captured coarse net, the port's way. Failed: nothing recorded
  	Result RecordCoarse(Recording& r)
  	{
-@@ -1121,6 +1182,11 @@ namespace
- 		if (!AllConstants(c, k, { 12, 11, 11, 11, 11, 11, 11, 11, 9 }) || !features.ptr || !flow.ptr)
- 			return Result::Failed;
+@@ -1123,6 +1184,10 @@ namespace
  
-+		// Left out: XeFG's flow texture still holds the last run's flows (same descriptor, same sizes)
-+		if (Repacked(port.coarse, r.path) && coarseReuse.Due(Mix(flow.ptr,
-+			Mix(c[0].groups[0], c[0].groups[1]))))
-+			return Result::Done;
-+
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
++		// Reused: the stem and the 3x3 convs are left out, the head runs on their last outputs t[7] and t[1] (the
++		// port's own buffers) into this evaluation's flow buffer, which XeFG alternates between frames
++		const bool reuse = Repacked(port.coarse, r.path) && port.coarse.tensors[7].width == w1 &&
++			port.coarse.tensors[7].height == h1 && coarseReuse.Due(Mix(Mix(w0, h0), Mix(w1, h1)));
  		const int sizeClass = CoarseSizeClass(w1);
-@@ -1432,8 +1498,14 @@ namespace
+ 		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
+ 		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
+@@ -1153,6 +1218,8 @@ namespace
+ 
+ 		UavBarrier(list);
+ 
++		if (!reuse)
++		{
+ 		// 6468: features + t -> 128 channels
+ 		Use(list, K(PortCoarseIn));
+ 		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
+@@ -1170,6 +1237,7 @@ namespace
+ 			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
+ 				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
+ 				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
++		}
+ 
+ 		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
+ 		const auto& kh = *k[8];
+@@ -1432,8 +1500,14 @@ namespace
  
  		UavBarrier(list);
  
