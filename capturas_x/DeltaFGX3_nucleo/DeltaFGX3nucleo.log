@@ -1,0 +1,1153 @@
+[+0ms] DeltaFGX3nucleo (experimental: superficies del juego llevadas a t con perspectiva, modelo de camara rigida, visibilidad por profundidad y vector) Init
+[+361ms] CreateFeature: feature=1 pipeline ready
+[+362ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+362ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+363ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+364ms] feature=1 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+364ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+364ms] feature=1 mode=2x (busqueda una vez por pareja)
+[+395ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.882 piramide+census=0.342 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.197 pruebas+confianza=0.002 composeA=1.451 composeB=0.001
+[+395ms] gpuMs frame=1 fase=1/1 copiarEntradas=2.357 busqueda=1.228 pintar=1.655 copiarSalida=2.491 total=7.730
+[+445ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.153 piramide+census=0.082 busqueda=0.266 perspectiva=2.289 transporte=0.000 limpieza=0.048 ocupacionZV=1.034 relleno=0.097 genVec=0.095 pruebas+confianza=0.000 composeA=4.197 composeB=0.001
+[+445ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.351 busqueda=2.789 pintar=5.472 copiarSalida=0.260 total=8.873
+[+1024ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.146 piramide+census=0.075 busqueda=0.266 perspectiva=2.678 transporte=0.000 limpieza=0.056 ocupacionZV=1.443 relleno=0.113 genVec=0.203 pruebas+confianza=0.000 composeA=4.056 composeB=0.000
+[+1024ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.236 busqueda=3.166 pintar=5.872 copiarSalida=0.281 total=9.556
+[+1642ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.161 piramide+census=0.092 busqueda=0.301 perspectiva=2.664 transporte=0.000 limpieza=0.054 ocupacionZV=1.122 relleno=0.107 genVec=0.137 pruebas+confianza=0.000 composeA=3.637 composeB=0.001
+[+1642ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.253 busqueda=3.218 pintar=5.059 copiarSalida=0.256 total=8.786
+[+2263ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.165 piramide+census=0.090 busqueda=0.310 perspectiva=2.772 transporte=0.000 limpieza=0.054 ocupacionZV=1.236 relleno=0.107 genVec=0.162 pruebas+confianza=0.000 composeA=3.729 composeB=0.001
+[+2263ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.306 busqueda=3.337 pintar=5.289 copiarSalida=0.270 total=9.202
+[+2906ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.168 piramide+census=0.100 busqueda=0.349 perspectiva=3.111 transporte=0.000 limpieza=0.054 ocupacionZV=1.353 relleno=0.113 genVec=0.169 pruebas+confianza=0.000 composeA=4.102 composeB=0.001
+[+2906ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.267 busqueda=3.729 pintar=5.791 copiarSalida=0.274 total=10.061
+[+3583ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.166 piramide+census=0.090 busqueda=0.319 perspectiva=2.905 transporte=0.000 limpieza=0.052 ocupacionZV=1.364 relleno=0.112 genVec=0.170 pruebas+confianza=0.000 composeA=3.806 composeB=0.000
+[+3583ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.254 busqueda=3.481 pintar=5.505 copiarSalida=0.263 total=9.502
+[+4302ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.163 piramide+census=0.090 busqueda=0.315 perspectiva=2.839 transporte=0.000 limpieza=0.053 ocupacionZV=1.274 relleno=0.107 genVec=0.167 pruebas+confianza=0.000 composeA=3.641 composeB=0.001
+[+4303ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.262 busqueda=3.407 pintar=5.242 copiarSalida=0.255 total=9.166
+[+4973ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.164 piramide+census=0.088 busqueda=0.303 perspectiva=2.734 transporte=0.000 limpieza=0.051 ocupacionZV=1.222 relleno=0.110 genVec=0.155 pruebas+confianza=0.000 composeA=3.663 composeB=0.001
+[+4973ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.249 busqueda=3.289 pintar=5.202 copiarSalida=0.264 total=9.004
+[+5632ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.163 piramide+census=0.090 busqueda=0.331 perspectiva=2.930 transporte=0.000 limpieza=0.055 ocupacionZV=1.353 relleno=0.116 genVec=0.164 pruebas+confianza=0.000 composeA=3.779 composeB=0.001
+[+5632ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.272 busqueda=3.515 pintar=5.466 copiarSalida=0.262 total=9.515
+[+5632ms] media gpuMs: fase con busqueda (n=10) entradas=0.481 busqueda=3.116 pintar=5.055 salida=0.487 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+5632ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.233 piramide+census=0.114 busqueda=0.276 perspectiva=2.492 transporte=0.001 limpieza=0.048 ocupacionZV=1.140 relleno=0.098 genVec=0.162 pruebas+confianza=0.000 composeA=3.606 composeB=0.001
+[+6276ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.155 piramide+census=0.085 busqueda=0.293 perspectiva=2.564 transporte=0.000 limpieza=0.053 ocupacionZV=1.069 relleno=0.101 genVec=0.140 pruebas+confianza=0.000 composeA=3.837 composeB=0.001
+[+6276ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.296 busqueda=3.098 pintar=5.202 copiarSalida=0.258 total=8.854
+[+6997ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.166 piramide+census=0.085 busqueda=0.312 perspectiva=2.841 transporte=0.000 limpieza=0.056 ocupacionZV=1.303 relleno=0.109 genVec=0.173 pruebas+confianza=0.000 composeA=3.896 composeB=0.001
+[+6997ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.307 busqueda=3.404 pintar=5.538 copiarSalida=0.266 total=9.515
+[+7703ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.171 piramide+census=0.088 busqueda=0.304 perspectiva=2.755 transporte=0.000 limpieza=0.050 ocupacionZV=1.195 relleno=0.104 genVec=0.129 pruebas+confianza=0.000 composeA=3.915 composeB=0.001
+[+7704ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.320 busqueda=3.319 pintar=5.393 copiarSalida=0.263 total=9.295
+[+8394ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.163 piramide+census=0.094 busqueda=0.310 perspectiva=2.865 transporte=0.000 limpieza=0.052 ocupacionZV=1.210 relleno=0.106 genVec=0.117 pruebas+confianza=0.000 composeA=4.363 composeB=0.001
+[+8394ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.259 busqueda=3.433 pintar=5.849 copiarSalida=0.271 total=9.812
+[+9145ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.180 piramide+census=0.091 busqueda=0.336 perspectiva=2.962 transporte=0.000 limpieza=0.054 ocupacionZV=1.226 relleno=0.109 genVec=0.133 pruebas+confianza=0.000 composeA=4.636 composeB=0.001
+[+9145ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.295 busqueda=3.569 pintar=6.160 copiarSalida=0.263 total=10.287
+[+10136ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.155 piramide+census=0.066 busqueda=0.251 perspectiva=2.280 transporte=0.000 limpieza=0.047 ocupacionZV=0.946 relleno=0.097 genVec=0.105 pruebas+confianza=0.000 composeA=3.741 composeB=0.001
+[+10136ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.395 busqueda=2.752 pintar=4.936 copiarSalida=0.240 total=8.323
+[+10854ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.138 piramide+census=0.074 busqueda=0.252 perspectiva=2.268 transporte=0.000 limpieza=0.040 ocupacionZV=0.955 relleno=0.099 genVec=0.097 pruebas+confianza=0.000 composeA=3.724 composeB=0.001
+[+10854ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.270 busqueda=2.732 pintar=4.916 copiarSalida=0.244 total=8.162
+[+11514ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.142 piramide+census=0.077 busqueda=0.270 perspectiva=2.288 transporte=0.000 limpieza=0.041 ocupacionZV=1.031 relleno=0.096 genVec=0.151 pruebas+confianza=0.000 composeA=3.200 composeB=0.001
+[+11514ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.338 busqueda=2.777 pintar=4.519 copiarSalida=0.248 total=7.883
+[+12148ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.142 piramide+census=0.075 busqueda=0.260 perspectiva=2.246 transporte=0.000 limpieza=0.041 ocupacionZV=0.963 relleno=0.079 genVec=0.118 pruebas+confianza=0.000 composeA=3.290 composeB=0.001
+[+12149ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.268 busqueda=2.724 pintar=4.491 copiarSalida=0.222 total=7.706
+[+12777ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.144 piramide+census=0.080 busqueda=0.265 perspectiva=2.255 transporte=0.000 limpieza=0.042 ocupacionZV=0.975 relleno=0.076 genVec=0.116 pruebas+confianza=0.000 composeA=3.199 composeB=0.001
+[+12777ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.278 busqueda=2.745 pintar=4.410 copiarSalida=0.221 total=7.654
+[+12777ms] media gpuMs: fase con busqueda (n=20) entradas=0.392 busqueda=3.086 pintar=5.098 salida=0.369 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+12777ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.194 piramide+census=0.098 busqueda=0.281 perspectiva=2.512 transporte=0.000 limpieza=0.048 ocupacionZV=1.114 relleno=0.098 genVec=0.145 pruebas+confianza=0.000 composeA=3.693 composeB=0.001
+[+13452ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.123 piramide+census=0.085 busqueda=0.265 perspectiva=2.270 transporte=0.000 limpieza=0.046 ocupacionZV=0.981 relleno=0.100 genVec=0.119 pruebas+confianza=0.000 composeA=3.380 composeB=0.001
+[+13452ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.311 busqueda=2.743 pintar=4.627 copiarSalida=0.245 total=7.927
+[+14076ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.145 piramide+census=0.081 busqueda=0.259 perspectiva=2.258 transporte=0.000 limpieza=0.051 ocupacionZV=1.037 relleno=0.092 genVec=0.171 pruebas+confianza=0.000 composeA=3.172 composeB=0.001
+[+14076ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.263 busqueda=2.743 pintar=4.525 copiarSalida=0.242 total=7.773
+[+14724ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.171 piramide+census=0.100 busqueda=0.269 perspectiva=2.756 transporte=0.000 limpieza=0.053 ocupacionZV=1.163 relleno=0.103 genVec=0.158 pruebas+confianza=0.000 composeA=3.638 composeB=0.001
+[+14724ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.318 busqueda=3.296 pintar=5.116 copiarSalida=0.263 total=8.993
+[+15349ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.140 piramide+census=0.080 busqueda=0.265 perspectiva=2.267 transporte=0.000 limpieza=0.048 ocupacionZV=1.009 relleno=0.089 genVec=0.130 pruebas+confianza=0.000 composeA=3.385 composeB=0.001
+[+15349ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.267 busqueda=2.753 pintar=4.662 copiarSalida=0.244 total=7.926
+[+15950ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.136 piramide+census=0.064 busqueda=0.250 perspectiva=2.276 transporte=0.000 limpieza=0.052 ocupacionZV=1.008 relleno=0.100 genVec=0.143 pruebas+confianza=0.000 composeA=3.453 composeB=0.001
+[+15950ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.327 busqueda=2.726 pintar=4.757 copiarSalida=0.246 total=8.056
+[+16589ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.140 piramide+census=0.079 busqueda=0.259 perspectiva=2.280 transporte=0.000 limpieza=0.048 ocupacionZV=1.011 relleno=0.098 genVec=0.132 pruebas+confianza=0.000 composeA=3.372 composeB=0.001
+[+16590ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.273 busqueda=2.759 pintar=4.663 copiarSalida=0.252 total=7.947
+[+17228ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.149 piramide+census=0.079 busqueda=0.262 perspectiva=2.286 transporte=0.000 limpieza=0.050 ocupacionZV=1.025 relleno=0.095 genVec=0.141 pruebas+confianza=0.000 composeA=3.390 composeB=0.001
+[+17229ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.262 busqueda=2.776 pintar=4.702 copiarSalida=0.249 total=7.988
+[+18011ms] gpuMs detalle frame=806 fase=1/1 medio+pasobajo=0.148 piramide+census=0.083 busqueda=0.270 perspectiva=2.359 transporte=0.000 limpieza=0.048 ocupacionZV=1.031 relleno=0.098 genVec=0.143 pruebas+confianza=0.000 composeA=3.394 composeB=0.001
+[+18011ms] gpuMs frame=806 fase=1/1 copiarEntradas=0.237 busqueda=2.860 pintar=4.714 copiarSalida=0.249 total=8.061
+[+18703ms] gpuMs detalle frame=837 fase=1/1 medio+pasobajo=0.142 piramide+census=0.076 busqueda=0.254 perspectiva=2.261 transporte=0.000 limpieza=0.047 ocupacionZV=1.018 relleno=0.100 genVec=0.158 pruebas+confianza=0.000 composeA=3.281 composeB=0.001
+[+18703ms] gpuMs frame=837 fase=1/1 copiarEntradas=0.269 busqueda=2.733 pintar=4.605 copiarSalida=0.244 total=7.851
+[+19337ms] gpuMs detalle frame=868 fase=1/1 medio+pasobajo=0.153 piramide+census=0.075 busqueda=0.260 perspectiva=2.297 transporte=0.000 limpieza=0.046 ocupacionZV=1.026 relleno=0.098 genVec=0.138 pruebas+confianza=0.000 composeA=3.332 composeB=0.001
+[+19338ms] gpuMs frame=868 fase=1/1 copiarEntradas=0.297 busqueda=2.784 pintar=4.640 copiarSalida=0.249 total=7.971
+[+19338ms] media gpuMs: fase con busqueda (n=30) entradas=0.355 busqueda=2.996 pintar=4.966 salida=0.329 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+19338ms] media detalle (fase con busqueda, n=30): medio+pasobajo=0.178 piramide+census=0.092 busqueda=0.274 perspectiva=2.452 transporte=0.000 limpieza=0.048 ocupacionZV=1.086 relleno=0.098 genVec=0.144 pruebas+confianza=0.000 composeA=3.589 composeB=0.001
+[+20055ms] gpuMs detalle frame=899 fase=1/1 medio+pasobajo=0.144 piramide+census=0.078 busqueda=0.261 perspectiva=2.283 transporte=0.000 limpieza=0.047 ocupacionZV=1.036 relleno=0.095 genVec=0.168 pruebas+confianza=0.000 composeA=3.414 composeB=0.001
+[+20060ms] gpuMs frame=899 fase=1/1 copiarEntradas=0.238 busqueda=2.765 pintar=4.760 copiarSalida=0.256 total=8.020
+[+20774ms] gpuMs detalle frame=930 fase=1/1 medio+pasobajo=0.137 piramide+census=0.075 busqueda=0.269 perspectiva=2.296 transporte=0.000 limpieza=0.048 ocupacionZV=1.016 relleno=0.094 genVec=0.146 pruebas+confianza=0.000 composeA=3.332 composeB=0.001
+[+20775ms] gpuMs frame=930 fase=1/1 copiarEntradas=0.307 busqueda=2.777 pintar=4.637 copiarSalida=0.241 total=7.961
+[+21805ms] gpuMs detalle frame=961 fase=1/1 medio+pasobajo=0.177 piramide+census=0.093 busqueda=0.329 perspectiva=2.863 transporte=0.000 limpieza=0.054 ocupacionZV=1.276 relleno=0.108 genVec=0.203 pruebas+confianza=0.000 composeA=4.078 composeB=0.001
+[+21805ms] gpuMs frame=961 fase=1/1 copiarEntradas=0.427 busqueda=3.464 pintar=5.720 copiarSalida=0.274 total=9.886
+[+22665ms] gpuMs detalle frame=992 fase=1/1 medio+pasobajo=0.336 piramide+census=0.183 busqueda=0.649 perspectiva=6.167 transporte=0.001 limpieza=0.100 ocupacionZV=2.260 relleno=0.182 genVec=0.333 pruebas+confianza=0.001 composeA=6.024 composeB=0.001
+[+22665ms] gpuMs frame=992 fase=1/1 copiarEntradas=0.550 busqueda=7.336 pintar=8.901 copiarSalida=0.379 total=17.166
+[+23590ms] gpuMs detalle frame=1023 fase=1/1 medio+pasobajo=0.143 piramide+census=0.079 busqueda=0.264 perspectiva=2.299 transporte=0.000 limpieza=0.048 ocupacionZV=1.062 relleno=0.094 genVec=0.146 pruebas+confianza=0.000 composeA=3.294 composeB=0.001
+[+23591ms] gpuMs frame=1023 fase=1/1 copiarEntradas=0.272 busqueda=2.786 pintar=4.645 copiarSalida=0.259 total=7.962
+[+24350ms] gpuMs detalle frame=1054 fase=1/1 medio+pasobajo=0.133 piramide+census=0.084 busqueda=0.268 perspectiva=2.336 transporte=0.000 limpieza=0.044 ocupacionZV=1.082 relleno=0.087 genVec=0.178 pruebas+confianza=0.000 composeA=3.379 composeB=0.001
+[+24351ms] gpuMs frame=1054 fase=1/1 copiarEntradas=0.244 busqueda=2.821 pintar=4.772 copiarSalida=0.249 total=8.086
+[+25204ms] gpuMs detalle frame=1085 fase=1/1 medio+pasobajo=0.149 piramide+census=0.083 busqueda=0.263 perspectiva=2.278 transporte=0.000 limpieza=0.047 ocupacionZV=1.057 relleno=0.098 genVec=0.163 pruebas+confianza=0.000 composeA=3.247 composeB=0.001
+[+25204ms] gpuMs frame=1085 fase=1/1 copiarEntradas=0.266 busqueda=2.774 pintar=4.612 copiarSalida=0.256 total=7.908
+[+25963ms] gpuMs detalle frame=1116 fase=1/1 medio+pasobajo=0.147 piramide+census=0.092 busqueda=0.272 perspectiva=2.440 transporte=0.000 limpieza=0.050 ocupacionZV=1.125 relleno=0.102 genVec=0.175 pruebas+confianza=0.000 composeA=3.450 composeB=0.001
+[+25963ms] gpuMs frame=1116 fase=1/1 copiarEntradas=0.244 busqueda=2.951 pintar=4.902 copiarSalida=0.265 total=8.362
+[+26644ms] gpuMs detalle frame=1147 fase=1/1 medio+pasobajo=0.155 piramide+census=0.075 busqueda=0.257 perspectiva=2.315 transporte=0.000 limpieza=0.048 ocupacionZV=1.054 relleno=0.097 genVec=0.161 pruebas+confianza=0.000 composeA=3.279 composeB=0.001
+[+26645ms] gpuMs frame=1147 fase=1/1 copiarEntradas=0.320 busqueda=2.804 pintar=4.639 copiarSalida=0.263 total=8.026
+[+27383ms] gpuMs detalle frame=1178 fase=1/1 medio+pasobajo=0.140 piramide+census=0.072 busqueda=0.254 perspectiva=2.287 transporte=0.000 limpieza=0.046 ocupacionZV=1.044 relleno=0.087 genVec=0.120 pruebas+confianza=0.000 composeA=3.249 composeB=0.001
+[+27383ms] gpuMs frame=1178 fase=1/1 copiarEntradas=0.240 busqueda=2.753 pintar=4.548 copiarSalida=0.262 total=7.803
+[+27383ms] media gpuMs: fase con busqueda (n=40) entradas=0.344 busqueda=3.078 pintar=5.028 salida=0.314 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+27383ms] media detalle (fase con busqueda, n=40): medio+pasobajo=0.175 piramide+census=0.092 busqueda=0.283 perspectiva=2.528 transporte=0.000 limpieza=0.049 ocupacionZV=1.115 relleno=0.099 genVec=0.153 pruebas+confianza=0.000 composeA=3.610 composeB=0.001
+[+28203ms] gpuMs detalle frame=1209 fase=1/1 medio+pasobajo=0.145 piramide+census=0.082 busqueda=0.219 perspectiva=2.282 transporte=0.000 limpieza=0.051 ocupacionZV=1.052 relleno=0.097 genVec=0.130 pruebas+confianza=0.000 composeA=3.227 composeB=0.001
+[+28203ms] gpuMs frame=1209 fase=1/1 copiarEntradas=0.297 busqueda=2.728 pintar=4.559 copiarSalida=0.261 total=7.846
+[+28915ms] gpuMs detalle frame=1240 fase=1/1 medio+pasobajo=0.145 piramide+census=0.071 busqueda=0.212 perspectiva=2.369 transporte=0.000 limpieza=0.053 ocupacionZV=1.070 relleno=0.094 genVec=0.179 pruebas+confianza=0.000 composeA=3.265 composeB=0.001
+[+28916ms] gpuMs frame=1240 fase=1/1 copiarEntradas=0.247 busqueda=2.798 pintar=4.662 copiarSalida=0.260 total=7.966
+[+29796ms] gpuMs detalle frame=1271 fase=1/1 medio+pasobajo=0.166 piramide+census=0.084 busqueda=0.305 perspectiva=2.668 transporte=0.000 limpieza=0.053 ocupacionZV=1.078 relleno=0.105 genVec=0.108 pruebas+confianza=0.000 composeA=4.128 composeB=0.001
+[+29796ms] gpuMs frame=1271 fase=1/1 copiarEntradas=0.247 busqueda=3.223 pintar=5.473 copiarSalida=0.266 total=9.209
+[+30629ms] gpuMs detalle frame=1302 fase=1/1 medio+pasobajo=0.133 piramide+census=0.089 busqueda=0.214 perspectiva=2.282 transporte=0.000 limpieza=0.045 ocupacionZV=0.963 relleno=0.104 genVec=0.089 pruebas+confianza=0.000 composeA=3.751 composeB=0.001
+[+30629ms] gpuMs frame=1302 fase=1/1 copiarEntradas=0.317 busqueda=2.719 pintar=4.955 copiarSalida=0.248 total=8.239
+[+31352ms] gpuMs detalle frame=1333 fase=1/1 medio+pasobajo=0.155 piramide+census=0.074 busqueda=0.268 perspectiva=2.274 transporte=0.000 limpieza=0.044 ocupacionZV=0.970 relleno=0.099 genVec=0.088 pruebas+confianza=0.000 composeA=3.748 composeB=0.001
+[+31352ms] gpuMs frame=1333 fase=1/1 copiarEntradas=0.349 busqueda=2.772 pintar=4.951 copiarSalida=0.257 total=8.328
+[+31977ms] gpuMs detalle frame=1364 fase=1/1 medio+pasobajo=0.135 piramide+census=0.083 busqueda=0.262 perspectiva=2.286 transporte=0.000 limpieza=0.042 ocupacionZV=0.963 relleno=0.094 genVec=0.105 pruebas+confianza=0.000 composeA=3.747 composeB=0.001
+[+31977ms] gpuMs frame=1364 fase=1/1 copiarEntradas=0.276 busqueda=2.765 pintar=4.951 copiarSalida=0.251 total=8.243
+[+32606ms] gpuMs detalle frame=1395 fase=1/1 medio+pasobajo=0.140 piramide+census=0.082 busqueda=0.258 perspectiva=2.273 transporte=0.000 limpieza=0.047 ocupacionZV=1.041 relleno=0.093 genVec=0.088 pruebas+confianza=0.000 composeA=3.725 composeB=0.001
+[+32607ms] gpuMs frame=1395 fase=1/1 copiarEntradas=0.273 busqueda=2.753 pintar=4.996 copiarSalida=0.252 total=8.275
+[+33232ms] gpuMs detalle frame=1426 fase=1/1 medio+pasobajo=0.143 piramide+census=0.082 busqueda=0.275 perspectiva=2.268 transporte=0.000 limpieza=0.049 ocupacionZV=1.040 relleno=0.098 genVec=0.093 pruebas+confianza=0.000 composeA=3.723 composeB=0.001
+[+33232ms] gpuMs frame=1426 fase=1/1 copiarEntradas=0.307 busqueda=2.768 pintar=5.003 copiarSalida=0.259 total=8.336
+[+33908ms] gpuMs detalle frame=1457 fase=1/1 medio+pasobajo=0.146 piramide+census=0.074 busqueda=0.250 perspectiva=2.313 transporte=0.000 limpieza=0.049 ocupacionZV=1.050 relleno=0.096 genVec=0.101 pruebas+confianza=0.000 composeA=3.729 composeB=0.001
+[+33909ms] gpuMs frame=1457 fase=1/1 copiarEntradas=0.299 busqueda=2.783 pintar=5.025 copiarSalida=0.254 total=8.361
+[+34726ms] gpuMs detalle frame=1488 fase=1/1 medio+pasobajo=0.176 piramide+census=0.094 busqueda=0.347 perspectiva=3.123 transporte=0.000 limpieza=0.055 ocupacionZV=1.385 relleno=0.110 genVec=0.110 pruebas+confianza=0.000 composeA=4.546 composeB=0.001
+[+34726ms] gpuMs frame=1488 fase=1/1 copiarEntradas=0.300 busqueda=3.740 pintar=6.207 copiarSalida=0.276 total=10.523
+[+34727ms] media gpuMs: fase con busqueda (n=50) entradas=0.334 busqueda=3.043 pintar=5.038 salida=0.303 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+34727ms] media detalle (fase con busqueda, n=50): medio+pasobajo=0.170 piramide+census=0.090 busqueda=0.278 perspectiva=2.505 transporte=0.000 limpieza=0.049 ocupacionZV=1.104 relleno=0.099 genVec=0.144 pruebas+confianza=0.000 composeA=3.640 composeB=0.001
+[+35769ms] gpuMs detalle frame=1519 fase=1/1 medio+pasobajo=0.163 piramide+census=0.079 busqueda=0.282 perspectiva=2.606 transporte=0.000 limpieza=0.052 ocupacionZV=1.072 relleno=0.099 genVec=0.159 pruebas+confianza=0.000 composeA=3.205 composeB=0.001
+[+35769ms] gpuMs frame=1519 fase=1/1 copiarEntradas=0.300 busqueda=3.130 pintar=4.587 copiarSalida=0.260 total=8.278
+[+36822ms] gpuMs detalle frame=1550 fase=1/1 medio+pasobajo=0.130 piramide+census=0.081 busqueda=0.211 perspectiva=2.332 transporte=0.000 limpieza=0.077 ocupacionZV=1.052 relleno=0.086 genVec=0.159 pruebas+confianza=0.000 composeA=3.332 composeB=0.001
+[+36822ms] gpuMs frame=1550 fase=1/1 copiarEntradas=0.295 busqueda=2.754 pintar=4.706 copiarSalida=0.273 total=8.029
+[+37878ms] gpuMs detalle frame=1581 fase=1/1 medio+pasobajo=0.144 piramide+census=0.079 busqueda=0.264 perspectiva=2.243 transporte=0.000 limpieza=0.047 ocupacionZV=1.053 relleno=0.100 genVec=0.243 pruebas+confianza=0.000 composeA=3.173 composeB=0.001
+[+37878ms] gpuMs frame=1581 fase=1/1 copiarEntradas=0.269 busqueda=2.731 pintar=4.617 copiarSalida=0.256 total=7.872
+[+39050ms] gpuMs detalle frame=1612 fase=1/1 medio+pasobajo=0.147 piramide+census=0.079 busqueda=0.267 perspectiva=2.273 transporte=0.000 limpieza=0.049 ocupacionZV=1.040 relleno=0.098 genVec=0.156 pruebas+confianza=0.000 composeA=3.088 composeB=0.001
+[+39050ms] gpuMs frame=1612 fase=1/1 copiarEntradas=0.313 busqueda=2.766 pintar=4.431 copiarSalida=0.234 total=7.743
+[+40083ms] gpuMs detalle frame=1643 fase=1/1 medio+pasobajo=0.152 piramide+census=0.084 busqueda=0.271 perspectiva=2.416 transporte=0.000 limpieza=0.048 ocupacionZV=1.101 relleno=0.101 genVec=0.220 pruebas+confianza=0.000 composeA=3.308 composeB=0.001
+[+40083ms] gpuMs frame=1643 fase=1/1 copiarEntradas=0.237 busqueda=2.923 pintar=4.780 copiarSalida=0.260 total=8.199
+[+41115ms] gpuMs detalle frame=1674 fase=1/1 medio+pasobajo=0.154 piramide+census=0.093 busqueda=0.292 perspectiva=2.602 transporte=0.000 limpieza=0.051 ocupacionZV=1.121 relleno=0.100 genVec=0.182 pruebas+confianza=0.000 composeA=3.422 composeB=0.001
+[+41115ms] gpuMs frame=1674 fase=1/1 copiarEntradas=0.256 busqueda=3.141 pintar=4.876 copiarSalida=0.251 total=8.525
+[+42157ms] gpuMs detalle frame=1705 fase=1/1 medio+pasobajo=0.167 piramide+census=0.086 busqueda=0.292 perspectiva=3.307 transporte=0.000 limpieza=0.050 ocupacionZV=1.333 relleno=0.108 genVec=0.191 pruebas+confianza=0.000 composeA=4.290 composeB=0.001
+[+42157ms] gpuMs frame=1705 fase=1/1 copiarEntradas=0.265 busqueda=3.852 pintar=5.974 copiarSalida=0.268 total=10.358
+[+43215ms] gpuMs detalle frame=1736 fase=1/1 medio+pasobajo=0.146 piramide+census=0.090 busqueda=0.278 perspectiva=2.483 transporte=0.000 limpieza=0.055 ocupacionZV=1.103 relleno=0.102 genVec=0.172 pruebas+confianza=0.000 composeA=3.371 composeB=0.001
+[+43215ms] gpuMs frame=1736 fase=1/1 copiarEntradas=0.282 busqueda=2.998 pintar=4.805 copiarSalida=0.230 total=8.315
+[+44265ms] gpuMs detalle frame=1767 fase=1/1 medio+pasobajo=0.197 piramide+census=0.096 busqueda=0.358 perspectiva=3.203 transporte=0.000 limpieza=0.056 ocupacionZV=1.424 relleno=0.122 genVec=0.229 pruebas+confianza=0.000 composeA=4.271 composeB=0.001
+[+44265ms] gpuMs frame=1767 fase=1/1 copiarEntradas=0.365 busqueda=3.855 pintar=6.104 copiarSalida=0.277 total=10.601
+[+45277ms] gpuMs detalle frame=1798 fase=1/1 medio+pasobajo=0.152 piramide+census=0.092 busqueda=0.300 perspectiva=2.713 transporte=0.000 limpieza=0.052 ocupacionZV=1.205 relleno=0.102 genVec=0.182 pruebas+confianza=0.000 composeA=3.611 composeB=0.001
+[+45277ms] gpuMs frame=1798 fase=1/1 copiarEntradas=0.297 busqueda=3.257 pintar=5.153 copiarSalida=0.273 total=8.979
+[+45277ms] media gpuMs: fase con busqueda (n=60) entradas=0.326 busqueda=3.060 pintar=5.032 salida=0.295 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+45278ms] media detalle (fase con busqueda, n=60): medio+pasobajo=0.167 piramide+census=0.089 busqueda=0.279 perspectiva=2.524 transporte=0.000 limpieza=0.050 ocupacionZV=1.112 relleno=0.100 genVec=0.152 pruebas+confianza=0.000 composeA=3.618 composeB=0.001
+[+46315ms] gpuMs detalle frame=1829 fase=1/1 medio+pasobajo=0.170 piramide+census=0.094 busqueda=0.284 perspectiva=2.906 transporte=0.000 limpieza=0.053 ocupacionZV=1.278 relleno=0.103 genVec=0.187 pruebas+confianza=0.000 composeA=3.720 composeB=0.001
+[+46315ms] gpuMs frame=1829 fase=1/1 copiarEntradas=0.309 busqueda=3.455 pintar=5.341 copiarSalida=0.270 total=9.375
+[+47366ms] gpuMs detalle frame=1860 fase=1/1 medio+pasobajo=0.197 piramide+census=0.101 busqueda=0.390 perspectiva=3.415 transporte=0.000 limpieza=0.057 ocupacionZV=1.518 relleno=0.117 genVec=0.178 pruebas+confianza=0.000 composeA=4.348 composeB=0.001
+[+47366ms] gpuMs frame=1860 fase=1/1 copiarEntradas=0.321 busqueda=4.104 pintar=6.220 copiarSalida=0.331 total=10.976
+[+48376ms] gpuMs detalle frame=1891 fase=1/1 medio+pasobajo=0.153 piramide+census=0.083 busqueda=0.281 perspectiva=2.414 transporte=0.000 limpieza=0.049 ocupacionZV=1.085 relleno=0.102 genVec=0.235 pruebas+confianza=0.000 composeA=3.316 composeB=0.001
+[+48376ms] gpuMs frame=1891 fase=1/1 copiarEntradas=0.273 busqueda=2.932 pintar=4.788 copiarSalida=0.262 total=8.254
+[+49417ms] gpuMs detalle frame=1922 fase=1/1 medio+pasobajo=0.170 piramide+census=0.087 busqueda=0.276 perspectiva=2.922 transporte=0.000 limpieza=0.045 ocupacionZV=1.325 relleno=0.111 genVec=0.180 pruebas+confianza=0.000 composeA=3.698 composeB=0.001
+[+49417ms] gpuMs frame=1922 fase=1/1 copiarEntradas=0.261 busqueda=3.454 pintar=5.361 copiarSalida=0.265 total=9.341
+[+50443ms] gpuMs detalle frame=1953 fase=1/1 medio+pasobajo=0.145 piramide+census=0.086 busqueda=0.278 perspectiva=2.390 transporte=0.000 limpieza=0.049 ocupacionZV=1.083 relleno=0.102 genVec=0.210 pruebas+confianza=0.000 composeA=3.447 composeB=0.001
+[+50443ms] gpuMs frame=1953 fase=1/1 copiarEntradas=0.275 busqueda=2.900 pintar=4.892 copiarSalida=0.256 total=8.324
+[+51485ms] gpuMs detalle frame=1984 fase=1/1 medio+pasobajo=0.151 piramide+census=0.086 busqueda=0.259 perspectiva=2.688 transporte=0.000 limpieza=0.056 ocupacionZV=1.206 relleno=0.107 genVec=0.195 pruebas+confianza=0.000 composeA=3.621 composeB=0.001
+[+51485ms] gpuMs frame=1984 fase=1/1 copiarEntradas=0.285 busqueda=3.185 pintar=5.185 copiarSalida=0.269 total=8.924
+[+52579ms] gpuMs detalle frame=2015 fase=1/1 medio+pasobajo=0.156 piramide+census=0.085 busqueda=0.271 perspectiva=2.267 transporte=0.000 limpieza=0.043 ocupacionZV=0.950 relleno=0.096 genVec=0.124 pruebas+confianza=0.000 composeA=3.766 composeB=0.001
+[+52579ms] gpuMs frame=2015 fase=1/1 copiarEntradas=0.371 busqueda=2.779 pintar=4.980 copiarSalida=0.255 total=8.385
+[+53603ms] gpuMs detalle frame=2046 fase=1/1 medio+pasobajo=0.150 piramide+census=0.087 busqueda=0.297 perspectiva=2.489 transporte=0.000 limpieza=0.050 ocupacionZV=1.113 relleno=0.101 genVec=0.095 pruebas+confianza=0.000 composeA=3.849 composeB=0.001
+[+53604ms] gpuMs frame=2046 fase=1/1 copiarEntradas=0.279 busqueda=3.022 pintar=5.209 copiarSalida=0.256 total=8.765
+[+54632ms] gpuMs detalle frame=2077 fase=1/1 medio+pasobajo=0.170 piramide+census=0.088 busqueda=0.340 perspectiva=3.070 transporte=0.000 limpieza=0.052 ocupacionZV=1.380 relleno=0.103 genVec=0.104 pruebas+confianza=0.000 composeA=4.751 composeB=0.001
+[+54632ms] gpuMs frame=2077 fase=1/1 copiarEntradas=0.254 busqueda=3.669 pintar=6.390 copiarSalida=0.290 total=10.604
+[+55667ms] gpuMs detalle frame=2108 fase=1/1 medio+pasobajo=0.158 piramide+census=0.095 busqueda=0.269 perspectiva=2.886 transporte=0.000 limpieza=0.056 ocupacionZV=1.292 relleno=0.106 genVec=0.103 pruebas+confianza=0.000 composeA=4.277 composeB=0.001
+[+55667ms] gpuMs frame=2108 fase=1/1 copiarEntradas=0.246 busqueda=3.408 pintar=5.835 copiarSalida=0.264 total=9.754
+[+55667ms] media gpuMs: fase con busqueda (n=70) entradas=0.320 busqueda=3.093 pintar=5.088 salida=0.292 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+55667ms] media detalle (fase con busqueda, n=70): medio+pasobajo=0.166 piramide+census=0.089 busqueda=0.281 perspectiva=2.556 transporte=0.000 limpieza=0.050 ocupacionZV=1.128 relleno=0.100 genVec=0.153 pruebas+confianza=0.000 composeA=3.655 composeB=0.001
+[+55861ms] ReleaseFeature: feature=1 recorded=2111 resets=1 rejected=0
+[+58637ms] CreateFeature: feature=2 pipeline ready
+[+58637ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+58638ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+58640ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+58640ms] feature=2 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+58642ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+58642ms] feature=2 mode=2x (busqueda una vez por pareja)
+[+58674ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.284 piramide+census=0.091 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.098 pruebas+confianza=0.001 composeA=0.273 composeB=0.001
+[+58674ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.417 busqueda=0.377 pintar=0.374 copiarSalida=0.420 total=1.588
+[+58741ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.164 piramide+census=0.082 busqueda=0.290 perspectiva=2.534 transporte=0.000 limpieza=0.051 ocupacionZV=1.135 relleno=0.091 genVec=0.105 pruebas+confianza=0.001 composeA=3.936 composeB=0.001
+[+58741ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.320 busqueda=3.070 pintar=5.319 copiarSalida=0.265 total=8.975
+[+59533ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.165 piramide+census=0.096 busqueda=0.324 perspectiva=2.894 transporte=0.000 limpieza=0.053 ocupacionZV=1.284 relleno=0.105 genVec=0.101 pruebas+confianza=0.001 composeA=4.276 composeB=0.001
+[+59533ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.296 busqueda=3.480 pintar=5.822 copiarSalida=0.264 total=9.861
+[+59940ms] tecla 7: diagnostico ON, vista 01 procedencia final
+[+60585ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.279 piramide+census=0.080 busqueda=0.329 perspectiva=2.895 transporte=0.001 limpieza=0.049 ocupacionZV=1.287 relleno=0.095 genVec=0.200 pruebas+confianza=0.000 composeA=3.656 composeB=0.001
+[+60585ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.248 busqueda=3.584 pintar=5.290 copiarSalida=0.354 total=9.475
+[+61607ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.171 piramide+census=0.090 busqueda=0.344 perspectiva=2.961 transporte=0.000 limpieza=0.053 ocupacionZV=1.332 relleno=0.110 genVec=0.182 pruebas+confianza=0.000 composeA=3.872 composeB=0.001
+[+61608ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.294 busqueda=3.567 pintar=5.549 copiarSalida=0.369 total=9.779
+[+62642ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.156 piramide+census=0.092 busqueda=0.303 perspectiva=2.685 transporte=0.000 limpieza=0.049 ocupacionZV=1.244 relleno=0.102 genVec=0.174 pruebas+confianza=0.000 composeA=3.500 composeB=0.001
+[+62643ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.286 busqueda=3.236 pintar=5.071 copiarSalida=0.456 total=9.049
+[+63855ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.136 piramide+census=0.073 busqueda=0.258 perspectiva=2.258 transporte=0.000 limpieza=0.040 ocupacionZV=1.092 relleno=0.085 genVec=0.215 pruebas+confianza=0.001 composeA=3.253 composeB=0.001
+[+63856ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.232 busqueda=2.725 pintar=4.686 copiarSalida=0.326 total=7.969
+[+64898ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.165 piramide+census=0.083 busqueda=0.306 perspectiva=2.713 transporte=0.000 limpieza=0.053 ocupacionZV=1.221 relleno=0.117 genVec=0.249 pruebas+confianza=0.000 composeA=3.588 composeB=0.001
+[+64898ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.250 busqueda=3.267 pintar=5.230 copiarSalida=0.352 total=9.099
+[+65932ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.184 piramide+census=0.103 busqueda=0.379 perspectiva=3.305 transporte=0.000 limpieza=0.061 ocupacionZV=1.426 relleno=0.117 genVec=0.220 pruebas+confianza=0.000 composeA=4.151 composeB=0.001
+[+65933ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.278 busqueda=3.971 pintar=5.976 copiarSalida=0.376 total=10.601
+[+66962ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.148 piramide+census=0.083 busqueda=0.271 perspectiva=2.405 transporte=0.000 limpieza=0.050 ocupacionZV=1.080 relleno=0.098 genVec=0.185 pruebas+confianza=0.000 composeA=3.292 composeB=0.001
+[+66962ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.240 busqueda=2.907 pintar=4.706 copiarSalida=0.342 total=8.194
+[+66962ms] media gpuMs: fase con busqueda (n=10) entradas=0.286 busqueda=3.018 pintar=4.802 salida=0.352 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+66963ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.185 piramide+census=0.087 busqueda=0.280 perspectiva=2.465 transporte=0.000 limpieza=0.046 ocupacionZV=1.110 relleno=0.092 genVec=0.173 pruebas+confianza=0.001 composeA=3.380 composeB=0.001
+[+68007ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.153 piramide+census=0.062 busqueda=0.219 perspectiva=2.322 transporte=0.000 limpieza=0.041 ocupacionZV=1.035 relleno=0.091 genVec=0.220 pruebas+confianza=0.001 composeA=3.494 composeB=0.001
+[+68007ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.231 busqueda=2.756 pintar=4.883 copiarSalida=0.339 total=8.209
+[+69035ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.166 piramide+census=0.083 busqueda=0.312 perspectiva=2.673 transporte=0.000 limpieza=0.057 ocupacionZV=1.220 relleno=0.113 genVec=0.235 pruebas+confianza=0.000 composeA=4.072 composeB=0.002
+[+69035ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.310 busqueda=3.234 pintar=5.699 copiarSalida=0.432 total=9.675
+[+70070ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.217 piramide+census=0.082 busqueda=0.310 perspectiva=2.641 transporte=0.000 limpieza=0.048 ocupacionZV=1.173 relleno=0.104 genVec=0.203 pruebas+confianza=0.001 composeA=3.926 composeB=0.001
+[+70070ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.585 busqueda=3.250 pintar=5.455 copiarSalida=0.352 total=9.642
+[+71102ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.139 piramide+census=0.079 busqueda=0.212 perspectiva=2.277 transporte=0.000 limpieza=0.051 ocupacionZV=1.015 relleno=0.086 genVec=0.205 pruebas+confianza=0.000 composeA=3.317 composeB=0.001
+[+71102ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.247 busqueda=2.707 pintar=4.674 copiarSalida=0.334 total=7.962
+[+72137ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.167 piramide+census=0.090 busqueda=0.314 perspectiva=2.805 transporte=0.000 limpieza=0.052 ocupacionZV=1.239 relleno=0.104 genVec=0.178 pruebas+confianza=0.000 composeA=3.809 composeB=0.001
+[+72137ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.254 busqueda=3.376 pintar=5.383 copiarSalida=0.348 total=9.361
+[+73167ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.160 piramide+census=0.086 busqueda=0.297 perspectiva=2.542 transporte=0.000 limpieza=0.052 ocupacionZV=1.218 relleno=0.104 genVec=0.261 pruebas+confianza=0.000 composeA=3.205 composeB=0.001
+[+73167ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.246 busqueda=3.085 pintar=4.842 copiarSalida=0.339 total=8.512
+[+74203ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.149 piramide+census=0.084 busqueda=0.281 perspectiva=2.484 transporte=0.000 limpieza=0.045 ocupacionZV=1.121 relleno=0.104 genVec=0.197 pruebas+confianza=0.001 composeA=3.425 composeB=0.001
+[+74203ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.246 busqueda=2.999 pintar=4.893 copiarSalida=0.343 total=8.481
+[+75233ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.137 piramide+census=0.073 busqueda=0.254 perspectiva=2.297 transporte=0.000 limpieza=0.049 ocupacionZV=1.044 relleno=0.086 genVec=0.185 pruebas+confianza=0.001 composeA=3.365 composeB=0.001
+[+75233ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.236 busqueda=2.761 pintar=4.731 copiarSalida=0.330 total=8.058
+[+76268ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.148 piramide+census=0.082 busqueda=0.264 perspectiva=2.282 transporte=0.000 limpieza=0.047 ocupacionZV=1.106 relleno=0.097 genVec=0.173 pruebas+confianza=0.001 composeA=3.364 composeB=0.001
+[+76268ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.243 busqueda=2.777 pintar=4.788 copiarSalida=0.337 total=8.146
+[+77308ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.164 piramide+census=0.083 busqueda=0.316 perspectiva=2.838 transporte=0.000 limpieza=0.054 ocupacionZV=1.338 relleno=0.121 genVec=0.187 pruebas+confianza=0.000 composeA=4.133 composeB=0.001
+[+77308ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.302 busqueda=3.401 pintar=5.835 copiarSalida=0.450 total=9.988
+[+77308ms] media gpuMs: fase con busqueda (n=20) entradas=0.288 busqueda=3.027 pintar=4.960 salida=0.356 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+77308ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.173 piramide+census=0.084 busqueda=0.279 perspectiva=2.491 transporte=0.000 limpieza=0.048 ocupacionZV=1.130 relleno=0.097 genVec=0.189 pruebas+confianza=0.001 composeA=3.495 composeB=0.001
+[+78334ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.158 piramide+census=0.089 busqueda=0.314 perspectiva=2.776 transporte=0.000 limpieza=0.050 ocupacionZV=1.243 relleno=0.101 genVec=0.161 pruebas+confianza=0.000 composeA=3.693 composeB=0.001
+[+78334ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.255 busqueda=3.337 pintar=5.250 copiarSalida=0.370 total=9.211
+[+79375ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.155 piramide+census=0.087 busqueda=0.297 perspectiva=2.566 transporte=0.000 limpieza=0.052 ocupacionZV=1.176 relleno=0.101 genVec=0.182 pruebas+confianza=0.000 composeA=3.423 composeB=0.001
+[+79375ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.244 busqueda=3.105 pintar=4.935 copiarSalida=0.354 total=8.639
+[+80407ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.148 piramide+census=0.082 busqueda=0.283 perspectiva=2.402 transporte=0.000 limpieza=0.049 ocupacionZV=1.095 relleno=0.099 genVec=0.176 pruebas+confianza=0.000 composeA=3.245 composeB=0.001
+[+80408ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.250 busqueda=2.915 pintar=4.666 copiarSalida=0.340 total=8.170
+[+81448ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.151 piramide+census=0.085 busqueda=0.291 perspectiva=2.532 transporte=0.000 limpieza=0.051 ocupacionZV=1.165 relleno=0.098 genVec=0.178 pruebas+confianza=0.000 composeA=3.406 composeB=0.001
+[+81448ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.254 busqueda=3.060 pintar=4.901 copiarSalida=0.343 total=8.558
+[+82477ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.152 piramide+census=0.084 busqueda=0.289 perspectiva=2.517 transporte=0.000 limpieza=0.081 ocupacionZV=1.144 relleno=0.094 genVec=0.181 pruebas+confianza=0.001 composeA=3.300 composeB=0.001
+[+82477ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.276 busqueda=3.043 pintar=4.801 copiarSalida=0.339 total=8.459
+[+83511ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.147 piramide+census=0.079 busqueda=0.220 perspectiva=2.289 transporte=0.000 limpieza=0.043 ocupacionZV=1.072 relleno=0.093 genVec=0.170 pruebas+confianza=0.000 composeA=3.278 composeB=0.001
+[+83512ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.233 busqueda=2.736 pintar=4.658 copiarSalida=0.346 total=7.972
+[+84415ms] ReleaseFeature: feature=2 recorded=770 resets=1 rejected=0
+[+150124ms] CreateFeature: feature=3 pipeline ready
+[+150125ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+150125ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+150130ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+150130ms] feature=3 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+150131ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+150131ms] feature=3 mode=2x (busqueda una vez por pareja)
+[+150149ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.151 piramide+census=0.081 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.047 pruebas+confianza=0.000 composeA=0.151 composeB=0.000
+[+150149ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.250 busqueda=0.233 pintar=0.200 copiarSalida=0.275 total=0.957
+[+150194ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.153 piramide+census=0.078 busqueda=0.274 perspectiva=2.287 transporte=0.000 limpieza=0.049 ocupacionZV=1.035 relleno=0.097 genVec=0.100 pruebas+confianza=0.000 composeA=3.766 composeB=0.000
+[+150194ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.317 busqueda=2.793 pintar=5.047 copiarSalida=0.260 total=8.417
+[+150954ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.150 piramide+census=0.084 busqueda=0.231 perspectiva=2.479 transporte=0.000 limpieza=0.050 ocupacionZV=1.098 relleno=0.100 genVec=0.098 pruebas+confianza=0.000 composeA=3.874 composeB=0.000
+[+150955ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.249 busqueda=2.944 pintar=5.221 copiarSalida=0.252 total=8.666
+[+151995ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.144 piramide+census=0.084 busqueda=0.286 perspectiva=2.438 transporte=0.000 limpieza=0.045 ocupacionZV=1.095 relleno=0.104 genVec=0.205 pruebas+confianza=0.000 composeA=3.312 composeB=0.000
+[+151996ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.281 busqueda=2.952 pintar=4.763 copiarSalida=0.252 total=8.248
+[+153027ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.152 piramide+census=0.086 busqueda=0.305 perspectiva=2.585 transporte=0.000 limpieza=0.051 ocupacionZV=1.173 relleno=0.100 genVec=0.182 pruebas+confianza=0.000 composeA=3.512 composeB=0.000
+[+153027ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.247 busqueda=3.128 pintar=5.018 copiarSalida=0.252 total=8.644
+[+154104ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.145 piramide+census=0.074 busqueda=0.271 perspectiva=2.279 transporte=0.000 limpieza=0.048 ocupacionZV=1.059 relleno=0.097 genVec=0.171 pruebas+confianza=0.000 composeA=3.201 composeB=0.000
+[+154104ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.261 busqueda=2.769 pintar=4.577 copiarSalida=0.262 total=7.869
+[+155136ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.144 piramide+census=0.078 busqueda=0.261 perspectiva=2.284 transporte=0.000 limpieza=0.048 ocupacionZV=1.058 relleno=0.097 genVec=0.170 pruebas+confianza=0.000 composeA=3.303 composeB=0.000
+[+155136ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.236 busqueda=2.767 pintar=4.677 copiarSalida=0.244 total=7.925
+[+156167ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.148 piramide+census=0.087 busqueda=0.303 perspectiva=2.748 transporte=0.000 limpieza=0.047 ocupacionZV=1.266 relleno=0.094 genVec=0.199 pruebas+confianza=0.000 composeA=3.790 composeB=0.000
+[+156168ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.249 busqueda=3.287 pintar=5.396 copiarSalida=0.249 total=9.181
+[+157202ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.159 piramide+census=0.078 busqueda=0.260 perspectiva=2.920 transporte=0.000 limpieza=0.046 ocupacionZV=1.226 relleno=0.093 genVec=0.154 pruebas+confianza=0.000 composeA=3.691 composeB=0.000
+[+157202ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.305 busqueda=3.418 pintar=5.210 copiarSalida=0.252 total=9.184
+[+158233ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.163 piramide+census=0.087 busqueda=0.310 perspectiva=2.735 transporte=0.000 limpieza=0.050 ocupacionZV=1.239 relleno=0.103 genVec=0.174 pruebas+confianza=0.000 composeA=3.546 composeB=0.000
+[+158233ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.254 busqueda=3.295 pintar=5.113 copiarSalida=0.263 total=8.926
+[+158233ms] media gpuMs: fase con busqueda (n=10) entradas=0.265 busqueda=2.758 pintar=4.522 salida=0.256 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+158234ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.151 piramide+census=0.082 busqueda=0.250 perspectiva=2.275 transporte=0.000 limpieza=0.043 ocupacionZV=1.025 relleno=0.089 genVec=0.150 pruebas+confianza=0.000 composeA=3.215 composeB=0.000
+[+159265ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.153 piramide+census=0.084 busqueda=0.293 perspectiva=2.495 transporte=0.000 limpieza=0.050 ocupacionZV=1.139 relleno=0.099 genVec=0.187 pruebas+confianza=0.000 composeA=3.429 composeB=0.000
+[+159265ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.242 busqueda=3.026 pintar=4.904 copiarSalida=0.252 total=8.423
+[+160297ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.144 piramide+census=0.074 busqueda=0.245 perspectiva=2.573 transporte=0.000 limpieza=0.043 ocupacionZV=1.154 relleno=0.092 genVec=0.209 pruebas+confianza=0.000 composeA=3.710 composeB=0.000
+[+160297ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.231 busqueda=3.036 pintar=5.208 copiarSalida=0.267 total=8.742
+[+161332ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.158 piramide+census=0.087 busqueda=0.307 perspectiva=2.603 transporte=0.000 limpieza=0.052 ocupacionZV=1.163 relleno=0.099 genVec=0.164 pruebas+confianza=0.000 composeA=3.508 composeB=0.000
+[+161332ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.244 busqueda=3.156 pintar=4.987 copiarSalida=0.268 total=8.655
+[+162366ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.141 piramide+census=0.078 busqueda=0.265 perspectiva=2.261 transporte=0.000 limpieza=0.048 ocupacionZV=1.054 relleno=0.102 genVec=0.179 pruebas+confianza=0.000 composeA=3.297 composeB=0.000
+[+162366ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.265 busqueda=2.745 pintar=4.680 copiarSalida=0.261 total=7.951
+[+162775ms] tecla 7: diagnostico ON, vista 01 procedencia final
+[+163408ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.195 piramide+census=0.104 busqueda=0.345 perspectiva=3.528 transporte=0.001 limpieza=0.060 ocupacionZV=1.492 relleno=0.131 genVec=0.369 pruebas+confianza=0.000 composeA=4.009 composeB=0.001
+[+163408ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.322 busqueda=4.173 pintar=6.062 copiarSalida=0.394 total=10.950
+[+164436ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.140 piramide+census=0.079 busqueda=0.266 perspectiva=2.304 transporte=0.000 limpieza=0.043 ocupacionZV=1.093 relleno=0.100 genVec=0.179 pruebas+confianza=0.000 composeA=3.344 composeB=0.000
+[+164436ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.231 busqueda=2.790 pintar=4.760 copiarSalida=0.329 total=8.109
+[+165470ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.161 piramide+census=0.086 busqueda=0.306 perspectiva=2.606 transporte=0.000 limpieza=0.051 ocupacionZV=1.219 relleno=0.105 genVec=0.212 pruebas+confianza=0.000 composeA=3.866 composeB=0.000
+[+165470ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.306 busqueda=3.159 pintar=5.455 copiarSalida=0.342 total=9.262
+[+166499ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.147 piramide+census=0.083 busqueda=0.281 perspectiva=2.438 transporte=0.000 limpieza=0.047 ocupacionZV=1.089 relleno=0.099 genVec=0.183 pruebas+confianza=0.000 composeA=3.323 composeB=0.000
+[+166499ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.241 busqueda=2.949 pintar=4.742 copiarSalida=0.335 total=8.268
+[+167543ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.180 piramide+census=0.079 busqueda=0.305 perspectiva=2.590 transporte=0.000 limpieza=0.049 ocupacionZV=1.173 relleno=0.111 genVec=0.259 pruebas+confianza=0.000 composeA=3.543 composeB=0.000
+[+167543ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.399 busqueda=3.155 pintar=5.136 copiarSalida=0.360 total=9.050
+[+168573ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.157 piramide+census=0.087 busqueda=0.300 perspectiva=2.641 transporte=0.000 limpieza=0.052 ocupacionZV=1.182 relleno=0.104 genVec=0.244 pruebas+confianza=0.000 composeA=3.682 composeB=0.000
+[+168573ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.279 busqueda=3.186 pintar=5.264 copiarSalida=0.326 total=9.055
+[+168573ms] media gpuMs: fase con busqueda (n=20) entradas=0.270 busqueda=2.948 pintar=4.821 salida=0.285 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+168574ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.154 piramide+census=0.083 busqueda=0.271 perspectiva=2.440 transporte=0.000 limpieza=0.046 ocupacionZV=1.100 relleno=0.096 genVec=0.184 pruebas+confianza=0.000 composeA=3.393 composeB=0.000
+[+169608ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.149 piramide+census=0.082 busqueda=0.283 perspectiva=2.411 transporte=0.000 limpieza=0.050 ocupacionZV=1.089 relleno=0.099 genVec=0.228 pruebas+confianza=0.000 composeA=3.450 composeB=0.000
+[+169608ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.249 busqueda=2.925 pintar=4.916 copiarSalida=0.329 total=8.420
+[+170632ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.151 piramide+census=0.087 busqueda=0.285 perspectiva=2.511 transporte=0.000 limpieza=0.050 ocupacionZV=1.142 relleno=0.098 genVec=0.168 pruebas+confianza=0.000 composeA=3.457 composeB=0.000
+[+170633ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.247 busqueda=3.034 pintar=4.915 copiarSalida=0.342 total=8.538
+[+171663ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.148 piramide+census=0.082 busqueda=0.275 perspectiva=2.387 transporte=0.000 limpieza=0.054 ocupacionZV=1.079 relleno=0.098 genVec=0.119 pruebas+confianza=0.000 composeA=3.383 composeB=0.000
+[+171663ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.244 busqueda=2.892 pintar=4.733 copiarSalida=0.346 total=8.215
+[+172698ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.152 piramide+census=0.087 busqueda=0.280 perspectiva=2.459 transporte=0.000 limpieza=0.050 ocupacionZV=1.115 relleno=0.101 genVec=0.176 pruebas+confianza=0.000 composeA=3.444 composeB=0.000
+[+172698ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.249 busqueda=2.978 pintar=4.886 copiarSalida=0.337 total=8.451
+[+173363ms] tecla 7: diagnostico OFF, vista 01 procedencia final
+[+173732ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.174 piramide+census=0.092 busqueda=0.279 perspectiva=2.989 transporte=0.000 limpieza=0.057 ocupacionZV=1.411 relleno=0.119 genVec=0.220 pruebas+confianza=0.000 composeA=3.967 composeB=0.000
+[+173733ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.265 busqueda=3.534 pintar=5.774 copiarSalida=0.270 total=9.842
+[+174765ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.147 piramide+census=0.083 busqueda=0.278 perspectiva=2.436 transporte=0.000 limpieza=0.049 ocupacionZV=1.150 relleno=0.099 genVec=0.184 pruebas+confianza=0.000 composeA=3.425 composeB=0.000
+[+174766ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.246 busqueda=2.944 pintar=4.908 copiarSalida=0.250 total=8.348
+[+175800ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.144 piramide+census=0.080 busqueda=0.271 perspectiva=2.326 transporte=0.000 limpieza=0.048 ocupacionZV=1.077 relleno=0.092 genVec=0.189 pruebas+confianza=0.000 composeA=3.358 composeB=0.000
+[+175800ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.245 busqueda=2.821 pintar=4.765 copiarSalida=0.250 total=8.080
+[+176831ms] gpuMs detalle frame=806 fase=1/1 medio+pasobajo=0.151 piramide+census=0.078 busqueda=0.276 perspectiva=2.281 transporte=0.000 limpieza=0.050 ocupacionZV=1.049 relleno=0.100 genVec=0.184 pruebas+confianza=0.000 composeA=3.328 composeB=0.000
+[+176831ms] gpuMs frame=806 fase=1/1 copiarEntradas=0.238 busqueda=2.786 pintar=4.711 copiarSalida=0.249 total=7.985
+[+177868ms] gpuMs detalle frame=837 fase=1/1 medio+pasobajo=0.142 piramide+census=0.074 busqueda=0.245 perspectiva=2.541 transporte=0.000 limpieza=0.042 ocupacionZV=1.168 relleno=0.088 genVec=0.164 pruebas+confianza=0.000 composeA=3.574 composeB=0.000
+[+177868ms] gpuMs frame=837 fase=1/1 copiarEntradas=0.229 busqueda=3.002 pintar=5.037 copiarSalida=0.259 total=8.527
+[+178902ms] gpuMs detalle frame=868 fase=1/1 medio+pasobajo=0.156 piramide+census=0.083 busqueda=0.264 perspectiva=2.275 transporte=0.000 limpieza=0.049 ocupacionZV=1.095 relleno=0.116 genVec=0.191 pruebas+confianza=0.000 composeA=3.276 composeB=0.000
+[+178902ms] gpuMs frame=868 fase=1/1 copiarEntradas=0.319 busqueda=2.778 pintar=4.727 copiarSalida=0.253 total=8.078
+[+178902ms] media gpuMs: fase con busqueda (n=30) entradas=0.265 busqueda=2.955 pintar=4.860 salida=0.286 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+178902ms] media detalle (fase con busqueda, n=30): medio+pasobajo=0.153 piramide+census=0.083 busqueda=0.272 perspectiva=2.447 transporte=0.000 limpieza=0.048 ocupacionZV=1.113 relleno=0.098 genVec=0.184 pruebas+confianza=0.000 composeA=3.417 composeB=0.000
+[+179934ms] gpuMs detalle frame=899 fase=1/1 medio+pasobajo=0.163 piramide+census=0.090 busqueda=0.313 perspectiva=2.727 transporte=0.000 limpieza=0.052 ocupacionZV=1.227 relleno=0.097 genVec=0.183 pruebas+confianza=0.000 composeA=3.676 composeB=0.000
+[+179935ms] gpuMs frame=899 fase=1/1 copiarEntradas=0.250 busqueda=3.293 pintar=5.235 copiarSalida=0.253 total=9.031
+[+180981ms] gpuMs detalle frame=930 fase=1/1 medio+pasobajo=0.152 piramide+census=0.075 busqueda=0.292 perspectiva=2.457 transporte=0.000 limpieza=0.042 ocupacionZV=1.155 relleno=0.095 genVec=0.177 pruebas+confianza=0.000 composeA=3.616 composeB=0.000
+[+180981ms] gpuMs frame=930 fase=1/1 copiarEntradas=0.293 busqueda=2.975 pintar=5.085 copiarSalida=0.248 total=8.601
+[+182000ms] gpuMs detalle frame=961 fase=1/1 medio+pasobajo=0.138 piramide+census=0.074 busqueda=0.268 perspectiva=2.276 transporte=0.000 limpieza=0.045 ocupacionZV=1.115 relleno=0.100 genVec=0.149 pruebas+confianza=0.000 composeA=3.251 composeB=0.000
+[+182001ms] gpuMs frame=961 fase=1/1 copiarEntradas=0.243 busqueda=2.758 pintar=4.661 copiarSalida=0.259 total=7.921
+[+183032ms] gpuMs detalle frame=992 fase=1/1 medio+pasobajo=0.138 piramide+census=0.085 busqueda=0.269 perspectiva=2.313 transporte=0.000 limpieza=0.046 ocupacionZV=1.064 relleno=0.099 genVec=0.166 pruebas+confianza=0.000 composeA=3.394 composeB=0.000
+[+183032ms] gpuMs frame=992 fase=1/1 copiarEntradas=0.229 busqueda=2.806 pintar=4.771 copiarSalida=0.242 total=8.047
+[+184064ms] gpuMs detalle frame=1023 fase=1/1 medio+pasobajo=0.149 piramide+census=0.084 busqueda=0.276 perspectiva=2.394 transporte=0.000 limpieza=0.049 ocupacionZV=1.084 relleno=0.098 genVec=0.207 pruebas+confianza=0.000 composeA=3.302 composeB=0.000
+[+184064ms] gpuMs frame=1023 fase=1/1 copiarEntradas=0.249 busqueda=2.904 pintar=4.740 copiarSalida=0.254 total=8.147
+[+185100ms] gpuMs detalle frame=1054 fase=1/1 medio+pasobajo=0.141 piramide+census=0.081 busqueda=0.272 perspectiva=2.318 transporte=0.000 limpieza=0.048 ocupacionZV=1.064 relleno=0.095 genVec=0.152 pruebas+confianza=0.000 composeA=3.294 composeB=0.000
+[+185101ms] gpuMs frame=1054 fase=1/1 copiarEntradas=0.241 busqueda=2.813 pintar=4.654 copiarSalida=0.261 total=7.969
+[+186163ms] gpuMs detalle frame=1085 fase=1/1 medio+pasobajo=0.143 piramide+census=0.076 busqueda=0.276 perspectiva=2.363 transporte=0.000 limpieza=0.036 ocupacionZV=1.116 relleno=0.087 genVec=0.138 pruebas+confianza=0.000 composeA=3.394 composeB=0.000
+[+186163ms] gpuMs frame=1085 fase=1/1 copiarEntradas=0.234 busqueda=2.858 pintar=4.771 copiarSalida=0.258 total=8.120
+[+187198ms] gpuMs detalle frame=1116 fase=1/1 medio+pasobajo=0.150 piramide+census=0.083 busqueda=0.292 perspectiva=2.467 transporte=0.000 limpieza=0.047 ocupacionZV=1.161 relleno=0.102 genVec=0.177 pruebas+confianza=0.000 composeA=3.346 composeB=0.000
+[+187198ms] gpuMs frame=1116 fase=1/1 copiarEntradas=0.245 busqueda=2.993 pintar=4.832 copiarSalida=0.254 total=8.323
+[+188229ms] gpuMs detalle frame=1147 fase=1/1 medio+pasobajo=0.140 piramide+census=0.078 busqueda=0.256 perspectiva=2.334 transporte=0.000 limpieza=0.041 ocupacionZV=1.087 relleno=0.088 genVec=0.133 pruebas+confianza=0.000 composeA=3.323 composeB=0.000
+[+188230ms] gpuMs frame=1147 fase=1/1 copiarEntradas=0.238 busqueda=2.808 pintar=4.672 copiarSalida=0.259 total=7.976
+[+189264ms] gpuMs detalle frame=1178 fase=1/1 medio+pasobajo=0.151 piramide+census=0.081 busqueda=0.292 perspectiva=2.499 transporte=0.000 limpieza=0.052 ocupacionZV=1.138 relleno=0.099 genVec=0.198 pruebas+confianza=0.000 composeA=3.454 composeB=0.000
+[+189264ms] gpuMs frame=1178 fase=1/1 copiarEntradas=0.245 busqueda=3.024 pintar=4.941 copiarSalida=0.251 total=8.461
+[+189264ms] media gpuMs: fase con busqueda (n=40) entradas=0.260 busqueda=2.947 pintar=4.854 salida=0.278 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+189264ms] media detalle (fase con busqueda, n=40): medio+pasobajo=0.152 piramide+census=0.082 busqueda=0.274 perspectiva=2.439 transporte=0.000 limpieza=0.047 ocupacionZV=1.115 relleno=0.097 genVec=0.180 pruebas+confianza=0.000 composeA=3.414 composeB=0.000
+[+190296ms] gpuMs detalle frame=1209 fase=1/1 medio+pasobajo=0.166 piramide+census=0.082 busqueda=0.260 perspectiva=2.742 transporte=0.000 limpieza=0.058 ocupacionZV=1.302 relleno=0.109 genVec=0.248 pruebas+confianza=0.000 composeA=4.138 composeB=0.000
+[+190297ms] gpuMs frame=1209 fase=1/1 copiarEntradas=0.293 busqueda=3.251 pintar=5.855 copiarSalida=0.265 total=9.663
+[+191334ms] gpuMs detalle frame=1240 fase=1/1 medio+pasobajo=0.163 piramide+census=0.090 busqueda=0.328 perspectiva=2.843 transporte=0.000 limpieza=0.051 ocupacionZV=1.270 relleno=0.106 genVec=0.194 pruebas+confianza=0.000 composeA=3.708 composeB=0.000
+[+191334ms] gpuMs frame=1240 fase=1/1 copiarEntradas=0.255 busqueda=3.425 pintar=5.330 copiarSalida=0.266 total=9.275
+[+192364ms] gpuMs detalle frame=1271 fase=1/1 medio+pasobajo=0.149 piramide+census=0.075 busqueda=0.275 perspectiva=2.353 transporte=0.000 limpieza=0.049 ocupacionZV=1.080 relleno=0.098 genVec=0.159 pruebas+confianza=0.000 composeA=3.280 composeB=0.000
+[+192364ms] gpuMs frame=1271 fase=1/1 copiarEntradas=0.240 busqueda=2.852 pintar=4.666 copiarSalida=0.253 total=8.011
+[+193397ms] gpuMs detalle frame=1302 fase=1/1 medio+pasobajo=0.178 piramide+census=0.089 busqueda=0.339 perspectiva=2.959 transporte=0.000 limpieza=0.051 ocupacionZV=1.583 relleno=0.102 genVec=0.169 pruebas+confianza=0.000 composeA=3.913 composeB=0.000
+[+193397ms] gpuMs frame=1302 fase=1/1 copiarEntradas=0.313 busqueda=3.566 pintar=5.819 copiarSalida=0.267 total=9.965
+[+194430ms] gpuMs detalle frame=1333 fase=1/1 medio+pasobajo=0.144 piramide+census=0.080 busqueda=0.221 perspectiva=2.325 transporte=0.000 limpieza=0.052 ocupacionZV=1.079 relleno=0.098 genVec=0.175 pruebas+confianza=0.000 composeA=3.289 composeB=0.000
+[+194430ms] gpuMs frame=1333 fase=1/1 copiarEntradas=0.244 busqueda=2.770 pintar=4.693 copiarSalida=0.241 total=7.948
+[+195467ms] gpuMs detalle frame=1364 fase=1/1 medio+pasobajo=0.187 piramide+census=0.094 busqueda=0.370 perspectiva=3.309 transporte=0.000 limpieza=0.055 ocupacionZV=1.571 relleno=0.112 genVec=0.329 pruebas+confianza=0.000 composeA=4.437 composeB=0.000
+[+195467ms] gpuMs frame=1364 fase=1/1 copiarEntradas=0.259 busqueda=3.960 pintar=6.505 copiarSalida=0.271 total=10.995
+[+196501ms] gpuMs detalle frame=1395 fase=1/1 medio+pasobajo=0.164 piramide+census=0.089 busqueda=0.315 perspectiva=2.771 transporte=0.000 limpieza=0.055 ocupacionZV=1.217 relleno=0.107 genVec=0.223 pruebas+confianza=0.000 composeA=3.700 composeB=0.000
+[+196501ms] gpuMs frame=1395 fase=1/1 copiarEntradas=0.531 busqueda=3.339 pintar=5.303 copiarSalida=0.258 total=9.432
+[+197533ms] gpuMs detalle frame=1426 fase=1/1 medio+pasobajo=0.137 piramide+census=0.075 busqueda=0.275 perspectiva=2.353 transporte=0.000 limpieza=0.048 ocupacionZV=1.066 relleno=0.095 genVec=0.214 pruebas+confianza=0.000 composeA=3.319 composeB=0.000
+[+197533ms] gpuMs frame=1426 fase=1/1 copiarEntradas=0.242 busqueda=2.840 pintar=4.743 copiarSalida=0.241 total=8.067
+[+198566ms] gpuMs detalle frame=1457 fase=1/1 medio+pasobajo=0.177 piramide+census=0.083 busqueda=0.294 perspectiva=2.637 transporte=0.000 limpieza=0.052 ocupacionZV=1.431 relleno=0.100 genVec=0.219 pruebas+confianza=0.000 composeA=3.552 composeB=0.000
+[+198566ms] gpuMs frame=1457 fase=1/1 copiarEntradas=0.301 busqueda=3.192 pintar=5.354 copiarSalida=0.261 total=9.108
+[+199602ms] gpuMs detalle frame=1488 fase=1/1 medio+pasobajo=0.134 piramide+census=0.074 busqueda=0.259 perspectiva=2.278 transporte=0.000 limpieza=0.048 ocupacionZV=1.057 relleno=0.099 genVec=0.189 pruebas+confianza=0.000 composeA=3.310 composeB=0.000
+[+199603ms] gpuMs frame=1488 fase=1/1 copiarEntradas=0.243 busqueda=2.745 pintar=4.704 copiarSalida=0.245 total=7.937
+[+199603ms] media gpuMs: fase con busqueda (n=50) entradas=0.267 busqueda=2.996 pintar=4.943 salida=0.274 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+199603ms] media detalle (fase con busqueda, n=50): medio+pasobajo=0.153 piramide+census=0.082 busqueda=0.278 perspectiva=2.483 transporte=0.000 limpieza=0.048 ocupacionZV=1.145 relleno=0.098 genVec=0.186 pruebas+confianza=0.000 composeA=3.464 composeB=0.000
+[+200630ms] gpuMs detalle frame=1519 fase=1/1 medio+pasobajo=0.143 piramide+census=0.080 busqueda=0.269 perspectiva=2.290 transporte=0.000 limpieza=0.046 ocupacionZV=1.071 relleno=0.098 genVec=0.144 pruebas+confianza=0.000 composeA=3.271 composeB=0.000
+[+200630ms] gpuMs frame=1519 fase=1/1 copiarEntradas=0.246 busqueda=2.781 pintar=4.631 copiarSalida=0.261 total=7.918
+[+201674ms] gpuMs detalle frame=1550 fase=1/1 medio+pasobajo=0.173 piramide+census=0.091 busqueda=0.315 perspectiva=2.826 transporte=0.000 limpieza=0.051 ocupacionZV=1.321 relleno=0.108 genVec=0.208 pruebas+confianza=0.000 composeA=4.040 composeB=0.000
+[+201674ms] gpuMs frame=1550 fase=1/1 copiarEntradas=0.339 busqueda=3.406 pintar=5.729 copiarSalida=0.293 total=9.767
+[+202697ms] gpuMs detalle frame=1581 fase=1/1 medio+pasobajo=0.152 piramide+census=0.084 busqueda=0.285 perspectiva=2.472 transporte=0.000 limpieza=0.050 ocupacionZV=1.096 relleno=0.098 genVec=0.217 pruebas+confianza=0.000 composeA=3.501 composeB=0.000
+[+202697ms] gpuMs frame=1581 fase=1/1 copiarEntradas=0.249 busqueda=2.993 pintar=4.963 copiarSalida=0.247 total=8.452
+[+203732ms] gpuMs detalle frame=1612 fase=1/1 medio+pasobajo=0.164 piramide+census=0.084 busqueda=0.309 perspectiva=2.730 transporte=0.000 limpieza=0.051 ocupacionZV=1.216 relleno=0.106 genVec=0.224 pruebas+confianza=0.000 composeA=3.955 composeB=0.000
+[+203732ms] gpuMs frame=1612 fase=1/1 copiarEntradas=0.312 busqueda=3.287 pintar=5.553 copiarSalida=0.246 total=9.398
+[+204762ms] gpuMs detalle frame=1643 fase=1/1 medio+pasobajo=0.150 piramide+census=0.082 busqueda=0.273 perspectiva=2.372 transporte=0.000 limpieza=0.049 ocupacionZV=1.088 relleno=0.097 genVec=0.164 pruebas+confianza=0.000 composeA=3.292 composeB=0.000
+[+204762ms] gpuMs frame=1643 fase=1/1 copiarEntradas=0.241 busqueda=2.877 pintar=4.691 copiarSalida=0.256 total=8.065
+[+205797ms] gpuMs detalle frame=1674 fase=1/1 medio+pasobajo=0.149 piramide+census=0.083 busqueda=0.274 perspectiva=2.460 transporte=0.000 limpieza=0.049 ocupacionZV=1.135 relleno=0.095 genVec=0.235 pruebas+confianza=0.000 composeA=3.364 composeB=0.000
+[+205797ms] gpuMs frame=1674 fase=1/1 copiarEntradas=0.243 busqueda=2.967 pintar=4.879 copiarSalida=0.248 total=8.338
+[+206833ms] gpuMs detalle frame=1705 fase=1/1 medio+pasobajo=0.147 piramide+census=0.084 busqueda=0.280 perspectiva=2.425 transporte=0.000 limpieza=0.050 ocupacionZV=1.142 relleno=0.101 genVec=0.235 pruebas+confianza=0.000 composeA=3.385 composeB=0.000
+[+206834ms] gpuMs frame=1705 fase=1/1 copiarEntradas=0.251 busqueda=2.937 pintar=4.913 copiarSalida=0.252 total=8.353
+[+207864ms] gpuMs detalle frame=1736 fase=1/1 medio+pasobajo=0.146 piramide+census=0.080 busqueda=0.269 perspectiva=2.346 transporte=0.000 limpieza=0.047 ocupacionZV=1.091 relleno=0.099 genVec=0.202 pruebas+confianza=0.000 composeA=3.295 composeB=0.000
+[+207865ms] gpuMs frame=1736 fase=1/1 copiarEntradas=0.240 busqueda=2.842 pintar=4.733 copiarSalida=0.243 total=8.058
+[+208894ms] gpuMs detalle frame=1767 fase=1/1 medio+pasobajo=0.167 piramide+census=0.082 busqueda=0.289 perspectiva=2.555 transporte=0.000 limpieza=0.048 ocupacionZV=1.152 relleno=0.098 genVec=0.181 pruebas+confianza=0.000 composeA=3.590 composeB=0.000
+[+208894ms] gpuMs frame=1767 fase=1/1 copiarEntradas=0.306 busqueda=3.094 pintar=5.069 copiarSalida=0.295 total=8.764
+[+209927ms] gpuMs detalle frame=1798 fase=1/1 medio+pasobajo=0.164 piramide+census=0.085 busqueda=0.286 perspectiva=2.363 transporte=0.000 limpieza=0.050 ocupacionZV=1.012 relleno=0.097 genVec=0.136 pruebas+confianza=0.000 composeA=3.307 composeB=0.000
+[+209927ms] gpuMs frame=1798 fase=1/1 copiarEntradas=0.274 busqueda=2.899 pintar=4.603 copiarSalida=0.249 total=8.024
+[+209927ms] media gpuMs: fase con busqueda (n=60) entradas=0.267 busqueda=2.998 pintar=4.948 salida=0.271 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+209927ms] media detalle (fase con busqueda, n=60): medio+pasobajo=0.154 piramide+census=0.083 busqueda=0.279 perspectiva=2.483 transporte=0.000 limpieza=0.048 ocupacionZV=1.143 relleno=0.099 genVec=0.188 pruebas+confianza=0.000 composeA=3.470 composeB=0.000
+[+210962ms] gpuMs detalle frame=1829 fase=1/1 medio+pasobajo=0.145 piramide+census=0.067 busqueda=0.260 perspectiva=2.278 transporte=0.000 limpieza=0.046 ocupacionZV=1.038 relleno=0.096 genVec=0.139 pruebas+confianza=0.000 composeA=0.155 composeB=0.000
+[+210963ms] gpuMs frame=1829 fase=1/1 copiarEntradas=0.230 busqueda=2.751 pintar=1.476 copiarSalida=0.265 total=4.722
+[+211996ms] gpuMs detalle frame=1860 fase=1/1 medio+pasobajo=0.175 piramide+census=0.088 busqueda=0.330 perspectiva=2.143 transporte=0.000 limpieza=0.064 ocupacionZV=0.492 relleno=0.115 genVec=0.172 pruebas+confianza=0.000 composeA=0.200 composeB=0.000
+[+211996ms] gpuMs frame=1860 fase=1/1 copiarEntradas=0.344 busqueda=2.736 pintar=1.043 copiarSalida=0.329 total=4.453
+[+213034ms] gpuMs detalle frame=1891 fase=1/1 medio+pasobajo=0.177 piramide+census=0.093 busqueda=0.326 perspectiva=2.130 transporte=0.000 limpieza=0.052 ocupacionZV=0.469 relleno=0.104 genVec=0.262 pruebas+confianza=0.000 composeA=0.188 composeB=0.000
+[+213034ms] gpuMs frame=1891 fase=1/1 copiarEntradas=0.297 busqueda=2.726 pintar=1.074 copiarSalida=0.306 total=4.403
+[+214061ms] gpuMs detalle frame=1922 fase=1/1 medio+pasobajo=0.232 piramide+census=0.121 busqueda=0.408 perspectiva=3.179 transporte=0.001 limpieza=0.059 ocupacionZV=0.532 relleno=0.128 genVec=0.128 pruebas+confianza=0.000 composeA=0.227 composeB=0.000
+[+214062ms] gpuMs frame=1922 fase=1/1 copiarEntradas=0.385 busqueda=3.940 pintar=1.075 copiarSalida=0.358 total=5.757
+[+215091ms] gpuMs detalle frame=1953 fase=1/1 medio+pasobajo=0.174 piramide+census=0.088 busqueda=0.339 perspectiva=2.137 transporte=0.000 limpieza=0.052 ocupacionZV=0.478 relleno=0.101 genVec=0.107 pruebas+confianza=0.000 composeA=0.189 composeB=0.000
+[+215091ms] gpuMs frame=1953 fase=1/1 copiarEntradas=0.287 busqueda=2.738 pintar=0.927 copiarSalida=0.317 total=4.269
+[+216127ms] gpuMs detalle frame=1984 fase=1/1 medio+pasobajo=0.166 piramide+census=0.096 busqueda=0.281 perspectiva=2.177 transporte=0.000 limpieza=0.056 ocupacionZV=0.481 relleno=0.102 genVec=0.113 pruebas+confianza=0.000 composeA=0.184 composeB=0.000
+[+216127ms] gpuMs frame=1984 fase=1/1 copiarEntradas=0.255 busqueda=2.720 pintar=0.936 copiarSalida=0.278 total=4.190
+[+216671ms] ReleaseFeature: feature=3 recorded=2001 resets=1 rejected=0
+[+223614ms] CreateFeature: feature=4 pipeline ready
+[+223615ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+223615ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+223622ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+223623ms] feature=4 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+223623ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+223623ms] feature=4 mode=2x (busqueda una vez por pareja)
+[+223650ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.346 piramide+census=0.120 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.112 pruebas+confianza=0.001 composeA=0.332 composeB=0.001
+[+223651ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.567 busqueda=0.469 pintar=0.449 copiarSalida=0.498 total=1.983
+[+223690ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.135 piramide+census=0.071 busqueda=0.256 perspectiva=2.284 transporte=0.000 limpieza=0.048 ocupacionZV=0.997 relleno=0.101 genVec=0.094 pruebas+confianza=0.000 composeA=0.157 composeB=0.000
+[+223690ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.277 busqueda=2.747 pintar=1.399 copiarSalida=0.249 total=4.671
+[+224417ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.151 piramide+census=0.080 busqueda=0.285 perspectiva=2.457 transporte=0.000 limpieza=0.053 ocupacionZV=1.050 relleno=0.095 genVec=0.120 pruebas+confianza=0.000 composeA=0.182 composeB=0.000
+[+224417ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.309 busqueda=2.974 pintar=1.500 copiarSalida=0.266 total=5.050
+[+225444ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.171 piramide+census=0.090 busqueda=0.350 perspectiva=3.151 transporte=0.000 limpieza=0.054 ocupacionZV=1.362 relleno=0.102 genVec=0.108 pruebas+confianza=0.001 composeA=0.176 composeB=0.000
+[+225444ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.257 busqueda=3.762 pintar=1.805 copiarSalida=0.276 total=6.100
+[+226477ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.154 piramide+census=0.078 busqueda=0.312 perspectiva=2.758 transporte=0.000 limpieza=0.048 ocupacionZV=1.201 relleno=0.099 genVec=0.104 pruebas+confianza=0.000 composeA=0.171 composeB=0.000
+[+226477ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.249 busqueda=3.303 pintar=1.625 copiarSalida=0.267 total=5.444
+[+227510ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.169 piramide+census=0.093 busqueda=0.330 perspectiva=2.928 transporte=0.000 limpieza=0.052 ocupacionZV=1.260 relleno=0.104 genVec=0.109 pruebas+confianza=0.000 composeA=0.178 composeB=0.000
+[+227510ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.312 busqueda=3.519 pintar=1.702 copiarSalida=0.282 total=5.815
+[+228548ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.175 piramide+census=0.098 busqueda=0.356 perspectiva=3.197 transporte=0.000 limpieza=0.059 ocupacionZV=1.306 relleno=0.110 genVec=0.108 pruebas+confianza=0.000 composeA=0.182 composeB=0.000
+[+228548ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.244 busqueda=3.826 pintar=1.766 copiarSalida=0.222 total=6.057
+[+229608ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.171 piramide+census=0.091 busqueda=0.309 perspectiva=2.735 transporte=0.000 limpieza=0.053 ocupacionZV=1.324 relleno=0.104 genVec=0.421 pruebas+confianza=0.001 composeA=3.967 composeB=0.000
+[+229609ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.255 busqueda=3.306 pintar=5.870 copiarSalida=0.259 total=9.691
+[+230640ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.157 piramide+census=0.082 busqueda=0.276 perspectiva=2.395 transporte=0.000 limpieza=0.045 ocupacionZV=1.092 relleno=0.096 genVec=0.265 pruebas+confianza=0.000 composeA=3.719 composeB=0.000
+[+230640ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.292 busqueda=2.911 pintar=5.218 copiarSalida=0.251 total=8.673
+[+231671ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.164 piramide+census=0.089 busqueda=0.313 perspectiva=2.708 transporte=0.000 limpieza=0.052 ocupacionZV=1.193 relleno=0.102 genVec=0.214 pruebas+confianza=0.000 composeA=3.561 composeB=0.000
+[+231672ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.292 busqueda=3.275 pintar=5.123 copiarSalida=0.269 total=8.959
+[+231672ms] media gpuMs: fase con busqueda (n=10) entradas=0.305 busqueda=3.009 pintar=2.646 salida=0.284 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+231672ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.179 piramide+census=0.089 busqueda=0.279 perspectiva=2.462 transporte=0.000 limpieza=0.046 ocupacionZV=1.079 relleno=0.091 genVec=0.166 pruebas+confianza=0.001 composeA=1.262 composeB=0.000
+[+232710ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.154 piramide+census=0.086 busqueda=0.293 perspectiva=2.555 transporte=0.000 limpieza=0.051 ocupacionZV=1.119 relleno=0.102 genVec=0.205 pruebas+confianza=0.000 composeA=3.530 composeB=0.000
+[+232710ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.254 busqueda=3.089 pintar=5.006 copiarSalida=0.250 total=8.599
+[+233737ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.164 piramide+census=0.085 busqueda=0.324 perspectiva=2.857 transporte=0.000 limpieza=0.049 ocupacionZV=1.243 relleno=0.096 genVec=0.168 pruebas+confianza=0.000 composeA=4.057 composeB=0.000
+[+233737ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.253 busqueda=3.429 pintar=5.616 copiarSalida=0.273 total=9.571
+[+234413ms] ReleaseFeature: feature=4 recorded=331 resets=1 rejected=0
+[+239433ms] CreateFeature: feature=5 pipeline ready
+[+239434ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+239436ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+239439ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+239440ms] feature=5 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+239440ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+239441ms] feature=5 mode=2x (busqueda una vez por pareja)
+[+239460ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.170 piramide+census=0.055 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.059 pruebas+confianza=0.000 composeA=0.176 composeB=0.000
+[+239460ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.279 busqueda=0.226 pintar=0.237 copiarSalida=0.283 total=1.026
+[+239503ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.146 piramide+census=0.083 busqueda=0.273 perspectiva=2.280 transporte=0.000 limpieza=0.046 ocupacionZV=0.980 relleno=0.098 genVec=0.102 pruebas+confianza=0.001 composeA=3.733 composeB=0.001
+[+239503ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.353 busqueda=2.782 pintar=4.961 copiarSalida=0.233 total=8.329
+[+239791ms] ReleaseFeature: feature=5 recorded=15 resets=1 rejected=0
+[+240777ms] CreateFeature: feature=6 pipeline ready
+[+240778ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+240778ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+240781ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+240782ms] feature=6 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+240782ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+240783ms] feature=6 mode=2x (busqueda una vez por pareja)
+[+240815ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.318 piramide+census=0.126 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.114 pruebas+confianza=0.001 composeA=0.317 composeB=0.001
+[+240816ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.439 busqueda=0.446 pintar=0.435 copiarSalida=0.426 total=1.746
+[+240875ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.163 piramide+census=0.089 busqueda=0.311 perspectiva=2.727 transporte=0.000 limpieza=0.051 ocupacionZV=1.135 relleno=0.101 genVec=0.163 pruebas+confianza=0.001 composeA=3.815 composeB=0.001
+[+240875ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.329 busqueda=3.290 pintar=5.268 copiarSalida=0.249 total=9.137
+[+241755ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.161 piramide+census=0.081 busqueda=0.292 perspectiva=2.496 transporte=0.000 limpieza=0.054 ocupacionZV=1.109 relleno=0.102 genVec=0.193 pruebas+confianza=0.000 composeA=3.374 composeB=0.001
+[+241756ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.281 busqueda=3.031 pintar=4.832 copiarSalida=0.250 total=8.394
+[+242792ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.185 piramide+census=0.095 busqueda=0.342 perspectiva=2.945 transporte=0.000 limpieza=0.053 ocupacionZV=1.269 relleno=0.104 genVec=0.173 pruebas+confianza=0.001 composeA=3.847 composeB=0.001
+[+242792ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.330 busqueda=3.568 pintar=5.448 copiarSalida=0.259 total=9.604
+[+243836ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.188 piramide+census=0.099 busqueda=0.363 perspectiva=3.232 transporte=0.000 limpieza=0.057 ocupacionZV=1.444 relleno=0.117 genVec=0.205 pruebas+confianza=0.000 composeA=3.999 composeB=0.001
+[+243836ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.325 busqueda=3.882 pintar=5.822 copiarSalida=0.275 total=10.304
+[+244855ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.202 piramide+census=0.087 busqueda=0.278 perspectiva=2.864 transporte=0.000 limpieza=0.051 ocupacionZV=1.449 relleno=0.097 genVec=0.161 pruebas+confianza=0.000 composeA=3.775 composeB=0.001
+[+244855ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.414 busqueda=3.431 pintar=5.534 copiarSalida=0.257 total=9.636
+[+245888ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.208 piramide+census=0.115 busqueda=0.374 perspectiva=3.804 transporte=0.001 limpieza=0.066 ocupacionZV=1.555 relleno=0.125 genVec=0.182 pruebas+confianza=0.001 composeA=4.638 composeB=0.001
+[+245888ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.306 busqueda=4.501 pintar=6.568 copiarSalida=0.292 total=11.667
+[+246924ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.164 piramide+census=0.087 busqueda=0.297 perspectiva=2.652 transporte=0.000 limpieza=0.051 ocupacionZV=1.152 relleno=0.101 genVec=0.161 pruebas+confianza=0.001 composeA=3.490 composeB=0.001
+[+246925ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.284 busqueda=3.201 pintar=4.956 copiarSalida=0.254 total=8.695
+[+247964ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.218 piramide+census=0.102 busqueda=0.343 perspectiva=3.512 transporte=0.000 limpieza=0.059 ocupacionZV=1.722 relleno=0.129 genVec=0.250 pruebas+confianza=0.000 composeA=4.362 composeB=0.001
+[+247964ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.377 busqueda=4.176 pintar=6.523 copiarSalida=0.292 total=11.367
+[+249008ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.160 piramide+census=0.083 busqueda=0.270 perspectiva=2.771 transporte=0.000 limpieza=0.051 ocupacionZV=1.190 relleno=0.102 genVec=0.163 pruebas+confianza=0.001 composeA=3.653 composeB=0.001
+[+249008ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.258 busqueda=3.285 pintar=5.161 copiarSalida=0.261 total=8.964
+[+249008ms] media gpuMs: fase con busqueda (n=10) entradas=0.334 busqueda=3.281 pintar=5.055 salida=0.281 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+249009ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.197 piramide+census=0.096 busqueda=0.287 perspectiva=2.700 transporte=0.000 limpieza=0.049 ocupacionZV=1.203 relleno=0.098 genVec=0.177 pruebas+confianza=0.001 composeA=3.527 composeB=0.001
+[+250043ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.183 piramide+census=0.096 busqueda=0.342 perspectiva=3.057 transporte=0.000 limpieza=0.057 ocupacionZV=1.350 relleno=0.117 genVec=0.473 pruebas+confianza=0.001 composeA=3.909 composeB=0.001
+[+250043ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.345 busqueda=3.678 pintar=5.907 copiarSalida=0.268 total=10.198
+[+251072ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.190 piramide+census=0.100 busqueda=0.381 perspectiva=3.376 transporte=0.000 limpieza=0.058 ocupacionZV=1.451 relleno=0.108 genVec=0.225 pruebas+confianza=0.000 composeA=4.332 composeB=0.001
+[+251072ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.279 busqueda=4.048 pintar=6.175 copiarSalida=0.275 total=10.778
+[+252103ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.154 piramide+census=0.087 busqueda=0.295 perspectiva=2.576 transporte=0.000 limpieza=0.052 ocupacionZV=1.149 relleno=0.101 genVec=0.190 pruebas+confianza=0.000 composeA=3.556 composeB=0.001
+[+252103ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.256 busqueda=3.112 pintar=5.049 copiarSalida=0.250 total=8.667
+[+253149ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.209 piramide+census=0.093 busqueda=0.309 perspectiva=3.305 transporte=0.000 limpieza=0.058 ocupacionZV=1.470 relleno=0.113 genVec=0.297 pruebas+confianza=0.001 composeA=4.619 composeB=0.000
+[+253149ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.308 busqueda=3.917 pintar=6.558 copiarSalida=0.284 total=11.067
+[+254194ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.153 piramide+census=0.081 busqueda=0.272 perspectiva=2.354 transporte=0.000 limpieza=0.046 ocupacionZV=1.036 relleno=0.100 genVec=0.182 pruebas+confianza=0.001 composeA=3.367 composeB=0.001
+[+254194ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.274 busqueda=2.861 pintar=4.731 copiarSalida=0.259 total=8.125
+[+255209ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.176 piramide+census=0.095 busqueda=0.360 perspectiva=3.091 transporte=0.000 limpieza=0.055 ocupacionZV=1.367 relleno=0.107 genVec=0.182 pruebas+confianza=0.000 composeA=3.944 composeB=0.001
+[+255209ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.269 busqueda=3.723 pintar=5.655 copiarSalida=0.266 total=9.912
+[+256243ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.142 piramide+census=0.088 busqueda=0.280 perspectiva=2.308 transporte=0.000 limpieza=0.051 ocupacionZV=1.043 relleno=0.102 genVec=0.164 pruebas+confianza=0.000 composeA=3.252 composeB=0.001
+[+256244ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.340 busqueda=2.818 pintar=4.613 copiarSalida=0.256 total=8.027
+[+257285ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.220 piramide+census=0.123 busqueda=0.403 perspectiva=4.102 transporte=0.001 limpieza=0.071 ocupacionZV=1.891 relleno=0.136 genVec=0.346 pruebas+confianza=0.001 composeA=5.397 composeB=0.001
+[+257286ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.401 busqueda=4.849 pintar=7.842 copiarSalida=0.320 total=13.412
+[+258312ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.159 piramide+census=0.083 busqueda=0.314 perspectiva=2.675 transporte=0.000 limpieza=0.050 ocupacionZV=1.207 relleno=0.106 genVec=0.174 pruebas+confianza=0.000 composeA=3.559 composeB=0.001
+[+258312ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.255 busqueda=3.232 pintar=5.097 copiarSalida=0.262 total=8.847
+[+259344ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.192 piramide+census=0.103 busqueda=0.332 perspectiva=3.472 transporte=0.000 limpieza=0.061 ocupacionZV=1.514 relleno=0.131 genVec=0.183 pruebas+confianza=0.001 composeA=4.344 composeB=0.001
+[+259344ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.272 busqueda=4.100 pintar=6.235 copiarSalida=0.289 total=10.895
+[+259345ms] media gpuMs: fase con busqueda (n=20) entradas=0.317 busqueda=3.457 pintar=5.421 salida=0.277 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+259345ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.187 piramide+census=0.096 busqueda=0.308 perspectiva=2.866 transporte=0.000 limpieza=0.053 ocupacionZV=1.275 relleno=0.105 genVec=0.209 pruebas+confianza=0.001 composeA=3.777 composeB=0.001
+[+260388ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.167 piramide+census=0.087 busqueda=0.262 perspectiva=2.818 transporte=0.000 limpieza=0.052 ocupacionZV=1.260 relleno=0.116 genVec=0.283 pruebas+confianza=0.001 composeA=3.966 composeB=0.001
+[+260389ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.296 busqueda=3.335 pintar=5.679 copiarSalida=0.258 total=9.567
+[+261418ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.179 piramide+census=0.093 busqueda=0.352 perspectiva=3.492 transporte=0.000 limpieza=0.062 ocupacionZV=1.420 relleno=0.129 genVec=0.312 pruebas+confianza=0.001 composeA=4.638 composeB=0.001
+[+261418ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.278 busqueda=4.116 pintar=6.563 copiarSalida=0.334 total=11.290
+[+262462ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.163 piramide+census=0.086 busqueda=0.280 perspectiva=3.005 transporte=0.000 limpieza=0.055 ocupacionZV=1.395 relleno=0.124 genVec=0.276 pruebas+confianza=0.000 composeA=4.372 composeB=0.001
+[+262463ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.286 busqueda=3.535 pintar=6.223 copiarSalida=0.286 total=10.329
+[+263487ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.147 piramide+census=0.080 busqueda=0.295 perspectiva=2.591 transporte=0.000 limpieza=0.045 ocupacionZV=1.160 relleno=0.089 genVec=0.179 pruebas+confianza=0.001 composeA=3.453 composeB=0.001
+[+263488ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.235 busqueda=3.113 pintar=4.928 copiarSalida=0.245 total=8.522
+[+264525ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.177 piramide+census=0.096 busqueda=0.357 perspectiva=3.175 transporte=0.000 limpieza=0.056 ocupacionZV=1.427 relleno=0.110 genVec=0.201 pruebas+confianza=0.000 composeA=4.104 composeB=0.001
+[+264525ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.274 busqueda=3.806 pintar=5.899 copiarSalida=0.289 total=10.268
+[+265559ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.169 piramide+census=0.088 busqueda=0.323 perspectiva=2.851 transporte=0.000 limpieza=0.051 ocupacionZV=1.255 relleno=0.107 genVec=0.232 pruebas+confianza=0.001 composeA=3.694 composeB=0.001
+[+265559ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.252 busqueda=3.431 pintar=5.341 copiarSalida=0.269 total=9.293
+[+266599ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.147 piramide+census=0.082 busqueda=0.220 perspectiva=2.276 transporte=0.000 limpieza=0.048 ocupacionZV=1.041 relleno=0.100 genVec=0.088 pruebas+confianza=0.001 composeA=3.707 composeB=0.001
+[+266599ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.255 busqueda=2.725 pintar=4.985 copiarSalida=0.261 total=8.225
+[+267575ms] ReleaseFeature: feature=6 recorded=805 resets=1 rejected=0
+[+269176ms] CreateFeature: feature=7 pipeline ready
+[+269178ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+269179ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+269181ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+269181ms] feature=7 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+269182ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+269182ms] feature=7 mode=2x (busqueda una vez por pareja)
+[+269199ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.139 piramide+census=0.078 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.042 pruebas+confianza=0.000 composeA=0.141 composeB=0.000
+[+269199ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.253 busqueda=0.218 pintar=0.184 copiarSalida=0.269 total=0.925
+[+269239ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.144 piramide+census=0.082 busqueda=0.271 perspectiva=2.267 transporte=0.000 limpieza=0.042 ocupacionZV=1.058 relleno=0.097 genVec=0.113 pruebas+confianza=0.000 composeA=3.702 composeB=0.001
+[+269240ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.335 busqueda=2.764 pintar=5.012 copiarSalida=0.261 total=8.372
+[+270124ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.172 piramide+census=0.093 busqueda=0.349 perspectiva=3.052 transporte=0.000 limpieza=0.055 ocupacionZV=1.348 relleno=0.117 genVec=0.160 pruebas+confianza=0.000 composeA=3.944 composeB=0.001
+[+270125ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.252 busqueda=3.666 pintar=5.625 copiarSalida=0.280 total=9.824
+[+271156ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.136 piramide+census=0.081 busqueda=0.216 perspectiva=2.261 transporte=0.000 limpieza=0.048 ocupacionZV=1.027 relleno=0.089 genVec=0.181 pruebas+confianza=0.001 composeA=3.255 composeB=0.001
+[+271156ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.227 busqueda=2.695 pintar=4.601 copiarSalida=0.348 total=7.871
+[+272199ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.151 piramide+census=0.082 busqueda=0.271 perspectiva=2.289 transporte=0.000 limpieza=0.048 ocupacionZV=1.047 relleno=0.097 genVec=0.188 pruebas+confianza=0.000 composeA=3.366 composeB=0.001
+[+272199ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.368 busqueda=2.793 pintar=4.747 copiarSalida=0.257 total=8.165
+[+273239ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.134 piramide+census=0.089 busqueda=0.264 perspectiva=2.422 transporte=0.000 limpieza=0.049 ocupacionZV=1.064 relleno=0.104 genVec=0.213 pruebas+confianza=0.000 composeA=3.450 composeB=0.001
+[+273239ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.245 busqueda=2.909 pintar=4.881 copiarSalida=0.239 total=8.274
+[+274278ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.152 piramide+census=0.084 busqueda=0.264 perspectiva=2.291 transporte=0.000 limpieza=0.039 ocupacionZV=1.053 relleno=0.104 genVec=0.223 pruebas+confianza=0.000 composeA=3.464 composeB=0.001
+[+274278ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.229 busqueda=2.791 pintar=4.885 copiarSalida=0.244 total=8.149
+[+275318ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.139 piramide+census=0.077 busqueda=0.257 perspectiva=2.244 transporte=0.000 limpieza=0.046 ocupacionZV=1.019 relleno=0.098 genVec=0.181 pruebas+confianza=0.001 composeA=3.519 composeB=0.001
+[+275318ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.239 busqueda=2.716 pintar=4.863 copiarSalida=0.260 total=8.079
+[+276362ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.150 piramide+census=0.077 busqueda=0.259 perspectiva=2.261 transporte=0.000 limpieza=0.045 ocupacionZV=1.038 relleno=0.094 genVec=0.158 pruebas+confianza=0.001 composeA=3.436 composeB=0.001
+[+276362ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.243 busqueda=2.747 pintar=4.773 copiarSalida=0.248 total=8.011
+[+277396ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.163 piramide+census=0.089 busqueda=0.318 perspectiva=2.741 transporte=0.000 limpieza=0.047 ocupacionZV=1.258 relleno=0.100 genVec=0.267 pruebas+confianza=0.001 composeA=4.151 composeB=0.001
+[+277396ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.251 busqueda=3.312 pintar=5.825 copiarSalida=0.268 total=9.656
+[+277397ms] media gpuMs: fase con busqueda (n=10) entradas=0.264 busqueda=2.661 pintar=4.540 salida=0.267 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+277397ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.148 piramide+census=0.083 busqueda=0.247 perspectiva=2.183 transporte=0.000 limpieza=0.042 ocupacionZV=0.991 relleno=0.090 genVec=0.173 pruebas+confianza=0.000 composeA=3.243 composeB=0.001
+[+278424ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.143 piramide+census=0.076 busqueda=0.262 perspectiva=2.236 transporte=0.000 limpieza=0.040 ocupacionZV=1.047 relleno=0.085 genVec=0.206 pruebas+confianza=0.001 composeA=3.524 composeB=0.001
+[+278424ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.244 busqueda=2.717 pintar=4.903 copiarSalida=0.258 total=8.122
+[+279446ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.160 piramide+census=0.089 busqueda=0.312 perspectiva=2.752 transporte=0.000 limpieza=0.047 ocupacionZV=1.176 relleno=0.097 genVec=0.138 pruebas+confianza=0.000 composeA=3.696 composeB=0.001
+[+279446ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.252 busqueda=3.314 pintar=5.155 copiarSalida=0.268 total=8.988
+[+279615ms] ReleaseFeature: feature=7 recorded=315 resets=1 rejected=0
+[+296434ms] CreateFeature: feature=8 pipeline ready
+[+296441ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+296442ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+296444ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+296445ms] feature=8 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+296446ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+296446ms] feature=8 mode=2x (busqueda una vez por pareja)
+[+296466ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.537 piramide+census=0.190 busqueda=0.002 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.192 pruebas+confianza=0.002 composeA=0.491 composeB=0.002
+[+296466ms] gpuMs frame=1 fase=1/1 copiarEntradas=1.768 busqueda=0.731 pintar=0.690 copiarSalida=0.723 total=3.912
+[+296504ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.155 piramide+census=0.081 busqueda=0.213 perspectiva=2.292 transporte=0.000 limpieza=0.051 ocupacionZV=1.104 relleno=0.098 genVec=0.091 pruebas+confianza=0.000 composeA=3.677 composeB=0.001
+[+296504ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.308 busqueda=2.741 pintar=5.022 copiarSalida=0.256 total=8.327
+[+297255ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.170 piramide+census=0.087 busqueda=0.344 perspectiva=3.062 transporte=0.000 limpieza=0.058 ocupacionZV=1.403 relleno=0.107 genVec=0.101 pruebas+confianza=0.000 composeA=4.395 composeB=0.001
+[+297255ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.259 busqueda=3.663 pintar=6.064 copiarSalida=0.266 total=10.252
+[+298284ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.158 piramide+census=0.083 busqueda=0.247 perspectiva=2.605 transporte=0.000 limpieza=0.050 ocupacionZV=1.178 relleno=0.100 genVec=0.165 pruebas+confianza=0.000 composeA=3.466 composeB=0.001
+[+298284ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.240 busqueda=3.093 pintar=4.960 copiarSalida=0.262 total=8.554
+[+299319ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.163 piramide+census=0.078 busqueda=0.295 perspectiva=2.825 transporte=0.000 limpieza=0.054 ocupacionZV=1.186 relleno=0.100 genVec=0.161 pruebas+confianza=0.000 composeA=3.453 composeB=0.000
+[+299319ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.293 busqueda=3.362 pintar=4.954 copiarSalida=0.252 total=8.861
+[+300353ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.165 piramide+census=0.079 busqueda=0.291 perspectiva=2.486 transporte=0.000 limpieza=0.051 ocupacionZV=1.096 relleno=0.094 genVec=0.161 pruebas+confianza=0.000 composeA=3.438 composeB=0.001
+[+300353ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.241 busqueda=3.021 pintar=4.841 copiarSalida=0.248 total=8.351
+[+301389ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.159 piramide+census=0.083 busqueda=0.252 perspectiva=2.265 transporte=0.000 limpieza=0.051 ocupacionZV=1.035 relleno=0.097 genVec=0.167 pruebas+confianza=0.000 composeA=3.158 composeB=0.001
+[+301389ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.323 busqueda=2.759 pintar=4.511 copiarSalida=0.240 total=7.833
+[+302576ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.157 piramide+census=0.086 busqueda=0.299 perspectiva=2.602 transporte=0.000 limpieza=0.052 ocupacionZV=1.078 relleno=0.101 genVec=0.101 pruebas+confianza=0.000 composeA=3.981 composeB=0.001
+[+302577ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.256 busqueda=3.144 pintar=5.313 copiarSalida=0.259 total=8.972
+[+303610ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.149 piramide+census=0.081 busqueda=0.273 perspectiva=2.402 transporte=0.000 limpieza=0.053 ocupacionZV=1.012 relleno=0.100 genVec=0.093 pruebas+confianza=0.000 composeA=3.753 composeB=0.000
+[+303610ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.299 busqueda=2.906 pintar=5.012 copiarSalida=0.248 total=8.465
+[+304641ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.144 piramide+census=0.083 busqueda=0.274 perspectiva=2.443 transporte=0.000 limpieza=0.050 ocupacionZV=1.024 relleno=0.100 genVec=0.100 pruebas+confianza=0.000 composeA=3.785 composeB=0.000
+[+304641ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.254 busqueda=2.944 pintar=5.060 copiarSalida=0.252 total=8.510
+[+304641ms] media gpuMs: fase con busqueda (n=10) entradas=0.424 busqueda=2.836 pintar=4.643 salida=0.301 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+304642ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.196 piramide+census=0.093 busqueda=0.249 perspectiva=2.298 transporte=0.000 limpieza=0.047 ocupacionZV=1.012 relleno=0.090 genVec=0.133 pruebas+confianza=0.000 composeA=3.360 composeB=0.001
+[+305676ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.145 piramide+census=0.081 busqueda=0.270 perspectiva=2.358 transporte=0.000 limpieza=0.049 ocupacionZV=0.992 relleno=0.097 genVec=0.096 pruebas+confianza=0.000 composeA=3.724 composeB=0.000
+[+305677ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.279 busqueda=2.855 pintar=4.959 copiarSalida=0.245 total=8.338
+[+306709ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.177 piramide+census=0.088 busqueda=0.265 perspectiva=2.783 transporte=0.000 limpieza=0.052 ocupacionZV=1.162 relleno=0.103 genVec=0.109 pruebas+confianza=0.000 composeA=4.214 composeB=0.000
+[+306710ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.327 busqueda=3.314 pintar=5.641 copiarSalida=0.255 total=9.536
+[+307744ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.180 piramide+census=0.084 busqueda=0.305 perspectiva=2.643 transporte=0.000 limpieza=0.052 ocupacionZV=1.100 relleno=0.093 genVec=0.121 pruebas+confianza=0.000 composeA=4.542 composeB=0.000
+[+307744ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.388 busqueda=3.213 pintar=5.909 copiarSalida=0.249 total=9.759
+[+308778ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.164 piramide+census=0.090 busqueda=0.305 perspectiva=2.656 transporte=0.000 limpieza=0.051 ocupacionZV=1.107 relleno=0.101 genVec=0.102 pruebas+confianza=0.000 composeA=4.032 composeB=0.000
+[+308778ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.323 busqueda=3.215 pintar=5.394 copiarSalida=0.252 total=9.184
+[+309809ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.151 piramide+census=0.084 busqueda=0.290 perspectiva=2.505 transporte=0.000 limpieza=0.052 ocupacionZV=1.053 relleno=0.099 genVec=0.093 pruebas+confianza=0.000 composeA=3.866 composeB=0.000
+[+309809ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.266 busqueda=3.030 pintar=5.164 copiarSalida=0.251 total=8.712
+[+310842ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.168 piramide+census=0.089 busqueda=0.312 perspectiva=2.735 transporte=0.000 limpieza=0.057 ocupacionZV=1.137 relleno=0.102 genVec=0.106 pruebas+confianza=0.000 composeA=4.113 composeB=0.001
+[+310842ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.278 busqueda=3.305 pintar=5.516 copiarSalida=0.263 total=9.361
+[+311976ms] ReleaseFeature: feature=8 recorded=449 resets=1 rejected=0
+[+318012ms] CreateFeature: feature=9 pipeline ready
+[+318012ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+318012ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+318014ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+318014ms] feature=9 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+318014ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+318014ms] feature=9 mode=2x (busqueda una vez por pareja)
+[+318076ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.212 piramide+census=0.079 busqueda=0.001 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.074 pruebas+confianza=0.001 composeA=0.213 composeB=0.001
+[+318076ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.319 busqueda=0.293 pintar=0.289 copiarSalida=0.307 total=1.209
+[+318146ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.151 piramide+census=0.084 busqueda=0.277 perspectiva=2.339 transporte=0.000 limpieza=0.050 ocupacionZV=0.982 relleno=0.098 genVec=0.098 pruebas+confianza=0.000 composeA=3.712 composeB=0.001
+[+318146ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.317 busqueda=2.851 pintar=4.941 copiarSalida=0.255 total=8.364
+[+319074ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.156 piramide+census=0.086 busqueda=0.296 perspectiva=2.551 transporte=0.000 limpieza=0.052 ocupacionZV=1.074 relleno=0.102 genVec=0.104 pruebas+confianza=0.000 composeA=3.908 composeB=0.001
+[+319075ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.252 busqueda=3.089 pintar=5.240 copiarSalida=0.249 total=8.830
+[+320109ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.166 piramide+census=0.085 busqueda=0.284 perspectiva=2.487 transporte=0.000 limpieza=0.050 ocupacionZV=1.113 relleno=0.101 genVec=0.183 pruebas+confianza=0.000 composeA=3.286 composeB=0.001
+[+320109ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.245 busqueda=3.022 pintar=4.733 copiarSalida=0.256 total=8.257
+[+321145ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.146 piramide+census=0.083 busqueda=0.279 perspectiva=2.437 transporte=0.000 limpieza=0.051 ocupacionZV=1.085 relleno=0.099 genVec=0.152 pruebas+confianza=0.000 composeA=3.318 composeB=0.001
+[+321145ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.249 busqueda=2.945 pintar=4.706 copiarSalida=0.251 total=8.152
+[+322177ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.170 piramide+census=0.087 busqueda=0.296 perspectiva=2.576 transporte=0.000 limpieza=0.052 ocupacionZV=1.150 relleno=0.101 genVec=0.182 pruebas+confianza=0.000 composeA=3.459 composeB=0.001
+[+322178ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.254 busqueda=3.130 pintar=4.944 copiarSalida=0.247 total=8.575
+[+323209ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.142 piramide+census=0.079 busqueda=0.292 perspectiva=2.426 transporte=0.000 limpieza=0.049 ocupacionZV=1.081 relleno=0.094 genVec=0.210 pruebas+confianza=0.000 composeA=3.354 composeB=0.001
+[+323209ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.230 busqueda=2.939 pintar=4.789 copiarSalida=0.245 total=8.204
+[+324242ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.161 piramide+census=0.082 busqueda=0.302 perspectiva=2.612 transporte=0.000 limpieza=0.052 ocupacionZV=1.167 relleno=0.104 genVec=0.188 pruebas+confianza=0.000 composeA=3.561 composeB=0.001
+[+324242ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.247 busqueda=3.158 pintar=5.073 copiarSalida=0.258 total=8.736
+[+325280ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.137 piramide+census=0.082 busqueda=0.274 perspectiva=2.447 transporte=0.000 limpieza=0.050 ocupacionZV=1.115 relleno=0.096 genVec=0.157 pruebas+confianza=0.000 composeA=3.250 composeB=0.001
+[+325280ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.243 busqueda=2.941 pintar=4.670 copiarSalida=0.260 total=8.114
+[+326309ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.182 piramide+census=0.093 busqueda=0.344 perspectiva=2.929 transporte=0.000 limpieza=0.052 ocupacionZV=1.315 relleno=0.106 genVec=0.221 pruebas+confianza=0.000 composeA=3.822 composeB=0.001
+[+326309ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.258 busqueda=3.549 pintar=5.517 copiarSalida=0.261 total=9.584
+[+326309ms] media gpuMs: fase con busqueda (n=10) entradas=0.261 busqueda=2.792 pintar=4.490 salida=0.259 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+326309ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.162 piramide+census=0.084 busqueda=0.264 perspectiva=2.281 transporte=0.000 limpieza=0.046 ocupacionZV=1.008 relleno=0.090 genVec=0.157 pruebas+confianza=0.000 composeA=3.188 composeB=0.001
+[+327343ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.184 piramide+census=0.079 busqueda=0.254 perspectiva=2.338 transporte=0.000 limpieza=0.049 ocupacionZV=1.034 relleno=0.098 genVec=0.186 pruebas+confianza=0.000 composeA=3.262 composeB=0.001
+[+327344ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.409 busqueda=2.856 pintar=4.630 copiarSalida=0.240 total=8.134
+[+328377ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.159 piramide+census=0.083 busqueda=0.261 perspectiva=2.341 transporte=0.000 limpieza=0.050 ocupacionZV=1.044 relleno=0.092 genVec=0.207 pruebas+confianza=0.000 composeA=3.286 composeB=0.001
+[+328378ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.282 busqueda=2.845 pintar=4.680 copiarSalida=0.231 total=8.039
+[+329415ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.143 piramide+census=0.083 busqueda=0.271 perspectiva=2.280 transporte=0.000 limpieza=0.050 ocupacionZV=1.020 relleno=0.102 genVec=0.184 pruebas+confianza=0.000 composeA=3.418 composeB=0.001
+[+329416ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.237 busqueda=2.778 pintar=4.775 copiarSalida=0.243 total=8.033
+[+330444ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.221 piramide+census=0.088 busqueda=0.329 perspectiva=2.839 transporte=0.000 limpieza=0.057 ocupacionZV=1.268 relleno=0.105 genVec=0.218 pruebas+confianza=0.000 composeA=3.831 composeB=0.001
+[+330444ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.438 busqueda=3.477 pintar=5.479 copiarSalida=0.296 total=9.691
+[+331482ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.144 piramide+census=0.077 busqueda=0.267 perspectiva=2.266 transporte=0.000 limpieza=0.054 ocupacionZV=1.011 relleno=0.103 genVec=0.147 pruebas+confianza=0.000 composeA=3.251 composeB=0.001
+[+331482ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.347 busqueda=2.754 pintar=4.566 copiarSalida=0.242 total=7.909
+[+332521ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.172 piramide+census=0.085 busqueda=0.253 perspectiva=2.593 transporte=0.000 limpieza=0.050 ocupacionZV=1.066 relleno=0.093 genVec=0.111 pruebas+confianza=0.000 composeA=4.015 composeB=0.001
+[+332521ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.277 busqueda=3.103 pintar=5.336 copiarSalida=0.263 total=8.979
+[+333561ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.147 piramide+census=0.079 busqueda=0.259 perspectiva=2.277 transporte=0.000 limpieza=0.050 ocupacionZV=1.046 relleno=0.100 genVec=0.081 pruebas+confianza=0.000 composeA=3.696 composeB=0.001
+[+333562ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.314 busqueda=2.762 pintar=4.973 copiarSalida=0.256 total=8.305
+[+334585ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.164 piramide+census=0.084 busqueda=0.293 perspectiva=2.512 transporte=0.000 limpieza=0.050 ocupacionZV=1.136 relleno=0.101 genVec=0.092 pruebas+confianza=0.000 composeA=3.838 composeB=0.001
+[+334585ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.252 busqueda=3.053 pintar=5.218 copiarSalida=0.245 total=8.768
+[+334754ms] ReleaseFeature: feature=9 recorded=502 resets=1 rejected=0
+[+336383ms] CreateFeature: feature=10 pipeline ready
+[+336384ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+336385ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+336387ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+336387ms] feature=10 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+336388ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+336388ms] feature=10 mode=2x (busqueda una vez por pareja)
+[+336408ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.150 piramide+census=0.048 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.048 pruebas+confianza=0.000 composeA=0.159 composeB=0.000
+[+336408ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.300 busqueda=0.199 pintar=0.209 copiarSalida=0.261 total=0.968
+[+336448ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.151 piramide+census=0.076 busqueda=0.271 perspectiva=2.277 transporte=0.000 limpieza=0.055 ocupacionZV=1.037 relleno=0.095 genVec=0.086 pruebas+confianza=0.000 composeA=3.723 composeB=0.001
+[+336448ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.344 busqueda=2.775 pintar=4.998 copiarSalida=0.256 total=8.372
+[+337279ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.174 piramide+census=0.076 busqueda=0.301 perspectiva=2.560 transporte=0.000 limpieza=0.050 ocupacionZV=1.148 relleno=0.097 genVec=0.198 pruebas+confianza=0.000 composeA=3.532 composeB=0.001
+[+337279ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.302 busqueda=3.111 pintar=5.026 copiarSalida=0.300 total=8.739
+[+338312ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.146 piramide+census=0.078 busqueda=0.252 perspectiva=2.290 transporte=0.000 limpieza=0.048 ocupacionZV=0.995 relleno=0.096 genVec=0.154 pruebas+confianza=0.000 composeA=3.307 composeB=0.001
+[+338312ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.403 busqueda=2.766 pintar=4.601 copiarSalida=0.254 total=8.024
+[+339348ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.163 piramide+census=0.085 busqueda=0.283 perspectiva=3.019 transporte=0.000 limpieza=0.051 ocupacionZV=1.400 relleno=0.103 genVec=0.252 pruebas+confianza=0.000 composeA=4.082 composeB=0.001
+[+339348ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.249 busqueda=3.550 pintar=5.889 copiarSalida=0.270 total=9.958
+[+339348ms] tecla 7: diagnostico ON, vista 01 procedencia final
+[+340381ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.166 piramide+census=0.085 busqueda=0.308 perspectiva=2.818 transporte=0.000 limpieza=0.052 ocupacionZV=1.246 relleno=0.101 genVec=0.190 pruebas+confianza=0.000 composeA=3.605 composeB=0.001
+[+340381ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.249 busqueda=3.378 pintar=5.195 copiarSalida=0.339 total=9.160
+[+341412ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.177 piramide+census=0.093 busqueda=0.354 perspectiva=3.058 transporte=0.000 limpieza=0.054 ocupacionZV=1.363 relleno=0.106 genVec=0.207 pruebas+confianza=0.000 composeA=3.882 composeB=0.001
+[+341413ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.265 busqueda=3.682 pintar=5.613 copiarSalida=0.362 total=9.922
+[+342448ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.160 piramide+census=0.086 busqueda=0.302 perspectiva=2.595 transporte=0.000 limpieza=0.053 ocupacionZV=1.218 relleno=0.107 genVec=0.192 pruebas+confianza=0.000 composeA=3.484 composeB=0.001
+[+342448ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.249 busqueda=3.142 pintar=5.053 copiarSalida=0.346 total=8.790
+[+343478ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.165 piramide+census=0.085 busqueda=0.313 perspectiva=2.766 transporte=0.000 limpieza=0.056 ocupacionZV=1.255 relleno=0.108 genVec=0.156 pruebas+confianza=0.000 composeA=3.566 composeB=0.001
+[+343479ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.251 busqueda=3.330 pintar=5.143 copiarSalida=0.359 total=9.082
+[+344515ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.144 piramide+census=0.078 busqueda=0.260 perspectiva=2.357 transporte=0.000 limpieza=0.041 ocupacionZV=1.049 relleno=0.087 genVec=0.159 pruebas+confianza=0.000 composeA=3.195 composeB=0.000
+[+344515ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.236 busqueda=2.839 pintar=4.531 copiarSalida=0.337 total=7.942
+[+344515ms] media gpuMs: fase con busqueda (n=10) entradas=0.285 busqueda=2.877 pintar=4.626 salida=0.308 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+344516ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.159 piramide+census=0.079 busqueda=0.264 perspectiva=2.374 transporte=0.000 limpieza=0.046 ocupacionZV=1.071 relleno=0.090 genVec=0.164 pruebas+confianza=0.000 composeA=3.253 composeB=0.001
+[+345558ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.159 piramide+census=0.089 busqueda=0.310 perspectiva=2.741 transporte=0.000 limpieza=0.050 ocupacionZV=1.249 relleno=0.104 genVec=0.148 pruebas+confianza=0.000 composeA=3.549 composeB=0.001
+[+345558ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.250 busqueda=3.299 pintar=5.101 copiarSalida=0.355 total=9.005
+[+346584ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.149 piramide+census=0.081 busqueda=0.285 perspectiva=2.422 transporte=0.000 limpieza=0.049 ocupacionZV=1.102 relleno=0.098 genVec=0.176 pruebas+confianza=0.000 composeA=3.300 composeB=0.001
+[+346584ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.269 busqueda=2.937 pintar=4.727 copiarSalida=0.341 total=8.274
+[+347617ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.143 piramide+census=0.073 busqueda=0.238 perspectiva=2.498 transporte=0.000 limpieza=0.051 ocupacionZV=1.084 relleno=0.099 genVec=0.185 pruebas+confianza=0.000 composeA=3.387 composeB=0.001
+[+347617ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.240 busqueda=2.952 pintar=4.807 copiarSalida=0.341 total=8.339
+[+348651ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.142 piramide+census=0.070 busqueda=0.258 perspectiva=2.349 transporte=0.000 limpieza=0.046 ocupacionZV=1.076 relleno=0.098 genVec=0.213 pruebas+confianza=0.000 composeA=3.288 composeB=0.001
+[+348651ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.236 busqueda=2.819 pintar=4.722 copiarSalida=0.345 total=8.122
+[+349722ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.166 piramide+census=0.089 busqueda=0.312 perspectiva=2.730 transporte=0.000 limpieza=0.049 ocupacionZV=1.215 relleno=0.106 genVec=0.200 pruebas+confianza=0.000 composeA=3.545 composeB=0.001
+[+349723ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.238 busqueda=3.297 pintar=5.116 copiarSalida=0.354 total=9.005
+[+350738ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.183 piramide+census=0.088 busqueda=0.320 perspectiva=2.898 transporte=0.000 limpieza=0.054 ocupacionZV=1.272 relleno=0.104 genVec=0.230 pruebas+confianza=0.000 composeA=3.916 composeB=0.001
+[+350739ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.312 busqueda=3.490 pintar=5.577 copiarSalida=0.404 total=9.784
+[+351780ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.140 piramide+census=0.074 busqueda=0.259 perspectiva=2.265 transporte=0.000 limpieza=0.050 ocupacionZV=1.048 relleno=0.097 genVec=0.164 pruebas+confianza=0.000 composeA=3.298 composeB=0.001
+[+351780ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.232 busqueda=2.739 pintar=4.658 copiarSalida=0.327 total=7.956
+[+352812ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.147 piramide+census=0.077 busqueda=0.267 perspectiva=2.418 transporte=0.000 limpieza=0.042 ocupacionZV=1.108 relleno=0.092 genVec=0.186 pruebas+confianza=0.000 composeA=3.442 composeB=0.001
+[+352812ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.245 busqueda=2.909 pintar=4.870 copiarSalida=0.339 total=8.363
+[+353844ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.140 piramide+census=0.080 busqueda=0.262 perspectiva=2.276 transporte=0.000 limpieza=0.043 ocupacionZV=1.064 relleno=0.101 genVec=0.167 pruebas+confianza=0.000 composeA=3.291 composeB=0.001
+[+353844ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.249 busqueda=2.759 pintar=4.665 copiarSalida=0.342 total=8.016
+[+355057ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.152 piramide+census=0.079 busqueda=0.274 perspectiva=2.773 transporte=0.000 limpieza=0.048 ocupacionZV=1.154 relleno=0.097 genVec=0.255 pruebas+confianza=0.000 composeA=0.170 composeB=0.000
+[+355058ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.285 busqueda=3.279 pintar=1.725 copiarSalida=0.333 total=5.622
+[+355058ms] media gpuMs: fase con busqueda (n=20) entradas=0.270 busqueda=2.963 pintar=4.611 salida=0.328 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+355058ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.156 piramide+census=0.080 busqueda=0.271 perspectiva=2.455 transporte=0.000 limpieza=0.047 ocupacionZV=1.104 relleno=0.095 genVec=0.178 pruebas+confianza=0.000 composeA=3.186 composeB=0.001
+[+356136ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.144 piramide+census=0.081 busqueda=0.256 perspectiva=1.654 transporte=0.000 limpieza=0.047 ocupacionZV=0.382 relleno=0.093 genVec=0.159 pruebas+confianza=0.000 composeA=0.150 composeB=0.000
+[+356137ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.224 busqueda=2.136 pintar=0.831 copiarSalida=0.306 total=3.498
+[+357175ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.252 piramide+census=0.139 busqueda=0.423 perspectiva=3.218 transporte=0.001 limpieza=0.080 ocupacionZV=0.648 relleno=0.143 genVec=0.348 pruebas+confianza=0.001 composeA=0.221 composeB=0.001
+[+357175ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.341 busqueda=4.032 pintar=1.442 copiarSalida=0.427 total=6.241
+[+358198ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.268 piramide+census=0.144 busqueda=0.486 perspectiva=3.542 transporte=0.001 limpieza=0.080 ocupacionZV=0.721 relleno=0.148 genVec=0.388 pruebas+confianza=0.001 composeA=0.230 composeB=0.001
+[+358198ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.369 busqueda=4.441 pintar=1.569 copiarSalida=0.442 total=6.821
+[+359230ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.177 piramide+census=0.087 busqueda=0.333 perspectiva=2.166 transporte=0.000 limpieza=0.052 ocupacionZV=0.482 relleno=0.104 genVec=0.110 pruebas+confianza=0.000 composeA=0.190 composeB=0.000
+[+359230ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.286 busqueda=2.764 pintar=0.938 copiarSalida=0.385 total=4.373
+[+360262ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.216 piramide+census=0.119 busqueda=0.396 perspectiva=3.081 transporte=0.001 limpieza=0.076 ocupacionZV=0.648 relleno=0.137 genVec=0.405 pruebas+confianza=0.001 composeA=0.250 composeB=0.001
+[+360263ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.344 busqueda=3.813 pintar=1.518 copiarSalida=0.471 total=6.146
+[+361301ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.179 piramide+census=0.095 busqueda=0.632 perspectiva=2.112 transporte=0.000 limpieza=0.053 ocupacionZV=0.467 relleno=0.102 genVec=0.261 pruebas+confianza=0.000 composeA=0.184 composeB=0.000
+[+361301ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.359 busqueda=3.017 pintar=1.067 copiarSalida=0.381 total=4.825
+[+362337ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.206 piramide+census=0.108 busqueda=0.422 perspectiva=2.642 transporte=0.000 limpieza=0.058 ocupacionZV=0.556 relleno=0.354 genVec=0.111 pruebas+confianza=0.000 composeA=0.196 composeB=0.000
+[+362337ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.316 busqueda=3.379 pintar=1.277 copiarSalida=0.383 total=5.355
+[+363366ms] gpuMs detalle frame=806 fase=1/1 medio+pasobajo=0.211 piramide+census=0.101 busqueda=0.406 perspectiva=2.689 transporte=0.001 limpieza=0.067 ocupacionZV=0.591 relleno=0.128 genVec=0.146 pruebas+confianza=0.001 composeA=0.198 composeB=0.000
+[+363366ms] gpuMs frame=806 fase=1/1 copiarEntradas=0.294 busqueda=3.409 pintar=1.132 copiarSalida=0.395 total=5.230
+[+364398ms] gpuMs detalle frame=837 fase=1/1 medio+pasobajo=0.201 piramide+census=0.109 busqueda=0.422 perspectiva=2.930 transporte=0.001 limpieza=0.059 ocupacionZV=0.593 relleno=0.132 genVec=0.110 pruebas+confianza=0.001 composeA=0.207 composeB=0.001
+[+364398ms] gpuMs frame=837 fase=1/1 copiarEntradas=0.322 busqueda=3.663 pintar=1.102 copiarSalida=0.407 total=5.493
+[+365431ms] gpuMs detalle frame=868 fase=1/1 medio+pasobajo=0.174 piramide+census=0.084 busqueda=0.288 perspectiva=2.174 transporte=0.000 limpieza=0.048 ocupacionZV=0.472 relleno=0.102 genVec=0.113 pruebas+confianza=0.000 composeA=0.186 composeB=0.000
+[+365431ms] gpuMs frame=868 fase=1/1 copiarEntradas=0.280 busqueda=2.720 pintar=0.921 copiarSalida=0.393 total=4.315
+[+365431ms] media gpuMs: fase con busqueda (n=30) entradas=0.285 busqueda=3.087 pintar=3.467 salida=0.352 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+365431ms] media detalle (fase con busqueda, n=30): medio+pasobajo=0.171 piramide+census=0.089 busqueda=0.316 perspectiva=2.511 transporte=0.000 limpieza=0.052 ocupacionZV=0.921 relleno=0.111 genVec=0.191 pruebas+confianza=0.000 composeA=2.191 composeB=0.001
+[+366465ms] gpuMs detalle frame=899 fase=1/1 medio+pasobajo=0.160 piramide+census=0.089 busqueda=0.310 perspectiva=2.737 transporte=0.000 limpieza=0.054 ocupacionZV=1.132 relleno=0.102 genVec=0.100 pruebas+confianza=0.000 composeA=0.170 composeB=0.000
+[+366465ms] gpuMs frame=899 fase=1/1 copiarEntradas=0.260 busqueda=3.296 pintar=1.559 copiarSalida=0.280 total=5.395
+[+367417ms] ReleaseFeature: feature=10 recorded=926 resets=1 rejected=0
+[+370389ms] CreateFeature: feature=11 pipeline ready
+[+370390ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+370390ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+370392ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+370393ms] feature=11 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+370393ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+370393ms] feature=11 mode=2x (busqueda una vez por pareja)
+[+370432ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.248 piramide+census=0.086 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.071 pruebas+confianza=0.001 composeA=0.359 composeB=0.001
+[+370432ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.360 busqueda=0.336 pintar=0.433 copiarSalida=0.355 total=1.485
+[+370486ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.174 piramide+census=0.092 busqueda=0.276 perspectiva=2.940 transporte=0.000 limpieza=0.052 ocupacionZV=1.288 relleno=0.105 genVec=0.098 pruebas+confianza=0.000 composeA=0.172 composeB=0.000
+[+370486ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.298 busqueda=3.482 pintar=1.716 copiarSalida=0.279 total=5.774
+[+371261ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.184 piramide+census=0.089 busqueda=0.305 perspectiva=3.148 transporte=0.000 limpieza=0.054 ocupacionZV=1.350 relleno=0.110 genVec=0.113 pruebas+confianza=0.000 composeA=0.187 composeB=0.000
+[+371261ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.298 busqueda=3.727 pintar=1.815 copiarSalida=0.296 total=6.136
+[+372273ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.146 piramide+census=0.083 busqueda=0.273 perspectiva=2.424 transporte=0.000 limpieza=0.049 ocupacionZV=1.061 relleno=0.096 genVec=0.100 pruebas+confianza=0.000 composeA=0.149 composeB=0.000
+[+372273ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.245 busqueda=2.926 pintar=1.456 copiarSalida=0.245 total=4.872
+[+373306ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.150 piramide+census=0.085 busqueda=0.293 perspectiva=2.566 transporte=0.000 limpieza=0.051 ocupacionZV=1.112 relleno=0.097 genVec=0.117 pruebas+confianza=0.000 composeA=0.180 composeB=0.000
+[+373307ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.309 busqueda=3.095 pintar=1.557 copiarSalida=0.270 total=5.232
+[+374341ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.146 piramide+census=0.080 busqueda=0.270 perspectiva=2.302 transporte=0.000 limpieza=0.049 ocupacionZV=1.023 relleno=0.100 genVec=0.099 pruebas+confianza=0.000 composeA=0.145 composeB=0.000
+[+374341ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.237 busqueda=2.799 pintar=1.416 copiarSalida=0.246 total=4.698
+[+375383ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.161 piramide+census=0.084 busqueda=0.308 perspectiva=2.703 transporte=0.000 limpieza=0.054 ocupacionZV=1.171 relleno=0.101 genVec=0.104 pruebas+confianza=0.000 composeA=0.167 composeB=0.000
+[+375383ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.246 busqueda=3.257 pintar=1.599 copiarSalida=0.266 total=5.368
+[+376404ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.152 piramide+census=0.085 busqueda=0.294 perspectiva=2.550 transporte=0.000 limpieza=0.051 ocupacionZV=1.110 relleno=0.102 genVec=0.092 pruebas+confianza=0.000 composeA=0.160 composeB=0.000
+[+376404ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.247 busqueda=3.081 pintar=1.516 copiarSalida=0.268 total=5.112
+[+377441ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.151 piramide+census=0.090 busqueda=0.304 perspectiva=2.646 transporte=0.000 limpieza=0.052 ocupacionZV=1.140 relleno=0.101 genVec=0.101 pruebas+confianza=0.000 composeA=0.163 composeB=0.000
+[+377441ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.250 busqueda=3.192 pintar=1.558 copiarSalida=0.260 total=5.261
+[+378474ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.143 piramide+census=0.082 busqueda=0.272 perspectiva=2.370 transporte=0.000 limpieza=0.049 ocupacionZV=1.036 relleno=0.097 genVec=0.097 pruebas+confianza=0.000 composeA=0.154 composeB=0.000
+[+378474ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.241 busqueda=2.866 pintar=1.434 copiarSalida=0.260 total=4.800
+[+378474ms] media gpuMs: fase con busqueda (n=10) entradas=0.273 busqueda=2.876 pintar=1.450 salida=0.275 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+378474ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.166 piramide+census=0.086 busqueda=0.259 perspectiva=2.365 transporte=0.000 limpieza=0.046 ocupacionZV=1.029 relleno=0.091 genVec=0.099 pruebas+confianza=0.000 composeA=0.184 composeB=0.000
+[+379505ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.148 piramide+census=0.084 busqueda=0.286 perspectiva=2.439 transporte=0.000 limpieza=0.048 ocupacionZV=1.074 relleno=0.097 genVec=0.117 pruebas+confianza=0.000 composeA=0.189 composeB=0.000
+[+379506ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.306 busqueda=2.958 pintar=1.526 copiarSalida=0.278 total=5.068
+[+380537ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.157 piramide+census=0.082 busqueda=0.286 perspectiva=2.553 transporte=0.000 limpieza=0.052 ocupacionZV=1.112 relleno=0.097 genVec=0.127 pruebas+confianza=0.000 composeA=0.402 composeB=0.000
+[+380537ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.298 busqueda=3.079 pintar=1.790 copiarSalida=0.263 total=5.430
+[+381573ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.148 piramide+census=0.091 busqueda=0.289 perspectiva=2.579 transporte=0.000 limpieza=0.051 ocupacionZV=1.123 relleno=0.100 genVec=0.099 pruebas+confianza=0.000 composeA=0.162 composeB=0.000
+[+381573ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.248 busqueda=3.107 pintar=1.535 copiarSalida=0.271 total=5.160
+[+382605ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.149 piramide+census=0.083 busqueda=0.289 perspectiva=2.471 transporte=0.000 limpieza=0.050 ocupacionZV=1.078 relleno=0.100 genVec=0.093 pruebas+confianza=0.000 composeA=0.159 composeB=0.000
+[+382605ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.241 busqueda=2.992 pintar=1.480 copiarSalida=0.258 total=4.971
+[+383639ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.140 piramide+census=0.080 busqueda=0.267 perspectiva=2.329 transporte=0.000 limpieza=0.049 ocupacionZV=0.988 relleno=0.099 genVec=0.174 pruebas+confianza=0.000 composeA=0.147 composeB=0.000
+[+383639ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.277 busqueda=2.816 pintar=1.457 copiarSalida=0.250 total=4.800
+[+384703ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.162 piramide+census=0.083 busqueda=0.256 perspectiva=2.709 transporte=0.000 limpieza=0.049 ocupacionZV=1.228 relleno=0.112 genVec=0.259 pruebas+confianza=0.000 composeA=3.851 composeB=0.001
+[+384703ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.254 busqueda=3.211 pintar=5.499 copiarSalida=0.256 total=9.220
+[+385734ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.168 piramide+census=0.089 busqueda=0.301 perspectiva=2.700 transporte=0.000 limpieza=0.051 ocupacionZV=1.179 relleno=0.112 genVec=0.198 pruebas+confianza=0.000 composeA=3.675 composeB=0.001
+[+385734ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.249 busqueda=3.258 pintar=5.216 copiarSalida=0.254 total=8.977
+[+386768ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.156 piramide+census=0.081 busqueda=0.294 perspectiva=2.532 transporte=0.000 limpieza=0.051 ocupacionZV=1.105 relleno=0.102 genVec=0.211 pruebas+confianza=0.000 composeA=3.496 composeB=0.001
+[+386768ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.281 busqueda=3.064 pintar=4.966 copiarSalida=0.264 total=8.575
+[+387801ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.157 piramide+census=0.087 busqueda=0.290 perspectiva=2.590 transporte=0.000 limpieza=0.051 ocupacionZV=1.110 relleno=0.112 genVec=0.177 pruebas+confianza=0.000 composeA=3.437 composeB=0.001
+[+387801ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.248 busqueda=3.126 pintar=4.888 copiarSalida=0.256 total=8.517
+[+388832ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.165 piramide+census=0.091 busqueda=0.327 perspectiva=2.926 transporte=0.000 limpieza=0.052 ocupacionZV=1.252 relleno=0.111 genVec=0.242 pruebas+confianza=0.000 composeA=3.786 composeB=0.001
+[+388833ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.252 busqueda=3.509 pintar=5.444 copiarSalida=0.283 total=9.488
+[+388833ms] media gpuMs: fase con busqueda (n=20) entradas=0.269 busqueda=2.994 pintar=2.415 salida=0.269 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+388833ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.160 piramide+census=0.085 busqueda=0.274 perspectiva=2.474 transporte=0.000 limpieza=0.048 ocupacionZV=1.077 relleno=0.098 genVec=0.134 pruebas+confianza=0.000 composeA=1.057 composeB=0.000
+[+389872ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.145 piramide+census=0.088 busqueda=0.269 perspectiva=2.430 transporte=0.000 limpieza=0.043 ocupacionZV=1.056 relleno=0.093 genVec=0.302 pruebas+confianza=0.000 composeA=3.566 composeB=0.001
+[+389872ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.276 busqueda=2.933 pintar=5.061 copiarSalida=0.245 total=8.514
+[+390904ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.145 piramide+census=0.084 busqueda=0.272 perspectiva=2.284 transporte=0.000 limpieza=0.048 ocupacionZV=1.031 relleno=0.098 genVec=0.232 pruebas+confianza=0.000 composeA=3.426 composeB=0.001
+[+390904ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.274 busqueda=2.784 pintar=4.837 copiarSalida=0.257 total=8.152
+[+391935ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.183 piramide+census=0.083 busqueda=0.263 perspectiva=2.764 transporte=0.000 limpieza=0.055 ocupacionZV=1.382 relleno=0.146 genVec=0.283 pruebas+confianza=0.000 composeA=4.388 composeB=0.001
+[+391936ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.306 busqueda=3.293 pintar=6.256 copiarSalida=0.263 total=10.118
+[+392977ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.169 piramide+census=0.092 busqueda=0.339 perspectiva=2.869 transporte=0.000 limpieza=0.056 ocupacionZV=1.357 relleno=0.126 genVec=0.333 pruebas+confianza=0.000 composeA=3.781 composeB=0.001
+[+392977ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.261 busqueda=3.470 pintar=5.654 copiarSalida=0.245 total=9.631
+[+394002ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.162 piramide+census=0.080 busqueda=0.284 perspectiva=2.479 transporte=0.000 limpieza=0.048 ocupacionZV=1.139 relleno=0.116 genVec=0.272 pruebas+confianza=0.000 composeA=3.508 composeB=0.001
+[+394003ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.255 busqueda=3.005 pintar=5.085 copiarSalida=0.244 total=8.588
+[+395035ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.163 piramide+census=0.090 busqueda=0.322 perspectiva=2.827 transporte=0.000 limpieza=0.057 ocupacionZV=1.184 relleno=0.105 genVec=0.203 pruebas+confianza=0.000 composeA=3.983 composeB=0.001
+[+395036ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.248 busqueda=3.402 pintar=5.532 copiarSalida=0.263 total=9.445
+[+396071ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.138 piramide+census=0.080 busqueda=0.262 perspectiva=2.280 transporte=0.000 limpieza=0.047 ocupacionZV=1.101 relleno=0.111 genVec=0.207 pruebas+confianza=0.000 composeA=3.461 composeB=0.001
+[+396071ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.240 busqueda=2.760 pintar=4.927 copiarSalida=0.254 total=8.182
+[+397104ms] gpuMs detalle frame=806 fase=1/1 medio+pasobajo=0.132 piramide+census=0.069 busqueda=0.252 perspectiva=2.252 transporte=0.000 limpieza=0.039 ocupacionZV=1.111 relleno=0.097 genVec=0.241 pruebas+confianza=0.000 composeA=3.453 composeB=0.001
+[+397104ms] gpuMs frame=806 fase=1/1 copiarEntradas=0.230 busqueda=2.704 pintar=4.942 copiarSalida=0.249 total=8.125
+[+398136ms] gpuMs detalle frame=837 fase=1/1 medio+pasobajo=0.145 piramide+census=0.079 busqueda=0.264 perspectiva=2.284 transporte=0.000 limpieza=0.050 ocupacionZV=1.147 relleno=0.108 genVec=0.203 pruebas+confianza=0.000 composeA=3.439 composeB=0.001
+[+398136ms] gpuMs frame=837 fase=1/1 copiarEntradas=0.287 busqueda=2.773 pintar=4.948 copiarSalida=0.249 total=8.257
+[+399170ms] gpuMs detalle frame=868 fase=1/1 medio+pasobajo=0.147 piramide+census=0.080 busqueda=0.262 perspectiva=2.274 transporte=0.000 limpieza=0.049 ocupacionZV=1.136 relleno=0.107 genVec=0.228 pruebas+confianza=0.000 composeA=3.498 composeB=0.001
+[+399170ms] gpuMs frame=868 fase=1/1 copiarEntradas=0.272 busqueda=2.764 pintar=5.019 copiarSalida=0.250 total=8.304
+[+399170ms] media gpuMs: fase con busqueda (n=30) entradas=0.268 busqueda=2.992 pintar=3.352 salida=0.263 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+399170ms] media detalle (fase con busqueda, n=30): medio+pasobajo=0.158 piramide+census=0.084 busqueda=0.276 perspectiva=2.474 transporte=0.000 limpieza=0.049 ocupacionZV=1.106 relleno=0.102 genVec=0.173 pruebas+confianza=0.000 composeA=1.921 composeB=0.001
+[+400206ms] gpuMs detalle frame=899 fase=1/1 medio+pasobajo=0.144 piramide+census=0.079 busqueda=0.265 perspectiva=2.276 transporte=0.000 limpieza=0.041 ocupacionZV=1.035 relleno=0.102 genVec=0.215 pruebas+confianza=0.000 composeA=3.519 composeB=0.001
+[+400206ms] gpuMs frame=899 fase=1/1 copiarEntradas=0.269 busqueda=2.766 pintar=4.912 copiarSalida=0.247 total=8.194
+[+401235ms] gpuMs detalle frame=930 fase=1/1 medio+pasobajo=0.183 piramide+census=0.099 busqueda=0.371 perspectiva=3.306 transporte=0.000 limpieza=0.058 ocupacionZV=1.419 relleno=0.120 genVec=0.197 pruebas+confianza=0.000 composeA=4.136 composeB=0.001
+[+401235ms] gpuMs frame=930 fase=1/1 copiarEntradas=0.318 busqueda=3.959 pintar=5.931 copiarSalida=0.269 total=10.477
+[+402268ms] gpuMs detalle frame=961 fase=1/1 medio+pasobajo=0.139 piramide+census=0.074 busqueda=0.282 perspectiva=2.435 transporte=0.000 limpieza=0.049 ocupacionZV=1.051 relleno=0.098 genVec=0.155 pruebas+confianza=0.000 composeA=3.473 composeB=0.001
+[+402269ms] gpuMs frame=961 fase=1/1 copiarEntradas=0.273 busqueda=2.930 pintar=4.826 copiarSalida=0.243 total=8.271
+[+403302ms] gpuMs detalle frame=992 fase=1/1 medio+pasobajo=0.154 piramide+census=0.085 busqueda=0.294 perspectiva=2.529 transporte=0.000 limpieza=0.054 ocupacionZV=1.093 relleno=0.100 genVec=0.182 pruebas+confianza=0.000 composeA=3.640 composeB=0.001
+[+403302ms] gpuMs frame=992 fase=1/1 copiarEntradas=0.248 busqueda=3.063 pintar=5.070 copiarSalida=0.250 total=8.631
+[+404335ms] gpuMs detalle frame=1023 fase=1/1 medio+pasobajo=0.167 piramide+census=0.089 busqueda=0.302 perspectiva=2.740 transporte=0.000 limpieza=0.051 ocupacionZV=1.176 relleno=0.108 genVec=0.194 pruebas+confianza=0.000 composeA=3.625 composeB=0.001
+[+404336ms] gpuMs frame=1023 fase=1/1 copiarEntradas=0.254 busqueda=3.298 pintar=5.156 copiarSalida=0.250 total=8.958
+[+405386ms] gpuMs detalle frame=1054 fase=1/1 medio+pasobajo=0.184 piramide+census=0.098 busqueda=0.348 perspectiva=3.111 transporte=0.000 limpieza=0.054 ocupacionZV=1.345 relleno=0.112 genVec=0.221 pruebas+confianza=0.000 composeA=4.061 composeB=0.001
+[+405386ms] gpuMs frame=1054 fase=1/1 copiarEntradas=0.515 busqueda=3.741 pintar=5.793 copiarSalida=0.277 total=10.326
+[+406420ms] gpuMs detalle frame=1085 fase=1/1 medio+pasobajo=0.160 piramide+census=0.088 busqueda=0.292 perspectiva=2.567 transporte=0.000 limpieza=0.051 ocupacionZV=1.133 relleno=0.100 genVec=0.178 pruebas+confianza=0.000 composeA=3.552 composeB=0.001
+[+406420ms] gpuMs frame=1085 fase=1/1 copiarEntradas=0.284 busqueda=3.107 pintar=5.015 copiarSalida=0.260 total=8.666
+[+407454ms] gpuMs detalle frame=1116 fase=1/1 medio+pasobajo=0.151 piramide+census=0.084 busqueda=0.271 perspectiva=2.285 transporte=0.000 limpieza=0.049 ocupacionZV=0.970 relleno=0.100 genVec=0.185 pruebas+confianza=0.000 composeA=3.623 composeB=0.001
+[+407454ms] gpuMs frame=1116 fase=1/1 copiarEntradas=0.348 busqueda=2.791 pintar=4.928 copiarSalida=0.258 total=8.325
+[+408486ms] gpuMs detalle frame=1147 fase=1/1 medio+pasobajo=0.152 piramide+census=0.085 busqueda=0.284 perspectiva=2.445 transporte=0.000 limpieza=0.052 ocupacionZV=1.104 relleno=0.102 genVec=0.260 pruebas+confianza=0.000 composeA=3.524 composeB=0.001
+[+408487ms] gpuMs frame=1147 fase=1/1 copiarEntradas=0.245 busqueda=2.966 pintar=5.043 copiarSalida=0.235 total=8.489
+[+409518ms] gpuMs detalle frame=1178 fase=1/1 medio+pasobajo=0.174 piramide+census=0.091 busqueda=0.338 perspectiva=2.988 transporte=0.000 limpieza=0.053 ocupacionZV=1.347 relleno=0.113 genVec=0.236 pruebas+confianza=0.000 composeA=3.918 composeB=0.001
+[+409519ms] gpuMs frame=1178 fase=1/1 copiarEntradas=0.262 busqueda=3.591 pintar=5.667 copiarSalida=0.253 total=9.774
+[+409519ms] media gpuMs: fase con busqueda (n=40) entradas=0.276 busqueda=3.050 pintar=3.823 salida=0.261 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+409519ms] media detalle (fase con busqueda, n=40): medio+pasobajo=0.159 piramide+census=0.085 busqueda=0.283 perspectiva=2.523 transporte=0.000 limpieza=0.049 ocupacionZV=1.121 relleno=0.103 genVec=0.180 pruebas+confianza=0.000 composeA=2.368 composeB=0.001
+[+410548ms] gpuMs detalle frame=1209 fase=1/1 medio+pasobajo=0.174 piramide+census=0.092 busqueda=0.359 perspectiva=3.226 transporte=0.000 limpieza=0.053 ocupacionZV=1.339 relleno=0.110 genVec=0.117 pruebas+confianza=0.000 composeA=0.185 composeB=0.000
+[+410549ms] gpuMs frame=1209 fase=1/1 copiarEntradas=0.308 busqueda=3.852 pintar=1.805 copiarSalida=0.294 total=6.259
+[+411054ms] ReleaseFeature: feature=11 recorded=1225 resets=1 rejected=0
+[+416323ms] CreateFeature: feature=12 pipeline ready
+[+416324ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+416324ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+416325ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+416326ms] feature=12 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+416326ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+416326ms] feature=12 mode=2x (busqueda una vez por pareja)
+[+416356ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.148 piramide+census=0.043 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.043 pruebas+confianza=0.000 composeA=0.156 composeB=0.001
+[+416356ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.246 busqueda=0.192 pintar=0.201 copiarSalida=0.303 total=0.941
+[+416392ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.140 piramide+census=0.074 busqueda=0.214 perspectiva=2.285 transporte=0.000 limpieza=0.048 ocupacionZV=1.010 relleno=0.098 genVec=0.164 pruebas+confianza=0.000 composeA=3.707 composeB=0.001
+[+416392ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.318 busqueda=2.714 pintar=5.029 copiarSalida=0.250 total=8.311
+[+417146ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.149 piramide+census=0.081 busqueda=0.217 perspectiva=2.263 transporte=0.000 limpieza=0.051 ocupacionZV=1.113 relleno=0.109 genVec=0.263 pruebas+confianza=0.000 composeA=3.420 composeB=0.001
+[+417146ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.265 busqueda=2.711 pintar=4.958 copiarSalida=0.251 total=8.184
+[+418173ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.173 piramide+census=0.090 busqueda=0.343 perspectiva=3.141 transporte=0.000 limpieza=0.054 ocupacionZV=1.431 relleno=0.107 genVec=0.278 pruebas+confianza=0.000 composeA=4.381 composeB=0.001
+[+418173ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.262 busqueda=3.747 pintar=6.252 copiarSalida=0.285 total=10.546
+[+419207ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.166 piramide+census=0.091 busqueda=0.316 perspectiva=2.828 transporte=0.000 limpieza=0.050 ocupacionZV=1.244 relleno=0.109 genVec=0.206 pruebas+confianza=0.000 composeA=3.867 composeB=0.001
+[+419207ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.255 busqueda=3.401 pintar=5.477 copiarSalida=0.268 total=9.401
+[+420239ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.155 piramide+census=0.085 busqueda=0.282 perspectiva=2.527 transporte=0.000 limpieza=0.051 ocupacionZV=1.135 relleno=0.100 genVec=0.174 pruebas+confianza=0.000 composeA=3.314 composeB=0.001
+[+420239ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.279 busqueda=3.050 pintar=4.775 copiarSalida=0.264 total=8.368
+[+421271ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.161 piramide+census=0.089 busqueda=0.306 perspectiva=2.718 transporte=0.000 limpieza=0.053 ocupacionZV=1.116 relleno=0.101 genVec=0.126 pruebas+confianza=0.000 composeA=3.552 composeB=0.001
+[+421271ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.239 busqueda=3.274 pintar=4.949 copiarSalida=0.280 total=8.742
+[+422306ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.152 piramide+census=0.085 busqueda=0.286 perspectiva=2.492 transporte=0.000 limpieza=0.050 ocupacionZV=1.057 relleno=0.098 genVec=0.151 pruebas+confianza=0.000 composeA=3.465 composeB=0.001
+[+422306ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.244 busqueda=3.015 pintar=4.822 copiarSalida=0.264 total=8.345
+[+423340ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.156 piramide+census=0.081 busqueda=0.305 perspectiva=2.697 transporte=0.000 limpieza=0.051 ocupacionZV=1.143 relleno=0.101 genVec=0.146 pruebas+confianza=0.000 composeA=3.582 composeB=0.001
+[+423340ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.248 busqueda=3.239 pintar=5.025 copiarSalida=0.273 total=8.784
+[+424372ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.143 piramide+census=0.080 busqueda=0.267 perspectiva=2.284 transporte=0.000 limpieza=0.048 ocupacionZV=1.009 relleno=0.098 genVec=0.157 pruebas+confianza=0.000 composeA=3.215 composeB=0.001
+[+424373ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.240 busqueda=2.775 pintar=4.528 copiarSalida=0.270 total=7.812
+[+424373ms] media gpuMs: fase con busqueda (n=10) entradas=0.259 busqueda=2.812 pintar=4.601 salida=0.271 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+424373ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.154 piramide+census=0.080 busqueda=0.254 perspectiva=2.324 transporte=0.000 limpieza=0.046 ocupacionZV=1.026 relleno=0.092 genVec=0.171 pruebas+confianza=0.000 composeA=3.266 composeB=0.001
+[+425405ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.154 piramide+census=0.082 busqueda=0.294 perspectiva=2.548 transporte=0.000 limpieza=0.046 ocupacionZV=1.091 relleno=0.098 genVec=0.146 pruebas+confianza=0.000 composeA=3.441 composeB=0.001
+[+425405ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.249 busqueda=3.078 pintar=4.823 copiarSalida=0.265 total=8.416
+[+426440ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.154 piramide+census=0.073 busqueda=0.261 perspectiva=2.242 transporte=0.000 limpieza=0.049 ocupacionZV=1.029 relleno=0.101 genVec=0.170 pruebas+confianza=0.000 composeA=3.161 composeB=0.001
+[+426440ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.326 busqueda=2.730 pintar=4.512 copiarSalida=0.270 total=7.839
+[+427472ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.168 piramide+census=0.090 busqueda=0.278 perspectiva=2.874 transporte=0.000 limpieza=0.053 ocupacionZV=1.236 relleno=0.108 genVec=0.178 pruebas+confianza=0.000 composeA=3.645 composeB=0.001
+[+427472ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.254 busqueda=3.411 pintar=5.221 copiarSalida=0.273 total=9.159
+[+428505ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.159 piramide+census=0.089 busqueda=0.304 perspectiva=2.615 transporte=0.000 limpieza=0.052 ocupacionZV=1.126 relleno=0.103 genVec=0.146 pruebas+confianza=0.000 composeA=3.605 composeB=0.001
+[+428505ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.252 busqueda=3.167 pintar=5.033 copiarSalida=0.252 total=8.705
+[+429538ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.158 piramide+census=0.088 busqueda=0.309 perspectiva=2.633 transporte=0.000 limpieza=0.052 ocupacionZV=1.136 relleno=0.097 genVec=0.202 pruebas+confianza=0.000 composeA=3.629 composeB=0.001
+[+429538ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.245 busqueda=3.188 pintar=5.117 copiarSalida=0.267 total=8.818
+[+430573ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.156 piramide+census=0.089 busqueda=0.307 perspectiva=2.640 transporte=0.000 limpieza=0.051 ocupacionZV=1.160 relleno=0.101 genVec=0.192 pruebas+confianza=0.000 composeA=3.629 composeB=0.001
+[+430574ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.250 busqueda=3.192 pintar=5.133 copiarSalida=0.266 total=8.841
+[+431618ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.169 piramide+census=0.090 busqueda=0.326 perspectiva=2.938 transporte=0.000 limpieza=0.052 ocupacionZV=1.278 relleno=0.105 genVec=0.215 pruebas+confianza=0.000 composeA=3.815 composeB=0.001
+[+431619ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.281 busqueda=3.523 pintar=5.466 copiarSalida=0.275 total=9.546
+[+432645ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.144 piramide+census=0.082 busqueda=0.278 perspectiva=2.283 transporte=0.000 limpieza=0.050 ocupacionZV=1.027 relleno=0.099 genVec=0.210 pruebas+confianza=0.000 composeA=3.400 composeB=0.001
+[+432645ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.324 busqueda=2.787 pintar=4.786 copiarSalida=0.261 total=8.159
+[+433714ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.149 piramide+census=0.094 busqueda=0.234 perspectiva=2.536 transporte=0.000 limpieza=0.049 ocupacionZV=1.121 relleno=0.102 genVec=0.250 pruebas+confianza=0.000 composeA=3.538 composeB=0.001
+[+433714ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.243 busqueda=3.013 pintar=5.060 copiarSalida=0.254 total=8.570
+[+434772ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.252 piramide+census=0.137 busqueda=0.430 perspectiva=4.345 transporte=0.001 limpieza=0.081 ocupacionZV=1.863 relleno=0.151 genVec=0.372 pruebas+confianza=0.001 composeA=5.775 composeB=0.001
+[+434774ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.393 busqueda=5.164 pintar=8.245 copiarSalida=0.349 total=14.150
+[+434774ms] media gpuMs: fase con busqueda (n=20) entradas=0.271 busqueda=3.069 pintar=4.971 salida=0.272 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+434774ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.160 piramide+census=0.086 busqueda=0.278 perspectiva=2.544 transporte=0.000 limpieza=0.050 ocupacionZV=1.116 relleno=0.099 genVec=0.190 pruebas+confianza=0.000 composeA=3.515 composeB=0.001
+[+435813ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.163 piramide+census=0.082 busqueda=0.272 perspectiva=2.743 transporte=0.000 limpieza=0.055 ocupacionZV=1.211 relleno=0.103 genVec=0.271 pruebas+confianza=0.000 composeA=3.793 composeB=0.001
+[+435815ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.294 busqueda=3.261 pintar=5.434 copiarSalida=0.310 total=9.299
+[+436834ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.196 piramide+census=0.101 busqueda=0.391 perspectiva=3.469 transporte=0.000 limpieza=0.061 ocupacionZV=1.499 relleno=0.122 genVec=0.343 pruebas+confianza=0.000 composeA=4.616 composeB=0.001
+[+436834ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.268 busqueda=4.158 pintar=6.642 copiarSalida=0.299 total=11.367
+[+437864ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.136 piramide+census=0.080 busqueda=0.224 perspectiva=2.381 transporte=0.000 limpieza=0.045 ocupacionZV=1.059 relleno=0.103 genVec=0.188 pruebas+confianza=0.000 composeA=3.413 composeB=0.001
+[+437864ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.231 busqueda=2.822 pintar=4.809 copiarSalida=0.254 total=8.117
+[+438894ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.160 piramide+census=0.085 busqueda=0.290 perspectiva=2.475 transporte=0.000 limpieza=0.053 ocupacionZV=1.109 relleno=0.102 genVec=0.273 pruebas+confianza=0.000 composeA=3.345 composeB=0.001
+[+438895ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.292 busqueda=3.011 pintar=4.883 copiarSalida=0.253 total=8.440
+[+439946ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.163 piramide+census=0.078 busqueda=0.305 perspectiva=2.707 transporte=0.000 limpieza=0.055 ocupacionZV=1.176 relleno=0.101 genVec=0.204 pruebas+confianza=0.000 composeA=3.548 composeB=0.001
+[+439946ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.300 busqueda=3.253 pintar=5.086 copiarSalida=0.256 total=8.894
+[+440993ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.190 piramide+census=0.100 busqueda=0.381 perspectiva=3.379 transporte=0.000 limpieza=0.059 ocupacionZV=1.456 relleno=0.120 genVec=0.253 pruebas+confianza=0.000 composeA=4.299 composeB=0.001
+[+440993ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.277 busqueda=4.051 pintar=6.187 copiarSalida=0.281 total=10.796
+[+442016ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.160 piramide+census=0.084 busqueda=0.309 perspectiva=2.745 transporte=0.000 limpieza=0.052 ocupacionZV=1.178 relleno=0.103 genVec=0.193 pruebas+confianza=0.000 composeA=3.661 composeB=0.001
+[+442016ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.248 busqueda=3.297 pintar=5.188 copiarSalida=0.269 total=9.003
+[+443047ms] gpuMs detalle frame=806 fase=1/1 medio+pasobajo=0.167 piramide+census=0.091 busqueda=0.321 perspectiva=2.824 transporte=0.000 limpieza=0.051 ocupacionZV=1.219 relleno=0.105 genVec=0.245 pruebas+confianza=0.000 composeA=3.760 composeB=0.001
+[+443048ms] gpuMs frame=806 fase=1/1 copiarEntradas=0.257 busqueda=3.404 pintar=5.381 copiarSalida=0.269 total=9.310
+[+444084ms] gpuMs detalle frame=837 fase=1/1 medio+pasobajo=0.148 piramide+census=0.082 busqueda=0.270 perspectiva=2.269 transporte=0.000 limpieza=0.049 ocupacionZV=1.000 relleno=0.098 genVec=0.152 pruebas+confianza=0.000 composeA=3.237 composeB=0.001
+[+444084ms] gpuMs frame=837 fase=1/1 copiarEntradas=0.325 busqueda=2.770 pintar=4.537 copiarSalida=0.259 total=7.891
+[+445126ms] gpuMs detalle frame=868 fase=1/1 medio+pasobajo=0.162 piramide+census=0.088 busqueda=0.311 perspectiva=2.712 transporte=0.001 limpieza=0.052 ocupacionZV=1.172 relleno=0.097 genVec=0.207 pruebas+confianza=0.000 composeA=3.678 composeB=0.001
+[+445126ms] gpuMs frame=868 fase=1/1 copiarEntradas=0.252 busqueda=3.273 pintar=5.207 copiarSalida=0.267 total=8.999
+[+445126ms] media gpuMs: fase con busqueda (n=30) entradas=0.272 busqueda=3.156 pintar=5.092 salida=0.272 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+445127ms] media detalle (fase con busqueda, n=30): medio+pasobajo=0.162 piramide+census=0.086 busqueda=0.288 perspectiva=2.620 transporte=0.000 limpieza=0.051 ocupacionZV=1.147 relleno=0.101 genVec=0.204 pruebas+confianza=0.000 composeA=3.588 composeB=0.001
+[+446224ms] gpuMs detalle frame=899 fase=1/1 medio+pasobajo=0.132 piramide+census=0.081 busqueda=0.268 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.442 pruebas+confianza=0.000 composeA=0.127 composeB=0.001
+[+446224ms] gpuMs frame=899 fase=1/1 copiarEntradas=0.215 busqueda=0.483 pintar=0.571 copiarSalida=0.243 total=1.512
+[+447255ms] gpuMs detalle frame=930 fase=1/1 medio+pasobajo=0.167 piramide+census=0.091 busqueda=0.327 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.098 pruebas+confianza=0.000 composeA=0.162 composeB=0.001
+[+447255ms] gpuMs frame=930 fase=1/1 copiarEntradas=0.219 busqueda=0.585 pintar=0.263 copiarSalida=0.275 total=1.342
+[+448288ms] gpuMs detalle frame=961 fase=1/1 medio+pasobajo=0.175 piramide+census=0.090 busqueda=0.342 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.106 pruebas+confianza=0.000 composeA=0.173 composeB=0.001
+[+448288ms] gpuMs frame=961 fase=1/1 copiarEntradas=0.245 busqueda=0.607 pintar=0.282 copiarSalida=0.316 total=1.451
+[+449322ms] gpuMs detalle frame=992 fase=1/1 medio+pasobajo=0.493 piramide+census=0.103 busqueda=0.348 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.131 pruebas+confianza=0.000 composeA=0.201 composeB=0.001
+[+449322ms] gpuMs frame=992 fase=1/1 copiarEntradas=0.239 busqueda=0.944 pintar=0.334 copiarSalida=0.350 total=1.868
+[+450355ms] gpuMs detalle frame=1023 fase=1/1 medio+pasobajo=0.168 piramide+census=0.086 busqueda=0.327 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.107 pruebas+confianza=0.000 composeA=0.166 composeB=0.001
+[+450355ms] gpuMs frame=1023 fase=1/1 copiarEntradas=0.247 busqueda=0.581 pintar=0.275 copiarSalida=0.308 total=1.410
+[+451389ms] gpuMs detalle frame=1054 fase=1/1 medio+pasobajo=0.183 piramide+census=0.104 busqueda=0.347 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.001 relleno=0.001 genVec=0.147 pruebas+confianza=0.000 composeA=0.211 composeB=0.000
+[+451390ms] gpuMs frame=1054 fase=1/1 copiarEntradas=0.280 busqueda=0.634 pintar=0.360 copiarSalida=0.366 total=1.640
+[+451709ms] ReleaseFeature: feature=12 recorded=1064 resets=1 rejected=0
+[+455379ms] CreateFeature: feature=13 pipeline ready
+[+455380ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+455380ms] profundidad 1920x1080 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+455382ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+455382ms] feature=13 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+455383ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+455383ms] feature=13 mode=2x (busqueda una vez por pareja)
+[+455406ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.162 piramide+census=0.091 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.062 pruebas+confianza=0.000 composeA=0.159 composeB=0.000
+[+455406ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.287 busqueda=0.254 pintar=0.222 copiarSalida=0.282 total=1.045
+[+455454ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.150 piramide+census=0.084 busqueda=0.269 perspectiva=1.656 transporte=0.000 limpieza=0.048 ocupacionZV=0.377 relleno=0.093 genVec=0.081 pruebas+confianza=0.000 composeA=0.154 composeB=0.000
+[+455455ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.292 busqueda=2.159 pintar=0.755 copiarSalida=0.258 total=3.463
+[+456126ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.164 piramide+census=0.087 busqueda=0.307 perspectiva=1.913 transporte=0.000 limpieza=0.051 ocupacionZV=0.431 relleno=0.101 genVec=0.101 pruebas+confianza=0.000 composeA=0.162 composeB=0.000
+[+456127ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.275 busqueda=2.472 pintar=0.847 copiarSalida=0.274 total=3.869
+[+457161ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.172 piramide+census=0.081 busqueda=0.273 perspectiva=2.393 transporte=0.000 limpieza=0.051 ocupacionZV=1.071 relleno=0.099 genVec=0.094 pruebas+confianza=0.000 composeA=3.694 composeB=0.001
+[+457162ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.319 busqueda=2.919 pintar=5.009 copiarSalida=0.267 total=8.513
+[+458237ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.195 piramide+census=0.101 busqueda=0.400 perspectiva=0.001 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.231 pruebas+confianza=0.000 composeA=0.420 composeB=0.000
+[+458237ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.303 busqueda=0.697 pintar=0.653 copiarSalida=0.304 total=1.958
+[+459279ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.187 piramide+census=0.098 busqueda=0.380 perspectiva=0.001 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.173 pruebas+confianza=0.000 composeA=0.408 composeB=0.001
+[+459279ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.245 busqueda=0.666 pintar=0.583 copiarSalida=0.301 total=1.794
+[+460308ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.218 piramide+census=0.115 busqueda=0.371 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.123 pruebas+confianza=0.001 composeA=0.490 composeB=0.001
+[+460309ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.291 busqueda=0.704 pintar=0.615 copiarSalida=0.351 total=1.962
+[+461182ms] ReleaseFeature: feature=13 recorded=182 resets=1 rejected=0
+[+462721ms] CreateFeature: feature=14 pipeline ready
+[+462722ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+462722ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+462724ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+462724ms] feature=14 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+462725ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+462725ms] feature=14 mode=2x (busqueda una vez por pareja)
+[+462752ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.166 piramide+census=0.057 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.042 pruebas+confianza=0.000 composeA=0.161 composeB=0.000
+[+462752ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.260 busqueda=0.224 pintar=0.204 copiarSalida=0.275 total=0.963
+[+462796ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.149 piramide+census=0.072 busqueda=0.272 perspectiva=2.276 transporte=0.000 limpieza=0.049 ocupacionZV=1.065 relleno=0.102 genVec=0.085 pruebas+confianza=0.000 composeA=3.700 composeB=0.001
+[+462796ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.322 busqueda=2.770 pintar=5.001 copiarSalida=0.262 total=8.356
+[+463632ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.161 piramide+census=0.083 busqueda=0.317 perspectiva=2.778 transporte=0.000 limpieza=0.048 ocupacionZV=1.264 relleno=0.095 genVec=0.093 pruebas+confianza=0.000 composeA=4.406 composeB=0.001
+[+463632ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.247 busqueda=3.340 pintar=5.908 copiarSalida=0.279 total=9.773
+[+464103ms] tecla 7: diagnostico ON, vista 01 procedencia final
+[+464677ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.141 piramide+census=0.078 busqueda=0.264 perspectiva=2.288 transporte=0.000 limpieza=0.053 ocupacionZV=1.062 relleno=0.092 genVec=0.172 pruebas+confianza=0.000 composeA=3.250 composeB=0.001
+[+464678ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.226 busqueda=2.772 pintar=4.629 copiarSalida=0.346 total=7.974
+[+465711ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.132 piramide+census=0.068 busqueda=0.254 perspectiva=2.299 transporte=0.000 limpieza=0.049 ocupacionZV=1.062 relleno=0.096 genVec=0.168 pruebas+confianza=0.000 composeA=3.278 composeB=0.001
+[+465711ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.259 busqueda=2.754 pintar=4.653 copiarSalida=0.345 total=8.011
+[+466752ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.146 piramide+census=0.175 busqueda=0.280 perspectiva=2.544 transporte=0.000 limpieza=0.043 ocupacionZV=1.105 relleno=0.090 genVec=0.166 pruebas+confianza=0.000 composeA=3.325 composeB=0.000
+[+466752ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.252 busqueda=3.147 pintar=4.730 copiarSalida=0.330 total=8.458
+[+467782ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.163 piramide+census=0.087 busqueda=0.320 perspectiva=2.635 transporte=0.000 limpieza=0.050 ocupacionZV=1.188 relleno=0.100 genVec=0.193 pruebas+confianza=0.000 composeA=3.508 composeB=0.001
+[+467782ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.253 busqueda=3.205 pintar=5.040 copiarSalida=0.359 total=8.858
+[+468835ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.135 piramide+census=0.073 busqueda=0.257 perspectiva=2.275 transporte=0.000 limpieza=0.046 ocupacionZV=1.060 relleno=0.095 genVec=0.165 pruebas+confianza=0.000 composeA=3.231 composeB=0.001
+[+468835ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.302 busqueda=2.740 pintar=4.600 copiarSalida=0.337 total=7.978
+[+469859ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.138 piramide+census=0.073 busqueda=0.235 perspectiva=2.408 transporte=0.000 limpieza=0.045 ocupacionZV=1.093 relleno=0.088 genVec=0.157 pruebas+confianza=0.000 composeA=3.326 composeB=0.001
+[+469859ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.234 busqueda=2.856 pintar=4.710 copiarSalida=0.338 total=8.138
+[+469893ms] tecla 7: diagnostico OFF, vista 01 procedencia final
+[+470891ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.143 piramide+census=0.081 busqueda=0.264 perspectiva=2.278 transporte=0.000 limpieza=0.048 ocupacionZV=1.060 relleno=0.099 genVec=0.160 pruebas+confianza=0.000 composeA=3.204 composeB=0.001
+[+470892ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.234 busqueda=2.766 pintar=4.571 copiarSalida=0.255 total=7.826
+[+470892ms] media gpuMs: fase con busqueda (n=10) entradas=0.259 busqueda=2.657 pintar=4.405 salida=0.313 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+470892ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.148 piramide+census=0.085 busqueda=0.246 perspectiva=2.178 transporte=0.000 limpieza=0.043 ocupacionZV=0.996 relleno=0.086 genVec=0.140 pruebas+confianza=0.000 composeA=3.139 composeB=0.001
+[+471935ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.235 piramide+census=0.126 busqueda=0.453 perspectiva=3.236 transporte=0.000 limpieza=0.058 ocupacionZV=1.399 relleno=0.112 genVec=0.192 pruebas+confianza=0.000 composeA=3.985 composeB=0.001
+[+471935ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.318 busqueda=4.050 pintar=5.747 copiarSalida=0.274 total=10.389
+[+472956ms] tecla 7: diagnostico ON, vista 01 procedencia final
+[+473027ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.147 piramide+census=0.083 busqueda=0.278 perspectiva=2.403 transporte=0.000 limpieza=0.049 ocupacionZV=1.101 relleno=0.097 genVec=0.155 pruebas+confianza=0.000 composeA=3.254 composeB=0.001
+[+473027ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.241 busqueda=2.911 pintar=4.656 copiarSalida=0.329 total=8.137
+[+474058ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.146 piramide+census=0.075 busqueda=0.252 perspectiva=2.577 transporte=0.000 limpieza=0.051 ocupacionZV=0.595 relleno=0.100 genVec=0.171 pruebas+confianza=0.000 composeA=3.192 composeB=0.001
+[+474059ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.235 busqueda=3.051 pintar=4.109 copiarSalida=0.349 total=7.744
+[+475094ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.144 piramide+census=0.075 busqueda=0.243 perspectiva=2.546 transporte=0.000 limpieza=0.050 ocupacionZV=1.151 relleno=0.102 genVec=0.189 pruebas+confianza=0.000 composeA=3.329 composeB=0.000
+[+475094ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.232 busqueda=3.008 pintar=4.822 copiarSalida=0.350 total=8.412
+[+476129ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.164 piramide+census=0.088 busqueda=0.314 perspectiva=2.732 transporte=0.000 limpieza=0.052 ocupacionZV=1.238 relleno=0.103 genVec=0.174 pruebas+confianza=0.000 composeA=3.581 composeB=0.001
+[+476129ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.251 busqueda=3.299 pintar=5.149 copiarSalida=0.361 total=9.059
+[+477175ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.155 piramide+census=0.087 busqueda=0.301 perspectiva=2.532 transporte=0.000 limpieza=0.054 ocupacionZV=1.038 relleno=0.100 genVec=0.087 pruebas+confianza=0.000 composeA=3.853 composeB=0.000
+[+477175ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.244 busqueda=3.076 pintar=5.133 copiarSalida=0.341 total=8.794
+[+477261ms] ReleaseFeature: feature=14 recorded=437 resets=1 rejected=0
+[+528132ms] CreateFeature: feature=15 pipeline ready
+[+528135ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+528136ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+528148ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+528148ms] feature=15 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+528148ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+528149ms] feature=15 mode=2x (busqueda una vez por pareja)
+[+528171ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.531 piramide+census=0.188 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.182 pruebas+confianza=0.001 composeA=0.469 composeB=0.001
+[+528172ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.676 busqueda=0.724 pintar=0.658 copiarSalida=0.698 total=2.756
+[+528214ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.157 piramide+census=0.083 busqueda=0.272 perspectiva=2.363 transporte=0.000 limpieza=0.050 ocupacionZV=1.009 relleno=0.098 genVec=0.098 pruebas+confianza=0.000 composeA=3.711 composeB=0.000
+[+528214ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.321 busqueda=2.875 pintar=4.967 copiarSalida=0.260 total=8.423
+[+528945ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.153 piramide+census=0.080 busqueda=0.229 perspectiva=2.350 transporte=0.000 limpieza=0.047 ocupacionZV=1.054 relleno=0.095 genVec=0.151 pruebas+confianza=0.000 composeA=3.232 composeB=0.001
+[+528945ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.238 busqueda=2.812 pintar=4.580 copiarSalida=0.265 total=7.894
+[+529980ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.208 piramide+census=0.089 busqueda=0.311 perspectiva=2.710 transporte=0.000 limpieza=0.053 ocupacionZV=1.210 relleno=0.099 genVec=0.146 pruebas+confianza=0.000 composeA=3.583 composeB=0.001
+[+529980ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.590 busqueda=3.319 pintar=5.093 copiarSalida=0.259 total=9.262
+[+531018ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.205 piramide+census=0.099 busqueda=0.297 perspectiva=3.141 transporte=0.000 limpieza=0.053 ocupacionZV=1.373 relleno=0.116 genVec=0.161 pruebas+confianza=0.000 composeA=4.015 composeB=0.001
+[+531018ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.625 busqueda=3.743 pintar=5.720 copiarSalida=0.279 total=10.367
+[+532062ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.148 piramide+census=0.080 busqueda=0.274 perspectiva=2.449 transporte=0.000 limpieza=0.071 ocupacionZV=1.158 relleno=0.096 genVec=0.182 pruebas+confianza=0.000 composeA=3.125 composeB=0.001
+[+532062ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.243 busqueda=2.951 pintar=4.632 copiarSalida=0.250 total=8.076
+[+533120ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.198 piramide+census=0.080 busqueda=0.283 perspectiva=2.924 transporte=0.000 limpieza=0.052 ocupacionZV=1.281 relleno=0.107 genVec=0.193 pruebas+confianza=0.000 composeA=3.926 composeB=0.001
+[+533120ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.603 busqueda=3.485 pintar=5.561 copiarSalida=0.271 total=9.920
+[+534155ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.145 piramide+census=0.066 busqueda=0.229 perspectiva=2.344 transporte=0.000 limpieza=0.049 ocupacionZV=1.072 relleno=0.105 genVec=0.166 pruebas+confianza=0.000 composeA=3.371 composeB=0.001
+[+534155ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.322 busqueda=2.785 pintar=4.764 copiarSalida=0.261 total=8.132
+[+535191ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.141 piramide+census=0.081 busqueda=0.269 perspectiva=2.276 transporte=0.000 limpieza=0.046 ocupacionZV=1.378 relleno=0.074 genVec=0.163 pruebas+confianza=0.000 composeA=3.258 composeB=0.001
+[+535191ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.242 busqueda=2.767 pintar=4.920 copiarSalida=0.261 total=8.191
+[+536224ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=0.148 piramide+census=0.080 busqueda=0.260 perspectiva=2.466 transporte=0.001 limpieza=0.040 ocupacionZV=1.028 relleno=0.080 genVec=0.143 pruebas+confianza=0.000 composeA=3.314 composeB=0.001
+[+536224ms] gpuMs frame=248 fase=1/1 copiarEntradas=0.230 busqueda=2.955 pintar=4.606 copiarSalida=0.262 total=8.053
+[+536224ms] media gpuMs: fase con busqueda (n=10) entradas=0.409 busqueda=2.842 pintar=4.550 salida=0.307 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+536224ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.203 piramide+census=0.093 busqueda=0.243 perspectiva=2.302 transporte=0.000 limpieza=0.046 ocupacionZV=1.057 relleno=0.087 genVec=0.159 pruebas+confianza=0.000 composeA=3.200 composeB=0.001
+[+537260ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.150 piramide+census=0.083 busqueda=0.283 perspectiva=2.442 transporte=0.000 limpieza=0.039 ocupacionZV=1.106 relleno=0.094 genVec=0.152 pruebas+confianza=0.000 composeA=3.478 composeB=0.001
+[+537260ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.241 busqueda=2.958 pintar=4.870 copiarSalida=0.251 total=8.320
+[+538295ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.162 piramide+census=0.083 busqueda=0.324 perspectiva=2.664 transporte=0.000 limpieza=0.053 ocupacionZV=1.193 relleno=0.101 genVec=0.221 pruebas+confianza=0.000 composeA=3.495 composeB=0.001
+[+538295ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.250 busqueda=3.234 pintar=5.063 copiarSalida=0.264 total=8.811
+[+539331ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.152 piramide+census=0.078 busqueda=0.251 perspectiva=2.518 transporte=0.000 limpieza=0.054 ocupacionZV=1.136 relleno=0.096 genVec=0.164 pruebas+confianza=0.000 composeA=3.418 composeB=0.001
+[+539332ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.241 busqueda=3.000 pintar=4.868 copiarSalida=0.252 total=8.361
+[+540402ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.149 piramide+census=0.083 busqueda=0.274 perspectiva=2.298 transporte=0.000 limpieza=0.047 ocupacionZV=1.052 relleno=0.089 genVec=0.165 pruebas+confianza=0.000 composeA=3.213 composeB=0.001
+[+540402ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.230 busqueda=2.805 pintar=4.567 copiarSalida=0.254 total=7.856
+[+541548ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.208 piramide+census=0.085 busqueda=0.372 perspectiva=2.771 transporte=0.000 limpieza=0.052 ocupacionZV=1.250 relleno=0.103 genVec=0.180 pruebas+confianza=0.000 composeA=3.682 composeB=0.001
+[+541549ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.617 busqueda=3.437 pintar=5.269 copiarSalida=0.270 total=9.592
+[+542615ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.154 piramide+census=0.081 busqueda=0.280 perspectiva=2.374 transporte=0.000 limpieza=0.048 ocupacionZV=1.101 relleno=0.099 genVec=0.176 pruebas+confianza=0.000 composeA=3.295 composeB=0.001
+[+542615ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.265 busqueda=2.890 pintar=4.720 copiarSalida=0.233 total=8.108
+[+543646ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.164 piramide+census=0.089 busqueda=0.317 perspectiva=2.734 transporte=0.000 limpieza=0.051 ocupacionZV=1.219 relleno=0.090 genVec=0.172 pruebas+confianza=0.000 composeA=3.551 composeB=0.001
+[+543646ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.250 busqueda=3.303 pintar=5.083 copiarSalida=0.265 total=8.901
+[+544682ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.206 piramide+census=0.095 busqueda=0.320 perspectiva=2.756 transporte=0.000 limpieza=0.051 ocupacionZV=0.650 relleno=0.102 genVec=0.168 pruebas+confianza=0.000 composeA=3.421 composeB=0.001
+[+544682ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.568 busqueda=3.377 pintar=4.393 copiarSalida=0.245 total=8.582
+[+545740ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.178 piramide+census=0.094 busqueda=0.295 perspectiva=3.089 transporte=0.000 limpieza=0.054 ocupacionZV=1.375 relleno=0.106 genVec=0.183 pruebas+confianza=0.000 composeA=3.911 composeB=0.001
+[+545740ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.271 busqueda=3.656 pintar=5.630 copiarSalida=0.284 total=9.841
+[+546756ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.235 piramide+census=0.110 busqueda=0.381 perspectiva=3.805 transporte=0.001 limpieza=0.067 ocupacionZV=1.635 relleno=0.123 genVec=0.187 pruebas+confianza=0.000 composeA=4.493 composeB=0.001
+[+546756ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.748 busqueda=4.530 pintar=6.506 copiarSalida=0.299 total=12.083
+[+546756ms] media gpuMs: fase con busqueda (n=20) entradas=0.388 busqueda=3.080 pintar=4.824 salida=0.284 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+546756ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.190 piramide+census=0.090 busqueda=0.276 perspectiva=2.524 transporte=0.000 limpieza=0.049 ocupacionZV=1.114 relleno=0.094 genVec=0.168 pruebas+confianza=0.000 composeA=3.398 composeB=0.001
+[+547805ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.206 piramide+census=0.086 busqueda=0.279 perspectiva=2.800 transporte=0.000 limpieza=0.057 ocupacionZV=1.266 relleno=0.103 genVec=0.181 pruebas+confianza=0.000 composeA=3.660 composeB=0.001
+[+547805ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.622 busqueda=3.372 pintar=5.268 copiarSalida=0.266 total=9.528
+[+548481ms] ReleaseFeature: feature=15 recorded=608 resets=1 rejected=0
+[+577499ms] CreateFeature: feature=16 pipeline ready
+[+577500ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+577500ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+577502ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+577502ms] feature=16 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+577503ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+577504ms] feature=16 mode=2x (busqueda una vez por pareja)
+[+577533ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.281 piramide+census=0.098 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.086 pruebas+confianza=0.001 composeA=0.368 composeB=0.001
+[+577534ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.372 busqueda=0.381 pintar=0.458 copiarSalida=0.367 total=1.578
+[+577586ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.189 piramide+census=0.082 busqueda=0.266 perspectiva=3.032 transporte=0.001 limpieza=0.051 ocupacionZV=1.206 relleno=0.103 genVec=0.123 pruebas+confianza=0.000 composeA=4.045 composeB=0.001
+[+577587ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.319 busqueda=3.570 pintar=5.529 copiarSalida=0.255 total=9.672
+[+578248ms] ReleaseFeature: feature=16 recorded=30 resets=1 rejected=0
+[+3091674ms] CreateFeature: feature=17 pipeline ready
+[+3091676ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+3091676ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+3091681ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+3091682ms] feature=17 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+3091682ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+3091682ms] feature=17 mode=2x (busqueda una vez por pareja)
+[+3091717ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.276 piramide+census=0.096 busqueda=0.001 perspectiva=0.001 transporte=0.001 limpieza=0.001 ocupacionZV=0.001 relleno=0.001 genVec=0.096 pruebas+confianza=0.001 composeA=0.268 composeB=0.001
+[+3091717ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.387 busqueda=0.374 pintar=0.368 copiarSalida=0.397 total=1.526
+[+3091770ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.167 piramide+census=0.090 busqueda=0.318 perspectiva=2.752 transporte=0.000 limpieza=0.052 ocupacionZV=1.221 relleno=0.106 genVec=0.106 pruebas+confianza=0.000 composeA=4.029 composeB=0.001
+[+3091771ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.322 busqueda=3.327 pintar=5.514 copiarSalida=0.262 total=9.426
+[+3092502ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.168 piramide+census=0.092 busqueda=0.327 perspectiva=2.926 transporte=0.000 limpieza=0.053 ocupacionZV=1.309 relleno=0.107 genVec=0.106 pruebas+confianza=0.000 composeA=4.273 composeB=0.001
+[+3092502ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.253 busqueda=3.513 pintar=5.849 copiarSalida=0.275 total=9.890
+[+3093536ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.168 piramide+census=0.093 busqueda=0.339 perspectiva=3.095 transporte=0.000 limpieza=0.054 ocupacionZV=1.416 relleno=0.104 genVec=0.103 pruebas+confianza=0.000 composeA=4.652 composeB=0.001
+[+3093536ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.277 busqueda=3.695 pintar=6.330 copiarSalida=0.269 total=10.572
+[+3094568ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.157 piramide+census=0.088 busqueda=0.315 perspectiva=2.785 transporte=0.000 limpieza=0.053 ocupacionZV=1.253 relleno=0.101 genVec=0.102 pruebas+confianza=0.000 composeA=4.120 composeB=0.001
+[+3094569ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.249 busqueda=3.346 pintar=5.630 copiarSalida=0.269 total=9.494
+[+3095619ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.139 piramide+census=0.078 busqueda=0.258 perspectiva=2.261 transporte=0.000 limpieza=0.048 ocupacionZV=0.975 relleno=0.098 genVec=0.154 pruebas+confianza=0.000 composeA=3.250 composeB=0.001
+[+3095619ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.230 busqueda=2.736 pintar=4.526 copiarSalida=0.257 total=7.749
+[+3096650ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.177 piramide+census=0.094 busqueda=0.355 perspectiva=3.097 transporte=0.000 limpieza=0.054 ocupacionZV=1.368 relleno=0.102 genVec=0.202 pruebas+confianza=0.000 composeA=3.933 composeB=0.000
+[+3096651ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.256 busqueda=3.724 pintar=5.660 copiarSalida=0.273 total=9.913
+[+3097713ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.194 piramide+census=0.113 busqueda=0.353 perspectiva=3.528 transporte=0.000 limpieza=0.065 ocupacionZV=1.524 relleno=0.119 genVec=0.248 pruebas+confianza=0.000 composeA=4.213 composeB=0.001
+[+3097713ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.292 busqueda=4.188 pintar=6.170 copiarSalida=0.283 total=10.934
+[+3098773ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.159 piramide+census=0.084 busqueda=0.291 perspectiva=2.584 transporte=0.000 limpieza=0.050 ocupacionZV=1.046 relleno=0.096 genVec=0.105 pruebas+confianza=0.000 composeA=3.935 composeB=0.001
+[+3098773ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.244 busqueda=3.118 pintar=5.234 copiarSalida=0.267 total=8.863
+[+3098852ms] ReleaseFeature: feature=17 recorded=220 resets=1 rejected=0
+[+3103662ms] CreateFeature: feature=18 pipeline ready
+[+3103662ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+3103663ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+3103665ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+3103665ms] feature=18 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+3103666ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+3103667ms] feature=18 mode=2x (busqueda una vez por pareja)
+[+3103683ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.158 piramide+census=0.048 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.053 pruebas+confianza=0.000 composeA=0.161 composeB=0.000
+[+3103684ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.276 busqueda=0.207 pintar=0.216 copiarSalida=0.284 total=0.984
+[+3103726ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.157 piramide+census=0.081 busqueda=0.262 perspectiva=2.298 transporte=0.000 limpieza=0.053 ocupacionZV=1.048 relleno=0.100 genVec=0.096 pruebas+confianza=0.000 composeA=3.702 composeB=0.000
+[+3103726ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.337 busqueda=2.798 pintar=5.000 copiarSalida=0.261 total=8.397
+[+3104461ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.175 piramide+census=0.086 busqueda=0.326 perspectiva=2.870 transporte=0.000 limpieza=0.054 ocupacionZV=1.274 relleno=0.103 genVec=0.121 pruebas+confianza=0.000 composeA=4.473 composeB=0.000
+[+3104461ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.305 busqueda=3.458 pintar=6.026 copiarSalida=0.253 total=10.042
+[+3105506ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.142 piramide+census=0.080 busqueda=0.260 perspectiva=2.380 transporte=0.000 limpieza=0.047 ocupacionZV=1.012 relleno=0.093 genVec=0.171 pruebas+confianza=0.000 composeA=3.414 composeB=0.000
+[+3105506ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.246 busqueda=2.862 pintar=4.737 copiarSalida=0.253 total=8.097
+[+3106535ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.189 piramide+census=0.085 busqueda=0.328 perspectiva=2.956 transporte=0.000 limpieza=0.049 ocupacionZV=1.245 relleno=0.117 genVec=0.209 pruebas+confianza=0.000 composeA=3.769 composeB=0.001
+[+3106535ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.387 busqueda=3.558 pintar=5.391 copiarSalida=0.269 total=9.605
+[+3107568ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.176 piramide+census=0.092 busqueda=0.339 perspectiva=2.995 transporte=0.000 limpieza=0.053 ocupacionZV=1.285 relleno=0.110 genVec=0.225 pruebas+confianza=0.000 composeA=3.904 composeB=0.000
+[+3107568ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.263 busqueda=3.602 pintar=5.578 copiarSalida=0.274 total=9.716
+[+3108602ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.148 piramide+census=0.087 busqueda=0.302 perspectiva=2.651 transporte=0.000 limpieza=0.049 ocupacionZV=1.172 relleno=0.098 genVec=0.187 pruebas+confianza=0.000 composeA=3.599 composeB=0.000
+[+3108603ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.248 busqueda=3.189 pintar=5.107 copiarSalida=0.266 total=8.811
+[+3109641ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.157 piramide+census=0.089 busqueda=0.290 perspectiva=2.584 transporte=0.000 limpieza=0.050 ocupacionZV=1.063 relleno=0.099 genVec=0.096 pruebas+confianza=0.000 composeA=3.935 composeB=0.000
+[+3109642ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.252 busqueda=3.121 pintar=5.243 copiarSalida=0.267 total=8.883
+[+3110690ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.161 piramide+census=0.091 busqueda=0.334 perspectiva=2.967 transporte=0.000 limpieza=0.052 ocupacionZV=1.316 relleno=0.109 genVec=0.105 pruebas+confianza=0.000 composeA=4.321 composeB=0.000
+[+3110690ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.257 busqueda=3.553 pintar=5.904 copiarSalida=0.274 total=9.988
+[+3111061ms] ReleaseFeature: feature=18 recorded=229 resets=1 rejected=0
+[+3112927ms] CreateFeature: feature=19 pipeline ready
+[+3112928ms] input backbuffer 2560x1440 DXGI=24; motion 1280x720 DXGI=34; output DXGI=24; HUDLess=present
+[+3112928ms] profundidad 1280x720 DXGI=19 usable=1 invertida=1 near=0.01 far=75000
+[+3112931ms] work images: quarter 320x180, coarsest 5x3, HUD-less copies yes, profundidad yes (rejilla 1280x720)
+[+3112932ms] feature=19 frame=1 history reset: fresh=1 host=1 rectChanged=1 resets=1
+[+3112933ms] dispatch recorded 2560x1440; motion scale UV 0.00078125 0.00138889
+[+3112933ms] feature=19 mode=2x (busqueda una vez por pareja)
+[+3112955ms] gpuMs detalle frame=1 fase=1/1 medio+pasobajo=0.145 piramide+census=0.087 busqueda=0.000 perspectiva=0.000 transporte=0.000 limpieza=0.000 ocupacionZV=0.000 relleno=0.000 genVec=0.059 pruebas+confianza=0.000 composeA=0.159 composeB=0.000
+[+3112955ms] gpuMs frame=1 fase=1/1 copiarEntradas=0.235 busqueda=0.233 pintar=0.219 copiarSalida=0.254 total=0.941
+[+3113008ms] gpuMs detalle frame=3 fase=1/1 medio+pasobajo=0.136 piramide+census=0.073 busqueda=0.246 perspectiva=4.399 transporte=0.000 limpieza=0.041 ocupacionZV=1.035 relleno=0.083 genVec=0.096 pruebas+confianza=0.000 composeA=3.641 composeB=0.000
+[+3113009ms] gpuMs frame=3 fase=1/1 copiarEntradas=0.311 busqueda=4.855 pintar=4.897 copiarSalida=0.251 total=10.313
+[+3113821ms] gpuMs detalle frame=31 fase=1/1 medio+pasobajo=0.147 piramide+census=0.072 busqueda=0.261 perspectiva=2.256 transporte=0.000 limpieza=0.044 ocupacionZV=1.036 relleno=0.101 genVec=0.170 pruebas+confianza=0.000 composeA=3.214 composeB=0.001
+[+3113821ms] gpuMs frame=31 fase=1/1 copiarEntradas=0.317 busqueda=2.735 pintar=4.566 copiarSalida=0.256 total=7.875
+[+3114882ms] gpuMs detalle frame=62 fase=1/1 medio+pasobajo=0.163 piramide+census=0.083 busqueda=0.326 perspectiva=2.508 transporte=0.001 limpieza=0.042 ocupacionZV=1.055 relleno=0.095 genVec=0.164 pruebas+confianza=0.000 composeA=3.328 composeB=0.001
+[+3114882ms] gpuMs frame=62 fase=1/1 copiarEntradas=0.290 busqueda=3.079 pintar=4.686 copiarSalida=0.264 total=8.319
+[+3115909ms] gpuMs detalle frame=93 fase=1/1 medio+pasobajo=0.151 piramide+census=0.080 busqueda=0.268 perspectiva=2.284 transporte=0.000 limpieza=0.048 ocupacionZV=1.009 relleno=0.099 genVec=0.166 pruebas+confianza=0.000 composeA=3.330 composeB=0.001
+[+3115910ms] gpuMs frame=93 fase=1/1 copiarEntradas=0.307 busqueda=2.784 pintar=4.653 copiarSalida=0.265 total=8.009
+[+3116960ms] gpuMs detalle frame=124 fase=1/1 medio+pasobajo=0.157 piramide+census=0.086 busqueda=0.304 perspectiva=2.618 transporte=0.000 limpieza=0.050 ocupacionZV=1.282 relleno=0.102 genVec=0.224 pruebas+confianza=0.000 composeA=3.472 composeB=0.001
+[+3116963ms] gpuMs frame=124 fase=1/1 copiarEntradas=0.244 busqueda=3.166 pintar=5.131 copiarSalida=0.245 total=8.786
+[+3118159ms] gpuMs detalle frame=155 fase=1/1 medio+pasobajo=0.261 piramide+census=0.071 busqueda=0.253 perspectiva=2.620 transporte=0.000 limpieza=0.046 ocupacionZV=1.128 relleno=0.089 genVec=0.188 pruebas+confianza=0.000 composeA=3.385 composeB=0.001
+[+3118159ms] gpuMs frame=155 fase=1/1 copiarEntradas=0.302 busqueda=3.205 pintar=4.837 copiarSalida=0.245 total=8.590
+[+3119190ms] gpuMs detalle frame=186 fase=1/1 medio+pasobajo=0.128 piramide+census=0.067 busqueda=0.247 perspectiva=2.249 transporte=0.000 limpieza=0.040 ocupacionZV=1.041 relleno=0.096 genVec=0.178 pruebas+confianza=0.000 composeA=3.233 composeB=0.000
+[+3119190ms] gpuMs frame=186 fase=1/1 copiarEntradas=0.217 busqueda=2.692 pintar=4.588 copiarSalida=0.259 total=7.757
+[+3120222ms] gpuMs detalle frame=217 fase=1/1 medio+pasobajo=0.171 piramide+census=0.090 busqueda=0.335 perspectiva=2.997 transporte=0.000 limpieza=0.053 ocupacionZV=1.333 relleno=0.104 genVec=0.202 pruebas+confianza=0.000 composeA=3.746 composeB=0.001
+[+3120222ms] gpuMs frame=217 fase=1/1 copiarEntradas=0.253 busqueda=3.594 pintar=5.439 copiarSalida=0.272 total=9.558
+[+3121565ms] gpuMs detalle frame=248 fase=1/1 medio+pasobajo=7.343 piramide+census=0.106 busqueda=0.537 perspectiva=2.279 transporte=0.000 limpieza=0.044 ocupacionZV=1.039 relleno=0.088 genVec=0.167 pruebas+confianza=0.000 composeA=12.543 composeB=0.001
+[+3121565ms] gpuMs frame=248 fase=1/1 copiarEntradas=1.598 busqueda=10.265 pintar=13.881 copiarSalida=0.238 total=25.982
+[+3121565ms] media gpuMs: fase con busqueda (n=10) entradas=0.407 busqueda=3.661 pintar=5.290 salida=0.255 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+3121565ms] media detalle (fase con busqueda, n=10): medio+pasobajo=0.880 piramide+census=0.082 busqueda=0.278 perspectiva=2.421 transporte=0.000 limpieza=0.041 ocupacionZV=0.996 relleno=0.086 genVec=0.161 pruebas+confianza=0.000 composeA=4.005 composeB=0.001
+[+3122821ms] gpuMs detalle frame=279 fase=1/1 medio+pasobajo=0.148 piramide+census=0.077 busqueda=0.255 perspectiva=2.271 transporte=0.000 limpieza=0.052 ocupacionZV=1.015 relleno=0.094 genVec=0.171 pruebas+confianza=0.000 composeA=3.237 composeB=0.001
+[+3122821ms] gpuMs frame=279 fase=1/1 copiarEntradas=0.262 busqueda=2.751 pintar=4.571 copiarSalida=0.253 total=7.837
+[+3123870ms] gpuMs detalle frame=310 fase=1/1 medio+pasobajo=0.172 piramide+census=0.088 busqueda=0.331 perspectiva=2.929 transporte=0.000 limpieza=0.053 ocupacionZV=1.293 relleno=0.116 genVec=0.167 pruebas+confianza=0.000 composeA=3.910 composeB=0.001
+[+3123870ms] gpuMs frame=310 fase=1/1 copiarEntradas=0.295 busqueda=3.520 pintar=5.540 copiarSalida=0.261 total=9.615
+[+3124892ms] gpuMs detalle frame=341 fase=1/1 medio+pasobajo=0.164 piramide+census=0.086 busqueda=0.288 perspectiva=2.617 transporte=0.000 limpieza=0.050 ocupacionZV=1.153 relleno=0.103 genVec=0.184 pruebas+confianza=0.000 composeA=3.474 composeB=0.001
+[+3124892ms] gpuMs frame=341 fase=1/1 copiarEntradas=0.292 busqueda=3.155 pintar=4.965 copiarSalida=0.255 total=8.668
+[+3125932ms] gpuMs detalle frame=372 fase=1/1 medio+pasobajo=0.166 piramide+census=0.087 busqueda=0.328 perspectiva=2.914 transporte=0.000 limpieza=0.056 ocupacionZV=1.251 relleno=0.119 genVec=0.184 pruebas+confianza=0.000 composeA=3.757 composeB=0.000
+[+3125932ms] gpuMs frame=372 fase=1/1 copiarEntradas=0.291 busqueda=3.495 pintar=5.367 copiarSalida=0.257 total=9.410
+[+3126971ms] gpuMs detalle frame=403 fase=1/1 medio+pasobajo=0.181 piramide+census=0.095 busqueda=0.355 perspectiva=3.142 transporte=0.000 limpieza=0.061 ocupacionZV=1.369 relleno=0.109 genVec=0.222 pruebas+confianza=0.000 composeA=4.010 composeB=0.001
+[+3126972ms] gpuMs frame=403 fase=1/1 copiarEntradas=0.262 busqueda=3.774 pintar=5.772 copiarSalida=0.275 total=10.083
+[+3128004ms] gpuMs detalle frame=434 fase=1/1 medio+pasobajo=0.146 piramide+census=0.082 busqueda=0.289 perspectiva=2.459 transporte=0.000 limpieza=0.049 ocupacionZV=1.085 relleno=0.103 genVec=0.201 pruebas+confianza=0.000 composeA=3.469 composeB=0.001
+[+3128004ms] gpuMs frame=434 fase=1/1 copiarEntradas=0.246 busqueda=2.976 pintar=4.909 copiarSalida=0.257 total=8.388
+[+3129039ms] gpuMs detalle frame=465 fase=1/1 medio+pasobajo=0.158 piramide+census=0.082 busqueda=0.310 perspectiva=2.751 transporte=0.000 limpieza=0.048 ocupacionZV=1.259 relleno=0.108 genVec=0.253 pruebas+confianza=0.000 composeA=3.906 composeB=0.001
+[+3129039ms] gpuMs frame=465 fase=1/1 copiarEntradas=0.246 busqueda=3.301 pintar=5.576 copiarSalida=0.256 total=9.380
+[+3130078ms] gpuMs detalle frame=496 fase=1/1 medio+pasobajo=0.145 piramide+census=0.083 busqueda=0.268 perspectiva=2.283 transporte=0.000 limpieza=0.046 ocupacionZV=1.039 relleno=0.101 genVec=0.199 pruebas+confianza=0.000 composeA=3.358 composeB=0.001
+[+3130078ms] gpuMs frame=496 fase=1/1 copiarEntradas=0.294 busqueda=2.779 pintar=4.743 copiarSalida=0.261 total=8.077
+[+3131299ms] gpuMs detalle frame=527 fase=1/1 medio+pasobajo=0.135 piramide+census=0.075 busqueda=0.263 perspectiva=2.375 transporte=0.000 limpieza=0.041 ocupacionZV=1.065 relleno=0.085 genVec=0.182 pruebas+confianza=0.000 composeA=3.385 composeB=0.001
+[+3131299ms] gpuMs frame=527 fase=1/1 copiarEntradas=0.223 busqueda=2.849 pintar=4.760 copiarSalida=0.239 total=8.071
+[+3132334ms] gpuMs detalle frame=558 fase=1/1 medio+pasobajo=0.142 piramide+census=0.079 busqueda=0.262 perspectiva=2.294 transporte=0.000 limpieza=0.048 ocupacionZV=1.007 relleno=0.093 genVec=0.154 pruebas+confianza=0.000 composeA=3.298 composeB=0.001
+[+3132334ms] gpuMs frame=558 fase=1/1 copiarEntradas=0.237 busqueda=2.779 pintar=4.601 copiarSalida=0.254 total=7.871
+[+3132334ms] media gpuMs: fase con busqueda (n=20) entradas=0.336 busqueda=3.399 pintar=5.185 salida=0.256 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+3132334ms] media detalle (fase con busqueda, n=20): medio+pasobajo=0.518 piramide+census=0.083 busqueda=0.286 perspectiva=2.512 transporte=0.000 limpieza=0.046 ocupacionZV=1.075 relleno=0.094 genVec=0.177 pruebas+confianza=0.000 composeA=3.793 composeB=0.001
+[+3133369ms] gpuMs detalle frame=589 fase=1/1 medio+pasobajo=0.158 piramide+census=0.082 busqueda=0.289 perspectiva=2.544 transporte=0.000 limpieza=0.050 ocupacionZV=1.106 relleno=0.101 genVec=0.222 pruebas+confianza=0.000 composeA=3.394 composeB=0.001
+[+3133369ms] gpuMs frame=589 fase=1/1 copiarEntradas=0.287 busqueda=3.074 pintar=4.873 copiarSalida=0.248 total=8.482
+[+3134399ms] gpuMs detalle frame=620 fase=1/1 medio+pasobajo=0.160 piramide+census=0.082 busqueda=0.304 perspectiva=2.676 transporte=0.000 limpieza=0.051 ocupacionZV=1.156 relleno=0.105 genVec=0.186 pruebas+confianza=0.000 composeA=3.561 composeB=0.001
+[+3134399ms] gpuMs frame=620 fase=1/1 copiarEntradas=0.303 busqueda=3.222 pintar=5.060 copiarSalida=0.275 total=8.860
+[+3135436ms] gpuMs detalle frame=651 fase=1/1 medio+pasobajo=0.182 piramide+census=0.095 busqueda=0.324 perspectiva=3.420 transporte=0.000 limpieza=0.058 ocupacionZV=1.523 relleno=0.111 genVec=0.281 pruebas+confianza=0.000 composeA=4.639 composeB=0.001
+[+3135436ms] gpuMs frame=651 fase=1/1 copiarEntradas=0.262 busqueda=4.022 pintar=6.613 copiarSalida=0.289 total=11.186
+[+3136468ms] gpuMs detalle frame=682 fase=1/1 medio+pasobajo=0.142 piramide+census=0.077 busqueda=0.270 perspectiva=2.358 transporte=0.000 limpieza=0.046 ocupacionZV=1.048 relleno=0.096 genVec=0.181 pruebas+confianza=0.000 composeA=3.318 composeB=0.001
+[+3136468ms] gpuMs frame=682 fase=1/1 copiarEntradas=0.232 busqueda=2.847 pintar=4.690 copiarSalida=0.260 total=8.029
+[+3137504ms] gpuMs detalle frame=713 fase=1/1 medio+pasobajo=0.139 piramide+census=0.078 busqueda=0.254 perspectiva=2.282 transporte=0.000 limpieza=0.048 ocupacionZV=1.034 relleno=0.097 genVec=0.197 pruebas+confianza=0.000 composeA=3.307 composeB=0.001
+[+3137504ms] gpuMs frame=713 fase=1/1 copiarEntradas=0.272 busqueda=2.753 pintar=4.683 copiarSalida=0.258 total=7.966
+[+3138543ms] gpuMs detalle frame=744 fase=1/1 medio+pasobajo=0.146 piramide+census=0.079 busqueda=0.232 perspectiva=2.361 transporte=0.000 limpieza=0.047 ocupacionZV=1.045 relleno=0.100 genVec=0.242 pruebas+confianza=0.000 composeA=3.318 composeB=0.001
+[+3138544ms] gpuMs frame=744 fase=1/1 copiarEntradas=0.256 busqueda=2.818 pintar=4.753 copiarSalida=0.258 total=8.086
+[+3139580ms] gpuMs detalle frame=775 fase=1/1 medio+pasobajo=0.162 piramide+census=0.081 busqueda=0.274 perspectiva=2.359 transporte=0.000 limpieza=0.050 ocupacionZV=1.064 relleno=0.093 genVec=0.186 pruebas+confianza=0.000 composeA=3.257 composeB=0.001
+[+3139581ms] gpuMs frame=775 fase=1/1 copiarEntradas=0.280 busqueda=2.877 pintar=4.649 copiarSalida=0.255 total=8.061
+[+3140610ms] gpuMs detalle frame=806 fase=1/1 medio+pasobajo=0.140 piramide+census=0.073 busqueda=0.268 perspectiva=2.278 transporte=0.000 limpieza=0.048 ocupacionZV=1.022 relleno=0.093 genVec=0.179 pruebas+confianza=0.000 composeA=3.301 composeB=0.001
+[+3140610ms] gpuMs frame=806 fase=1/1 copiarEntradas=0.243 busqueda=2.760 pintar=4.643 copiarSalida=0.254 total=7.900
+[+3141641ms] gpuMs detalle frame=837 fase=1/1 medio+pasobajo=0.167 piramide+census=0.088 busqueda=0.316 perspectiva=2.740 transporte=0.000 limpieza=0.051 ocupacionZV=1.221 relleno=0.103 genVec=0.185 pruebas+confianza=0.000 composeA=3.608 composeB=0.001
+[+3141641ms] gpuMs frame=837 fase=1/1 copiarEntradas=0.244 busqueda=3.311 pintar=5.168 copiarSalida=0.266 total=8.989
+[+3142679ms] gpuMs detalle frame=868 fase=1/1 medio+pasobajo=0.139 piramide+census=0.083 busqueda=0.268 perspectiva=2.307 transporte=0.000 limpieza=0.048 ocupacionZV=1.036 relleno=0.097 genVec=0.163 pruebas+confianza=0.000 composeA=3.323 composeB=0.001
+[+3142679ms] gpuMs frame=868 fase=1/1 copiarEntradas=0.233 busqueda=2.797 pintar=4.667 copiarSalida=0.254 total=7.951
+[+3142679ms] media gpuMs: fase con busqueda (n=30) entradas=0.311 busqueda=3.282 pintar=5.117 salida=0.258 | fases solo pintar (n=0) pintar=0.000 salida=0.000
+[+3142679ms] media detalle (fase con busqueda, n=30): medio+pasobajo=0.396 piramide+census=0.082 busqueda=0.284 perspectiva=2.519 transporte=0.000 limpieza=0.047 ocupacionZV=1.092 relleno=0.096 genVec=0.185 pruebas+confianza=0.000 composeA=3.696 composeB=0.001
+[+3143716ms] gpuMs detalle frame=899 fase=1/1 medio+pasobajo=0.170 piramide+census=0.081 busqueda=0.272 perspectiva=2.792 transporte=0.000 limpieza=0.056 ocupacionZV=1.274 relleno=0.108 genVec=0.199 pruebas+confianza=0.000 composeA=3.931 composeB=0.000
+[+3143716ms] gpuMs frame=899 fase=1/1 copiarEntradas=0.338 busqueda=3.316 pintar=5.567 copiarSalida=0.304 total=9.524
+[+3144757ms] gpuMs detalle frame=930 fase=1/1 medio+pasobajo=0.148 piramide+census=0.081 busqueda=0.227 perspectiva=2.277 transporte=0.000 limpieza=0.052 ocupacionZV=1.042 relleno=0.098 genVec=0.180 pruebas+confianza=0.000 composeA=3.357 composeB=0.000
+[+3144757ms] gpuMs frame=930 fase=1/1 copiarEntradas=0.230 busqueda=2.733 pintar=4.730 copiarSalida=0.250 total=7.943
+[+3145788ms] gpuMs detalle frame=961 fase=1/1 medio+pasobajo=0.155 piramide+census=0.081 busqueda=0.279 perspectiva=2.407 transporte=0.000 limpieza=0.049 ocupacionZV=1.063 relleno=0.096 genVec=0.168 pruebas+confianza=0.000 composeA=3.298 composeB=0.000
+[+3145789ms] gpuMs frame=961 fase=1/1 copiarEntradas=0.237 busqueda=2.923 pintar=4.674 copiarSalida=0.256 total=8.091
+[+3146818ms] gpuMs detalle frame=992 fase=1/1 medio+pasobajo=0.208 piramide+census=0.112 busqueda=0.350 perspectiva=3.608 transporte=0.001 limpieza=0.066 ocupacionZV=1.510 relleno=0.127 genVec=0.243 pruebas+confianza=0.000 composeA=4.695 composeB=0.001
+[+3146818ms] gpuMs frame=992 fase=1/1 copiarEntradas=0.291 busqueda=4.277 pintar=6.642 copiarSalida=0.284 total=11.494
+[+3147876ms] gpuMs detalle frame=1023 fase=1/1 medio+pasobajo=0.144 piramide+census=0.079 busqueda=0.263 perspectiva=2.269 transporte=0.000 limpieza=0.043 ocupacionZV=1.017 relleno=0.102 genVec=0.195 pruebas+confianza=0.000 composeA=3.445 composeB=0.000
+[+3147876ms] gpuMs frame=1023 fase=1/1 copiarEntradas=0.307 busqueda=2.755 pintar=4.803 copiarSalida=0.254 total=8.120
+[+3148039ms] captura: tecla 9
+[+3149238ms] captura: rafaga 44919 preparada (492 MB); empieza en 8 imagenes reales
+[+3150075ms] gpuMs detalle frame=1054 fase=1/1 medio+pasobajo=0.222 piramide+census=0.124 busqueda=0.420 perspectiva=4.280 transporte=0.001 limpieza=0.064 ocupacionZV=1.664 relleno=0.132 genVec=0.278 pruebas+confianza=0.001 composeA=5.098 composeB=0.001
+[+3150076ms] gpuMs frame=1054 fase=1/1 copiarEntradas=0.346 busqueda=5.047 pintar=7.237 copiarSalida=0.304 total=12.934
+[+3150272ms] captura: rafaga 44919 escrita (35 imagenes, 7 parejas)
+[+3151125ms] gpuMs detalle frame=1085 fase=1/1 medio+pasobajo=0.143 piramide+census=0.074 busqueda=0.229 perspectiva=2.356 transporte=0.000 limpieza=0.049 ocupacionZV=0.998 relleno=0.091 genVec=0.152 pruebas+confianza=0.000 composeA=3.251 composeB=0.001
+[+3151125ms] gpuMs frame=1085 fase=1/1 copiarEntradas=0.242 busqueda=2.802 pintar=4.543 copiarSalida=0.257 total=7.843
+[+3151247ms] ReleaseFeature: feature=19 recorded=1089 resets=1 rejected=0
