@@ -318,7 +318,11 @@ Por bandas, el núcleo solo pierde en:
 
   Imagen: `capturas_x/analisis/13_ruedas_44919_X3_vs_X6.jpg`.
 - **Lo que queda:** bajo el motor, entre las ruedas, la raya blanca sale rota en tiras (ruta "ninguno", 55–751 px por pareja, sin cambio). Ninguna de las dos imágenes ve ese suelo en su sitio: el suelo se mueve ~300 px por fotograma y las ruedas lo tapan en P y en C. Sin verificar si se puede hacer mejor.
-- **Regresiones de X6:** en marcha al escribir esto (31700, 31580, 31661, 16 tripletes, 30 pares). Si no aparecen aquí, están por medir.
+- **Regresiones de X6 (medidas):**
+  - 31700: izq 0, der 1, puntos 1, manga 628, manga2 314, pelo 127, igual que X3 y X5.
+  - 31580 k1 (cebra): 1,94 % con error > 0,15, igual que X5 (X3: 2,86 %).
+  - 16 tripletes con verdad: iguales a X5 a ±0,02 puntos por banda; ninguna media sube. 17814 arriba 0,31/0,28 → 0,29/0,26 % (k2/k4); 17896 medio 0,80 → 0,77 % (k2).
+  - 30 parejas a 30 fps (rotos): X3 56.176, X5 57.510, **X6 54.728** (−2,6 % frente a X3; banda de abajo 6.593 → 5.499). Pierde las mismas dos que X3 (5654 k6, 5676 k4).
 
 ## 18. Coste en GPU de X3 frente a la Unificada
 

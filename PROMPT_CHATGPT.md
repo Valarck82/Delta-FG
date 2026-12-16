@@ -62,7 +62,7 @@ Versiones: X3 = `DeltaFGX3_nucleo` (la que tengo instalada). X5 = X3 + dos cambi
    - Claude sospechó primero de la "ocupación quieta" (mezcla P(x) y C(x) en el mismo sitio): **era falso**. Las ruedas en ocupación quieta salen bien.
    - **Causa medida píxel a píxel:** la copia es la superficie de P (ruta "solo P"): goma de la rueda de la imagen anterior llevada a t con velocidad constante (−vector del fotograma anterior). La rueda gira; la línea recta la saca del círculo y la deja sobre el suelo, detrás y delante de la moto.
    - **`AVANCE_VERIF`:** si en el sitio previsto C ve algo claramente más lejos, ese punto de P no está allí y no se proyecta. Los píxeles de la copia bajan un 80–90 % en las 6 parejas de la ráfaga.
-   - Las regresiones de X6 (31700, 31580, 16 tripletes, 30 parejas) estaban corriendo al pasarte esto: compruébalas tú con el banco (`analisis_scripts/`) antes de dar X6 por buena.
+   - Regresiones de X6, medidas: 31700 y 31580 iguales a X5; 16 tripletes con verdad iguales a X5 (±0,02 puntos); 30 parejas 54.728 rotos frente a 56.176 de X3 (−2,6 %). Falta que yo lo vea en el juego.
 
 ## Estado
 
