@@ -316,6 +316,22 @@ namespace
 		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4 and Direct output: a good balance of speed and\n"
 						 "image quality. Not the default: by default everything runs like the original dlssg-to-xefg.");
 		api->SameLine();
+		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
+		// reuses of 1 of every 6 doubled characters in fast turns
+		if (api->Button("Apply maximum savings"))
+		{
+			setInt("DeepReuse", Plugin::options.deepReuse, 6);
+			setInt("CoarseReuse", Plugin::options.coarseReuse, 6);
+			setInt("RefineReuse", Plugin::options.refineReuse, 6);
+			setInt("UNetScale", Plugin::options.unetScale, 2);
+			setInt("DirectOutput", Plugin::options.directOutput, 2);
+			Plugin::options.reuseMotion = 0.004f;
+			api->SetFloat(self, "ReuseMotion", 0.004f);
+		}
+		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2 and Direct\n"
+						 "output. The most speed and the most risk of softer edges and ghosting on moving things.\n"
+						 "Anti-ghosting on camera turns stays at 0.004 (raising it saves a bit more, with more risk).");
+		api->SameLine();
 		if (api->Button("Defaults (original)"))
 		{
 			setInt("DeepReuse", Plugin::options.deepReuse, 1);
