@@ -125,7 +125,7 @@ Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
 | 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
-| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Estudiando viabilidad, pendiente de que Robin confirme. Codex: no tocar 6108B ni la capa 11 de la U-Net mientras tanto |
+| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | En curso: viable, diseño abajo; implementando. Codex: no tocar 6108B ni la capa 11 de la U-Net |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Verificar y quitar solo trabajo sin consumidor en reuso. La capa 11 queda para Claude |
@@ -137,6 +137,16 @@ Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el cicl
 2. **Fusionar la última capa de la U-Net en 6108B** (sin pérdida, ~0.05–0.09 ms, difícil). Se ahorra escribir y leer el tensor 1280x720x16 int8 (~30 MB de tráfico). Exige sustituir el 6108B de Intel por un shader propio que haga esa capa + la composición, igual que hace upstream con el flow upsample (`NetworkPort::Replacement`, enganchado en `D3D12OnVk.cpp` al crear el pipeline, por tamaño + hash) manteniendo la root signature de XeFG. Hay que reproducir también los modos de UI de 6108B. Poca ganancia para el esfuerzo: hazlo después de los demás si no hay nada mejor.
 3. **U-Net dispersa** (con pérdida controlada). Marcar teselas donde los 4 warps coinciden y la entrada apenas cambió respecto a la última ejecución, y en ellas saltar la U-Net y conservar su salida anterior (reuso por tesela). Los kernels de la U-Net son nuestros, así que cada workgroup puede leer una máscara y salir antes (D3D12OnVk no tiene ExecuteIndirect ni predicación). Cuidado con el campo receptivo: las capas profundas mezclan vecinos; empezar por las capas a resolución completa. Opción en el menú con umbral.
 4. **U-Net a 3/4 de resolución** (con pérdida, ~0.3 ms, la mayor ganancia que queda). Reescalar la entrada de 16 canales que deja 42068B a 960x540, ejecutar la U-Net ahí y reescalar su salida a 1280x720 para 6108B. Riesgo: pesos de mezcla más suaves en bordes finos y en personajes en movimiento. Opción en el menú, apagada por defecto, para que la persona compare con Michau en 2x y 4x.
+
+### Progreso del pendiente 2 (Claude, 17 dic)
+
+Viable. Diseño:
+- A 1440p la última capa de la U-Net son dos dispatches: el up (`port unet #13`, ~65 µs netos) y la conv 3x3 que escribe la textura de salida de 1280x720x16 bytes (`#14`, ~135 µs). Luego 6108B (~360 µs) la vuelve a leer.
+- El kernel fusionado es la variante de la capa 11 de `PortUNetConvDot.comp` con `-DCOMPOSE=1`: en vez de `imageStore` de los 16 canales, cada hilo hace la composición de 6108B en sus 2x2 píxeles a resolución completa (conv 1x1 subpíxel → 5 sigmoides → mezcla de las 6 fuentes → modos de UI → escritura en la salida de 6108B). Mismo resultado bit a bit en la parte entera; la mezcla repite las operaciones de 6108B en el mismo orden.
+- 6108B se reconoce por tamaño + hash (6108 bytes, `0x1213971ea7ad8726`). Su root signature: tablas con t0 (salida de la U-Net), t1–t4 (warps), t5–t7 (pesos, escala y sesgo, buffers tipados), u0 (salida), t8–t12 (UI y 2 fuentes más) y 18 constantes en b0. El kernel fusionado recibe sus descriptores tal cual (`Descriptor(c, Srv, n)`) y las 18 constantes tras las 12 suyas.
+- `RecordUNet` deja la conv de la capa 11 pendiente; si el siguiente dispatch de XeFG es 6108B, se graba el kernel fusionado y 6108B no se ejecuta. Si no (otro dispatch, fin de la grabación, kernel aún no creado, tamaños que no cuadran), la capa 11 se graba como siempre y 6108B corre normal.
+- Toca: `NetworkPort.cpp`, `D3D12OnVk.cpp` (reflexión de buffers tipados en kernels propios), un header nuevo con el SPIR-V y una opción en el menú (apagada por defecto hasta que Robin la compare).
+- Ahorro esperado: escribir y releer ~15 MB por frame generado, 0.05–0.1 ms por frame generado (x3 en 4x). Riesgo: que el kernel fusionado no oculte bien la latencia de memoria y no gane; por eso va con opción.
 
 Otras ideas con menos prioridad: reuso adaptativo según el movimiento medido en la GPU (sin readback ni ExecuteIndirect es complicado).
 
