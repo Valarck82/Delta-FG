@@ -387,19 +387,6 @@ namespace
 		api->ItemTooltip("XeFG writes the generated frame straight into the game's output instead of copying it.\n"
 						 "Same image. Off (the default) copies like the original dlssg-to-xefg.");
 
-		bool profile = Plugin::options.profile;
-		if (api->Checkbox("Per-dispatch profile (log)", &profile))
-			Plugin::options.profile = profile;
-		api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
-						 "dispatch while on, so the times above go up. Not saved.");
-
-		api->SameLine();
-		bool dump = Plugin::options.dumpShaders;
-		if (api->Checkbox("Dump XeFG shaders", &dump))
-			Plugin::options.dumpShaders = dump;
-		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
-						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
-
 		const char* const scaleItems[] = { "Full (as Intel's)", "3/4 (recommended)", "1/2" };
 		int32_t scale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
 		const bool scaleDisabled[] = { false, false, false };
@@ -423,6 +410,34 @@ namespace
 		api->ItemTooltip("XeFG's last pass (the blend of its warped frames) on Delta FG's own kernel: the same math with\n"
 						 "faster dot products, and the sources whose blend weight is under 1/4096 aren't read (under one\n"
 						 "step of the output). Off (the default) runs XeFG's. Int8 dot products path only.");
+
+		// Diagnostics, hidden unless asked for (the person, 17 dic: only what gains speed in plain sight). Not saved;
+		// on from the start when a variable turned one of them on
+		static bool debugMode = Plugin::options.profile || Plugin::options.dumpShaders;
+		api->Separator();
+		// Hiding them turns them off: the profile costs ~40 us per dispatch and nothing would show it's on
+		if (api->Checkbox("Debug mode", &debugMode) && !debugMode)
+		{
+			Plugin::options.profile = false;
+			Plugin::options.dumpShaders = false;
+		}
+		api->ItemTooltip("Shows diagnostic tools (per-dispatch profile, shader dump). They don't make anything faster.\n"
+						 "Turning it off turns them off. Not saved.");
+		if (debugMode)
+		{
+			bool profile = Plugin::options.profile;
+			if (api->Checkbox("Per-dispatch profile (log)", &profile))
+				Plugin::options.profile = profile;
+			api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
+							 "dispatch while on, so the times above go up. Not saved.");
+
+			api->SameLine();
+			bool dump = Plugin::options.dumpShaders;
+			if (api->Checkbox("Dump XeFG shaders", &dump))
+				Plugin::options.dumpShaders = dump;
+			api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
+							 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
+		}
 	}
 
 	void DrawTab(void*)
