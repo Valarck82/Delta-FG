@@ -39,6 +39,7 @@
 #include "shaders/XeFGSplatPadded.h"
 // Delta FG
 #include "DeltaUNetScale.h"
+#include "DeltaUNetFast.h"
 #include "DeltaWatch.h"
 
 #include <Windows.h>
@@ -771,6 +772,7 @@ namespace
 		find(PortCoopRdna3Kernels);
 		find(PortDotKernels);
 		find(DeltaUNetScaleKernels);
+		find(DeltaUNetFastKernels);
 #ifdef WMMA_EMULATION
 		find(PortCoopRdna3EmuKernels);
 #endif
@@ -2115,11 +2117,19 @@ namespace
 		const auto& variants = UNetVariants(r.path)[sizeClass];
 		const auto& dots = (port.dxilDots ? PortUNetDotDxilLayers : PortUNetDotLayers)[port.dotTable][sizeClass];
 		const auto& scaledLayers = DeltaUNetScaleLayers[port.dotTable][sizeClass];
+		// Build 26: the exact same reduced input serves the first conv and the last skip. Pair producer
+		// and consumer only for the measured fused variant. All other variants keep both tensors.
+		const bool single = scaled && scaledLayers.last.blob == DeltaUNetScale1 && scaledLayers.last.fused;
+		const Blob down = single ? B(DeltaDownSingle) : B(DeltaUNetDown);
 		const auto dotOf = [&](uint32_t i) -> const PortUNetDotVariant&
 			{ return scaled && i == 0 ? scaledLayers.first : scaled && i == UNetLayers - 1 ? scaledLayers.last : dots[i]; };
 		// A layer's kernel, and whether it computes the up layer's input itself
 		const auto blobOf = [&](uint32_t i)
-			{ return dot ? Blob{ dotOf(i).blob, dotOf(i).size } : Blob{ variants[i].blob, variants[i].size }; };
+			{
+				if (single && i == UNetLayers - 1)
+					return B(DeltaLastSingle);
+				return dot ? Blob{ dotOf(i).blob, dotOf(i).size } : Blob{ variants[i].blob, variants[i].size };
+			};
 		const auto fused = [&](uint32_t i) { return dot ? dotOf(i).fused : variants[i].fused; };
 		auto& part = port.unet;
 		auto& t = part.tensors;
@@ -2134,7 +2144,7 @@ namespace
 		for (uint32_t i = 0; i < UNetLayers; i++)
 			wanted.push_back(blobOf(i));
 		if (scaled)
-			wanted.insert(wanted.end(), { B(DeltaUNetDown), B(DeltaUNetUpscale) });
+			wanted.insert(wanted.end(), { down, B(DeltaUNetUpscale) });
 		if (!Ready(device.Get(), wanted))
 			return Result::NotReady;
 
@@ -2146,10 +2156,12 @@ namespace
 			if (i < UNetLayers - 1 && !EnsureTensor(t[i], widths[i], heights[i], d.cout, 4))
 				return Result::Failed;
 		}
-		if (scaled)
-			for (auto& s : part.reduced)
-				if (!EnsureTensor(s, W, H, 16, 4))
-					return Result::Failed;
+		// Leave any previous skip allocation alone, since earlier frames may still reference it.
+		if (scaled && (!EnsureTensor(part.reduced[0], W, H, 16, 4) ||
+			(!single && !EnsureTensor(part.reduced[1], W, H, 16, 4)) ||
+			!EnsureTensor(part.reduced[2], W, H, 16, 4)))
+			return Result::Failed;
+		const auto& skipInput = part.reduced[single ? 0 : 1];
 
 		auto list = r.list;
 		if (!Repacked(part, r.path) && !RepackUNet(list, c, k32))
@@ -2186,11 +2198,11 @@ namespace
 		if (scaled)
 		{
 			const Tensor& in = part.reduced[0];
-			Use(list, K(DeltaUNetDown));
+			Use(list, K(down.data));
 			const uint32_t kd[12] = { XW, XH, W, H, in.padded, in.rows };
 			setConstants(list, 0, 12, kd, 0);
 			setUav(list, 1, in.buffer->GetGPUVirtualAddress());
-			setUav(list, 2, part.reduced[1].buffer->GetGPUVirtualAddress());
+			setUav(list, 2, skipInput.buffer->GetGPUVirtualAddress());
 			setUav(list, 3, in.buffer->GetGPUVirtualAddress()); // not read
 			setTable(list, 4, input);
 			dispatch(list, (in.padded * in.rows + 63) / 64, 1, 1);
@@ -2206,7 +2218,7 @@ namespace
 			// Reduced: the first layer's input, the last up layer's skip and the last layer's output are the port's
 			const Tensor* in = i > 0 ? tensorAt(i - 1) : scaled ? &part.reduced[0] : nullptr;
 			const Tensor* skip = d.kind != UNetKind::Up ? nullptr : d.skip >= 0 ? tensorAt(d.skip) :
-				scaled ? &part.reduced[1] : nullptr;
+				scaled ? &skipInput : nullptr;
 
 			if (d.kind == UNetKind::Up && !fused(i))
 			{

@@ -1,11 +1,12 @@
 // Delta FG: the fusion U-Net at a reduced resolution, its input. XeFG's input texture (W x H, 16 channels, bytes
-// 0 .. 127 as 42068B writes them) -> two of the port's tensors of dstW x dstH (one 16-channel block, rows of WP pixels,
+// 0 .. 127 as 42068B writes them) -> one or two of the port's tensors of dstW x dstH (one 16-channel block, rows of WP pixels,
 // HB rows, a pixel at (y + 1) * WP + x + 1):
 //   In, read by layer 0 as XeFG's 47728 reads the texture: each dword + 0x80808080, the halo 0x80808080 (its out of
 //   bounds), so PortUNetConvDot.comp with IN_TEX 0 gives what IN_TEX 1 would on the smaller texture;
 //   Skip, read by the last up layer as it reads the texture (as it is, halo 0).
 // Each pixel is the area average of the texels it covers. Root signature of PortUNetUpTexCoop (binding N: root parameter
 // N, 3 unused). Dispatch: (ceil(WP * HB / 64), 1, 1).
+// ONE_BUFFER stores only In. The matching final layer subtracts the bias on load (per uint, modulo 2^32).
 #version 460
 #extension GL_EXT_control_flow_attributes : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -14,7 +15,9 @@ layout(local_size_x = 64) in;
 
 layout(push_constant) uniform Constants { uint W, H, dstW, dstH, WP, HB; };
 layout(set = 0, binding = 1) writeonly buffer InBuffer { uvec4 In[]; };
+#if !ONE_BUFFER
 layout(set = 0, binding = 2) writeonly buffer SkipBuffer { uvec4 Skip[]; };
+#endif
 layout(set = 0, binding = 4) uniform utexture2D Src; // XeFG's own view
 
 void main()
@@ -26,7 +29,9 @@ void main()
 	if (x < 0 || y < 0 || x >= int(dstW) || y >= int(dstH))
 	{
 		In[i] = uvec4(0x80808080u);
+#if !ONE_BUFFER
 		Skip[i] = uvec4(0u);
+#endif
 		return;
 	}
 
@@ -54,6 +59,8 @@ void main()
 	uvec4 o;
 	[[unroll]] for (uint k = 0; k < 4; k++)
 		o[k] = packUnorm4x8(sum[k] / total);
+#if !ONE_BUFFER
 	Skip[i] = o;
+#endif
 	In[i] = o + 0x80808080u;
 }
