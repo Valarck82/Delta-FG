@@ -1,0 +1,20 @@
+// Delta FG (build 33): the U-Net borrow's lender at full resolution. XeFG's U-Net output texture (W x H, 16 channels of
+// bytes 0 .. 127 in 4 words) -> the port's tensor (a pixel at (y + 1) * dstWP + x + 1, 16 bytes each, the layout of
+// the reduced U-Net's last tensor), which the later generated frames of the pair read (DeltaUNetBorrow.comp). Root
+// signature of a U-Net conv writing XeFG's texture (binding N: root parameter N, 2 .. 5 unused).
+// Dispatch: (ceil(W / 8), ceil(H / 8), 1), a group of 64 covering an 8 x 8 tile.
+#version 460
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Constants { uint W, H, dstWP; };
+layout(set = 0, binding = 1) writeonly buffer DstBuffer { uvec4 Dst[]; };
+layout(set = 0, binding = 6, rgba32ui) uniform readonly uimage2D Src; // XeFG's own view
+
+void main()
+{
+	const uvec2 p = gl_WorkGroupID.xy * 8u + uvec2(gl_LocalInvocationIndex & 7u, gl_LocalInvocationIndex >> 3u);
+	if (p.x >= W || p.y >= H)
+		return;
+	Dst[(p.y + 1u) * dstWP + p.x + 1u] = imageLoad(Src, ivec2(p));
+}

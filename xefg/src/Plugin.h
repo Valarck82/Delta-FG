@@ -76,6 +76,14 @@ namespace Plugin
 
 		// Latched once per real frame. Independent of Direct output for the first generated frame.
 		std::atomic_bool mfgCopies = false;
+
+		// Build 33 (Michau's suggestion): the reuses' full runs on different real frames (NetworkPort's Reuse), so that
+		// no frame pays for all of them. Ini key ReuseStagger
+		std::atomic_bool reuseStagger = false;
+		// Build 33: at 3X and up the later generated frames of a pair take the first one's U-Net output, moved along
+		// their flows, instead of running the U-Net (NetworkPort's RecordUNet): 0 off, 1 the second frame of a pair
+		// only, 2 every later one. Int8 dot products only. Ini key UNetBorrow
+		std::atomic<int32_t> unetBorrow = 0;
 	};
 
 	inline Options options;

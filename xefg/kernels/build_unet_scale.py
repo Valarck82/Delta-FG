@@ -7,7 +7,8 @@ texture or write XeFG's output texture as upstream's do. For each entry of upstr
   layer 0: IN_TEX=0 (the input from DeltaUNetDown.comp's tensor, which holds what IN_TEX reads);
   layer 11: OUT_TEX=0 and SKIP_TEX=0 (output to a tensor, skip from DeltaUNetDown.comp's other tensor).
 Same groups, threads and subgroup size as the entry. Plus DeltaUNetDown.comp (XeFG's input texture -> the reduced
-tensors) and DeltaUNetUpscale.comp (the last layer's tensor -> XeFG's output texture). Every kernel takes one of
+tensors) and DeltaUNetUpscale.comp (the last layer's tensor -> XeFG's output texture), and since build 33 the U-Net
+borrow's DeltaUNetKeep.comp and DeltaUNetBorrow.comp. Every kernel takes one of
 PortCoop.h's root signatures (binding N is root parameter N).
 
 Usage: build_unet_scale.py <upstream src/shaders folder> [glslang]
@@ -106,6 +107,13 @@ with tempfile.TemporaryDirectory() as tmp:
     up = compile_kernel(os.path.join(here, "DeltaUNetUpscale.comp"), "",
                         "RootConstants(num32BitConstants=12, b0), UAV(u1), SRV(t1), SRV(t2), SRV(t3), UAV(u0), "
                         "DescriptorTable(UAV(u3))", True, "DeltaUNetUpscale")
+    # Build 33: the U-Net borrow, its lender's copy at full resolution and the borrowing frames' pass
+    compile_kernel(os.path.join(here, "DeltaUNetKeep.comp"), "",
+                   "RootConstants(num32BitConstants=12, b0), UAV(u1), SRV(t1), SRV(t2), SRV(t3), UAV(u0), "
+                   "DescriptorTable(UAV(u3))", True, "DeltaUNetKeep")
+    compile_kernel(os.path.join(here, "DeltaUNetBorrow.comp"), "",
+                   "RootConstants(num32BitConstants=12, b0), UAV(u1), SRV(t1), SRV(t2), SRV(t3), UAV(u0), "
+                   "DescriptorTable(SRV(t4)), DescriptorTable(UAV(u3))", True, "DeltaUNetBorrow")
 
 lines += ["// A kernel's root signature (PortCoop.h's), as PortDotKernels",
           "inline constexpr PortCoopKernel DeltaUNetScaleKernels[] = {"]

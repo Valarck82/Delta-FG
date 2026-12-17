@@ -58,6 +58,11 @@ namespace
 				const std::string_view value = setting;
 				Plugin::options.unetScale = value == "75" || value == "3/4" ? 1 : value == "50" || value == "1/2" ? 2 : 0;
 			}
+			// Build 33: 0 or 1, and 0, 1 (the second frame of a pair) or 2 (every later one)
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_STAGGER", setting, sizeof(setting)))
+				Plugin::options.reuseStagger = setting[0] == '1';
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_UNET_BORROW", setting, sizeof(setting)))
+				Plugin::options.unetBorrow = std::clamp(atoi(setting), 0, 2);
 			return true;
 		}();
 
@@ -285,8 +290,15 @@ namespace
 		api->TextColored(1.0f, 0.85f, 0.2f, 1.0f, "Possible image quality loss, use at your own risk");
 
 		// Defaults: every speed-up off, what the original dlssg-to-xefg does. Recommended: a balance of speed and image
-		// quality the person picked (17 dic): reuses 1 of every 3, U-Net at 3/4, and Direct output (same image)
-		static constexpr int32_t RecommendedReuse = 3, RecommendedScale = 1;
+		// quality the person picked (17 dic): reuses 1 of every 3, and Direct output (same image). Build 33: the U-Net
+		// stays at full resolution there (the person, 17 dic: a reduced one makes UI text flicker without HUDless),
+		// 3/4 is left to the menu, and the reuses' full runs are staggered (Michau's suggestion)
+		static constexpr int32_t RecommendedReuse = 3, RecommendedScale = 0;
+		const auto setStagger = [](bool enabled)
+			{
+				Plugin::options.reuseStagger = enabled;
+				api->SetBool(self, "ReuseStagger", enabled);
+			};
 		const auto setInt = [](const char* key, std::atomic<int32_t>& option, int32_t value)
 			{
 				option = value;
@@ -308,9 +320,10 @@ namespace
 			// Build 32: the person, 17 dic ("tambien los motion vectors dejalo activo")
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
+			setStagger(true);
 		}
-		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4, Direct output, Optimize MFG copies and reduced MVs and depth.\n"
-						 "Balances speed and image quality. All speed-ups are off by default.");
+		api->ItemTooltip("Reuses at 1 of every 3 (staggered), U-Net resolution Full, Direct output, Optimize MFG copies\n"
+						 "and reduced MVs and depth. Balances speed and image quality. All speed-ups are off by default.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
 		// reuses of 1 of every 6 doubled characters in fast turns
@@ -326,8 +339,10 @@ namespace
 			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
+			setStagger(true);
 		}
-		api->ItemTooltip("Reuses at 1 of every 6, U-Net resolution 1/2, Direct output, Optimize MFG copies and reduced MVs and depth.\n"
+		api->ItemTooltip("Reuses at 1 of every 6 (staggered), U-Net resolution 1/2, Direct output, Optimize MFG copies\n"
+						 "and reduced MVs and depth.\n"
 						 "The most speed and the most risk of softer edges and ghosting on moving things.\n"
 						 "Anti-ghosting on camera turns stays at its default, 0.010.");
 		api->SameLine();
@@ -343,6 +358,8 @@ namespace
 			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
+			setStagger(false);
+			setInt("UNetBorrow", Plugin::options.unetBorrow, 0);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -386,6 +403,14 @@ namespace
 						 "The turn is averaged over 3 real frames, so small uneven mouse movements don't count.\n"
 						 "0 = off. 0.010 by default. Needs the game to give the camera's axes (the log says so).");
 
+		// Build 33 (Michau's suggestion)
+		bool stagger = Plugin::options.reuseStagger;
+		if (api->Checkbox("Stagger reuse full runs", &stagger))
+			setStagger(stagger);
+		api->ItemTooltip("Only matters when one of the three Reuse options above is on.\n"
+						 "Each reused part runs in full on a different real frame instead of all on the same one,\n"
+						 "so frame times stay even (no periodic spike). Same savings on average. Off by default.");
+
 		// On: mode 2 (2X, and a pair's first generated frame at 3X and up), off: 0. Mode 1 (2X only) is left to the
 		// variable and the ini
 		bool direct = Plugin::options.directOutput != 0;
@@ -397,7 +422,7 @@ namespace
 		api->ItemTooltip("Lets XeFG write the first generated frame of each pair directly to the game's output.\n"
 						 "Same image. Off (the default) copies like the original dlssg-to-xefg.");
 
-		const char* const scaleItems[] = { "Full (as Intel's)", "3/4 (recommended)", "1/2" };
+		const char* const scaleItems[] = { "Full (as Intel's)", "3/4", "1/2" };
 		int32_t scale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
 		const bool scaleDisabled[] = { false, false, false };
 		if (api->Combo("U-Net resolution", &scale, scaleItems, 3, scaleDisabled))
@@ -409,7 +434,20 @@ namespace
 						 "1/2 of its size per axis: its input is shrunk and its output stretched back. Faster, slightly\n"
 						 "softer blending at the edges of moving things: compare with Full.\n"
 						 "Only works in Int8 dot products mode (the Status line shows \"int8 dot products\").\n"
-						 "In any other mode it stays at Full.");
+						 "In any other mode it stays at Full.\n"
+						 "Without a HUDless image, UI text can flicker at 3/4 and 1/2.");
+
+		// Build 33: the U-Net borrow, experimental, in no preset
+		const char* const borrowItems[] = { "Off", "Second frame of a pair", "Every later frame" };
+		int32_t borrow = std::clamp(Plugin::options.unetBorrow.load(), 0, 2);
+		const bool borrowDisabled[] = { false, false, false };
+		if (api->Combo("U-Net borrow (MFG, experimental)", &borrow, borrowItems, 3, borrowDisabled))
+			setInt("UNetBorrow", Plugin::options.unetBorrow, borrow);
+		api->ItemTooltip("3x and above. The first generated frame of each pair runs the U-Net, and later frames\n"
+						 "take its output, moved along their motion, instead of running it again (saves about one\n"
+						 "U-Net per borrowed frame). Second frame of a pair: at 4x the third frame still runs its own.\n"
+						 "Check UI text and the edges of moving things against Off. Not in any preset.\n"
+						 "Only works in Int8 dot products mode. No effect at 2x.");
 
 		// The original's "Half-res MVs and depth" (key HalfInputs), moved here, and with an upscaler 80 % instead of
 		// nothing (FrameGenerator::CaptureHalf). Where it can't apply nothing is reduced whatever the setting says
@@ -502,6 +540,8 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 		Plugin::options.waveMatrices = static_cast<Plugin::WaveMatrices>(waveMatrices);
 
 	Plugin::options.mfgCopies = api->GetBool(self, "MfgCopies", Plugin::options.mfgCopies);
+	Plugin::options.reuseStagger = api->GetBool(self, "ReuseStagger", Plugin::options.reuseStagger);
+	Plugin::options.unetBorrow = std::clamp(api->GetInt(self, "UNetBorrow", Plugin::options.unetBorrow), 0, 2);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }
