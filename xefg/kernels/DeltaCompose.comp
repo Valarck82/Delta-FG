@@ -8,7 +8,9 @@
 //   - SKIP: a source whose weight in its blend is below 1/4096 (or above 1 - 1/4096 for the other) isn't read, its
 //     sibling stands for the blend. Each such blend is off by at most 1/4096 of the difference of its two sides, the
 //     whole tree at most 3/4096: under one step of a 10-bit output.
-// Same threads as 6108B: 8 x 8 groups, one pixel each, XeFG's dispatch. Bindings: root parameters (D3D12OnVk), see
+// Every needed source is loaded before any blend, so the loads overlap (build 18 loaded them blend by blend, each
+// waiting for the one before: 0.05 ms slower than 6108B). Same threads as 6108B: 8 x 8 groups, one pixel each, XeFG's
+// dispatch. Bindings: root parameters (D3D12OnVk), see
 // NetworkPort's ComposeSignature.
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
@@ -52,6 +54,13 @@ float Weight(uvec4 t, uint p, uint m)
 
 void main()
 {
+	// The U-Net texel's load ahead of the weights' wait, so that the two overlap
+	const uvec2 id = gl_GlobalInvocationID.xy;
+	const bool inside = id.x < C[12] && id.y < C[13];
+	uvec4 t = uvec4(0);
+	if (inside)
+		t = texelFetch(UNet, ivec2(id >> 1), 0);
+
 	const uint l = gl_LocalInvocationIndex;
 	Weights[l] = Wt[l];
 	if (l < 16)
@@ -60,49 +69,50 @@ void main()
 		Params[l] = Param[l];
 	barrier();
 
-	const uvec2 id = gl_GlobalInvocationID.xy;
-	if (id.x >= C[12] || id.y >= C[13])
+	if (!inside)
 		return;
 	const ivec2 at = ivec2(id);
-	const uvec4 t = texelFetch(UNet, ivec2(id >> 1), 0);
 	const uint p = ((id.y << 1) & 2u) | (id.x & 1u);
 	const float w0 = Weight(t, p, 0), w1 = Weight(t, p, 1), w2 = Weight(t, p, 2), w3 = Weight(t, p, 3),
 		w4 = Weight(t, p, 4);
 
-	// Which side of each blend counts: (a - b) * w + b, a below eps is b's, above 1 - eps a's
-	const bool all = skip == 0;
-	const bool useD = all || w4 >= Eps, useC = all || w4 < 1.0 - Eps;
-	const bool useA = useD && (all || w1 >= Eps), useB = useD && (all || w1 < 1.0 - Eps);
+	// Which side of each blend counts: (a - b) * w + b, a below eps is b's, above 1 - eps a's. Without skip every side
+	// does. No && or || here: those would be branches
+	const float lo = skip == 0 ? -1.0 : Eps, hi = skip == 0 ? 2.0 : 1.0 - Eps;
+	const bool useD = w4 >= lo, useC = w4 < hi;
+	const bool useA = all(bvec2(useD, w1 >= lo)), useB = all(bvec2(useD, w1 < hi));
+	const bool use3 = all(bvec2(useA, w0 >= lo)), use4 = all(bvec2(useA, w0 < hi));
+	const bool use1 = all(bvec2(useB, w2 >= lo)), use2 = all(bvec2(useB, w2 < hi));
+	const bool use11 = all(bvec2(useC, w3 >= lo)), use12 = all(bvec2(useC, w3 < hi));
 
-	vec3 d = vec3(0.0), c = vec3(0.0);
-	if (useD)
-	{
-		vec3 a = vec3(0.0), b = vec3(0.0);
-		if (useA)
-		{
-			const bool use3 = all || w0 >= Eps, use4 = all || w0 < 1.0 - Eps;
-			const vec3 x3 = use3 ? texelFetch(T3, at, 0).xyz : vec3(0.0);
-			const vec3 x4 = use4 ? texelFetch(T4, at, 0).xyz : vec3(0.0);
-			a = use3 && use4 ? ((x3 - x4) * w0) + x4 : use3 ? x3 : x4;
-		}
-		if (useB)
-		{
-			const bool use1 = all || w2 >= Eps, use2 = all || w2 < 1.0 - Eps;
-			const vec3 x1 = use1 ? texelFetch(T1, at, 0).xyz : vec3(0.0);
-			const vec3 x2 = use2 ? texelFetch(T2, at, 0).xyz : vec3(0.0);
-			b = use1 && use2 ? ((x1 - x2) * w2) + x2 : use1 ? x1 : x2;
-		}
-		d = useA && useB ? ((a - b) * w1) + b : useA ? a : b;
-	}
-	if (useC)
-	{
-		const ivec2 at11 = ivec2(C[6] + id.x, C[7] + id.y);
-		const bool use11 = all || w3 >= Eps, use12 = all || w3 < 1.0 - Eps;
-		const vec3 x11 = use11 ? texelFetch(T11, at11, 0).xyz : vec3(0.0);
-		const vec3 x12 = use12 ? texelFetch(T12, at11, 0).xyz : vec3(0.0);
-		c = use11 && use12 ? ((x11 - x12) * w3) + x12 : use11 ? x11 : x12;
-	}
-	vec3 o = useC && useD ? ((d - c) * w4) + c : useD ? d : c;
+	// Every source this pixel needs is loaded first and only then blended: the loads are in flight together (as
+	// 6108B's), none waits for another. A load no pixel of the wave needs isn't issued at all
+	const ivec2 at11 = ivec2(C[6] + id.x, C[7] + id.y);
+	vec3 x1 = vec3(0.0), x2 = vec3(0.0), x3 = vec3(0.0), x4 = vec3(0.0), x11 = vec3(0.0), x12 = vec3(0.0);
+	if (use3)
+		x3 = texelFetch(T3, at, 0).xyz;
+	if (use4)
+		x4 = texelFetch(T4, at, 0).xyz;
+	if (use1)
+		x1 = texelFetch(T1, at, 0).xyz;
+	if (use2)
+		x2 = texelFetch(T2, at, 0).xyz;
+	if (use11)
+		x11 = texelFetch(T11, at11, 0).xyz;
+	if (use12)
+		x12 = texelFetch(T12, at11, 0).xyz;
+
+	// 6108B's tree, a blend with an unused side being its other side (selects, no branches)
+	const vec3 ab = ((x3 - x4) * w0) + x4, a3 = use3 ? x3 : x4;
+	const vec3 a = all(bvec2(use3, use4)) ? ab : a3;
+	const vec3 bb = ((x1 - x2) * w2) + x2, b1 = use1 ? x1 : x2;
+	const vec3 b = all(bvec2(use1, use2)) ? bb : b1;
+	const vec3 db = ((a - b) * w1) + b, da = useA ? a : b;
+	const vec3 d = all(bvec2(useA, useB)) ? db : da;
+	const vec3 cb = ((x11 - x12) * w3) + x12, c11 = use11 ? x11 : x12;
+	const vec3 c = all(bvec2(use11, use12)) ? cb : c11;
+	const vec3 ob = ((d - c) * w4) + c, od = useD ? d : c;
+	vec3 o = all(bvec2(useC, useD)) ? ob : od;
 
 	// UI modes, as 6108B
 	const ivec2 at10 = ivec2(C[0] + id.x, C[1] + id.y), at9 = ivec2(C[2] + id.x, C[3] + id.y),

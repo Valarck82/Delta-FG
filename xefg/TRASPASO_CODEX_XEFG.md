@@ -79,9 +79,9 @@ La persona escribe en español: contéstale en español.
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
 | 18 | 3aea5b7 + 60c116a (run 49972263589) | Pendiente 7: **Own composition** (6108B propio, casilla apagada por defecto, no está en "Apply recommended" hasta probarla). Incluye la 17 (menú). "Camera turn protection" pasa a llamarse **"Anti-ghosting on camera turns"** con una explicación sencilla (pedido de la persona; la clave del ini sigue siendo `ReuseMotion`) | — |
-| 19 | (Claude, sin entregar: va con la siguiente mejora) | Sección nueva **Debug** debajo de *Speed-ups* con "Debug lines" (sacada de *Settings*), "Per-dispatch profile (log)" y "Dump XeFG shaders" (`DrawDebug()`; nada se guarda). Pedido de la persona: en la vista normal solo lo que da rendimiento | — |
+| 19 | (Claude) | Own composition corregida: en la 18 cada fuente se leía dentro de su rama de mezcla y esperaba a la anterior (lecturas en serie, +0.05 ms en NTE 4x según la persona; el kernel sí corrió y la imagen estaba bien). Ahora se lanzan todas las lecturas necesarias juntas y luego se mezcla con selects, sin ramas; la textura de la U-Net se lee antes de la barrera. Sección nueva **Debug** debajo de *Speed-ups* con "Debug lines" (sacada de *Settings*), "Per-dispatch profile (log)" y "Dump XeFG shaders" (`DrawDebug()`; nada se guarda). Pedido de la persona: en la vista normal solo lo que da rendimiento | — |
 
-- La siguiente build libre es la **19** (ya lleva el cambio de menú de arriba; se entrega con la siguiente mejora).
+- La siguiente build libre es la **20**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -171,7 +171,7 @@ Se amplió además el banco de dependencias de la build 14 a cinco posiciones. C
 | 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | Hecho en build 16, pendiente de prueba en el juego (calidad frente a Full y a Michau, ms en 2x y 4x) |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
-| 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | Hecho en build 18 (casilla "Own composition", apagada por defecto). Pendiente de prueba: imagen igual a la de XeFG y µs de "port composition (own)" frente a "XeFG Compose (6108B)" en el perfil |
+| 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | Build 18: +0.05 ms (lecturas en serie). Corregida en build 19. Pendiente de prueba: imagen igual a la de XeFG y µs de "port composition (own)" frente a "XeFG Compose (6108B)" en el perfil |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 
