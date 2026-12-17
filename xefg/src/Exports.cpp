@@ -353,28 +353,99 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_ReleaseFeature(NGXHandle* handle)
 }
 
 
-// Delta FG build 36 (Claude): the async compute probe, the Debug tab's "Log queues" button (Plugin::Options::queueProbe).
-// For the next real frames it logs which D3D12 queue runs the command lists OptiScaler hands to XeFG and of what type,
-// every queue's submissions, signals and waits around them (with the Vulkan queue and family vkd3d-proton gives each),
-// the Vulkan device's queue families, and the Vulkan queue a compute queue of our own would get. It changes nothing:
-// the hooks only log and call the originals. Whether XeFG could run on a compute queue beside the game's next frame
-// depends on what this shows
-namespace QueueProbe
+// Delta FG builds 36 and 37 (Claude): hooks on the command queues' ExecuteCommandLists, Signal and Wait, and on the
+// Signal of the fences learned below, installed once and for good (the dll stays loaded) by the Debug tab's
+// "Log queues" or by the Speed-ups' "Overlap XeFG with the next frame". The originals always run, the hooks only add.
+//
+// Build 36, the async compute probe (Plugin::Options::queueProbe): for the next real frames it logs which D3D12 queue
+// runs the command lists OptiScaler hands to XeFG and of what type, every queue's submissions, signals and waits around
+// them (with the Vulkan queue and family vkd3d-proton gives each), the Vulkan device's queue families, and the Vulkan
+// queue a compute queue of our own would get.
+//
+// Build 37, the overlap (Plugin::Options::overlapNext). The probe showed (NTE, 3X) that OptiScaler runs the evaluations
+// on a compute queue of its own. At the end of each real frame the game's queue signals OptiScaler's fence A at N and
+// right after waits for its fence B at N; OptiScaler's queue waits for A at N, runs the pair's evaluations, signals B
+// at N and right after waits for A at N + 1. So the game's next frame starts only once every generated frame of the
+// pair is done. With the option the game's queue waits at that point for a fence of ours instead, which OptiScaler's
+// queue signals at N right after the pair's first evaluation, where the FrameGenerator says the later ones read only
+// the dll's copies (FrameGenerator::Releases): the game's next frame runs on the graphics queue beside the later
+// generated frames on the compute queue. Ours is also signaled wherever B is, on a queue or on the CPU: the game never
+// waits longer than it did, nor for a value nobody signals
+namespace QueueHooks
 {
 	using Execute = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
 	using Fence = HRESULT(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, ID3D12Fence*, UINT64);
+	using FenceSignal = HRESULT(STDMETHODCALLTYPE*)(ID3D12Fence*, UINT64);
 	Execute originalExecute = nullptr;
 	Fence originalSignal = nullptr, originalWait = nullptr;
 
 	std::mutex lock;
+	std::atomic_bool installed = false;
+	// Set while a hook calls an original for itself (a signal of ours), should that come back through a vtable
+	thread_local bool inside = false;
+
+	// The probe
 	std::atomic_bool active = false;
 	int32_t framesLeft = 0;
 	uint32_t lines = 0;
 	constexpr uint32_t MaxLines = 400;
 	LARGE_INTEGER start{}, frequency{};
 	ComPtr<ID3D12DXVKInteropDevice> interop;
-	std::map<const void*, uint32_t> evaluations; // OptiScaler's lists of the logged evaluations -> the frame index
 	std::set<ID3D12CommandQueue*> described;
+
+	// OptiScaler's command lists XeFG recorded into (and ReShade's proxies of them): the last evaluation in each, and
+	// whether it released the pair
+	struct Recorded
+	{
+		uint32_t index = 0;
+		bool releases = false;
+	};
+	std::map<const void*, Recorded> recorded;
+
+	// The overlap
+	struct Op // a queue's last Signal or Wait, none after an Execute
+	{
+		ID3D12Fence* fence = nullptr;
+		UINT64 value = 0;
+		bool signal = false;
+	};
+	std::map<ID3D12CommandQueue*, Op> lastOps;
+	ID3D12CommandQueue* fgQueue = nullptr; // the queue that runs OptiScaler's evaluation lists
+	ComPtr<ID3D12Fence> fenceA, fenceB;    // OptiScaler's, held so that their addresses can't come back as others
+	UINT64 pairValue = 0;                  // what OptiScaler's queue waited A for last: the pair it evaluates
+	struct Release
+	{
+		ComPtr<ID3D12Fence> b; // the B it stands in for
+		ComPtr<ID3D12Fence> ours;
+		UINT64 value = 0;      // the highest value it was signaled at
+	};
+	std::vector<Release> releases; // one for each B seen
+	uint32_t substituted = 0, released = 0, pairsUnmatched = 0;
+
+	// The fences' Signal, hooked in the class of each B
+	struct FenceClass
+	{
+		std::atomic<void**> vtable = nullptr;
+		std::atomic<FenceSignal> original = nullptr;
+	};
+	FenceClass fenceClasses[4];
+
+	template <size_t N>
+	size_t Slot(const char* const (&methods)[N], std::string_view name)
+	{
+		size_t i = 0;
+		while (methods[i] != name)
+			i++;
+		return i;
+	}
+
+	void Patch(void** vtable, size_t slot, void* hook)
+	{
+		DWORD protection;
+		VirtualProtect(&vtable[slot], sizeof(void*), PAGE_READWRITE, &protection);
+		vtable[slot] = hook;
+		VirtualProtect(&vtable[slot], sizeof(void*), protection, &protection);
+	}
 
 	double Ms()
 	{
@@ -394,7 +465,7 @@ namespace QueueProbe
 		}
 	}
 
-	// Under the lock, while active: a queue's type, priority and Vulkan queue, once
+	// Under the lock, while the probe is active: a queue's type, priority and Vulkan queue, once
 	void Describe(ID3D12CommandQueue* queue)
 	{
 		if (!described.insert(queue).second || lines >= MaxLines)
@@ -410,31 +481,9 @@ namespace QueueProbe
 			static_cast<const void*>(vkQueue), family);
 	}
 
-	void STDMETHODCALLTYPE HookExecute(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists)
-	{
-		if (active.load(std::memory_order_relaxed))
-		{
-			std::scoped_lock guard(lock);
-			if (active && lines < MaxLines)
-			{
-				Describe(queue);
-				std::string marks;
-				for (UINT i = 0; i < count; i++)
-					if (const auto it = evaluations.find(lists[i]); it != evaluations.end())
-						marks += std::format(" [list {} holds evaluation {}]", i, it->second);
-				lines++;
-				Log::Info("Queue probe: {:.3f} ms, thread {}, queue {} executes {} lists{}", Ms(), GetCurrentThreadId(),
-					static_cast<const void*>(queue), count, marks);
-			}
-		}
-		originalExecute(queue, count, lists);
-	}
-
+	// Under the lock
 	void LogFence(const char* what, ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64 value)
 	{
-		if (!active.load(std::memory_order_relaxed))
-			return;
-		std::scoped_lock guard(lock);
 		if (!active || lines >= MaxLines)
 			return;
 		Describe(queue);
@@ -443,28 +492,218 @@ namespace QueueProbe
 			static_cast<const void*>(queue), what, static_cast<const void*>(fence), value);
 	}
 
+	// Under the lock
+	Release* Find(ID3D12Fence* fence)
+	{
+		for (auto& release : releases)
+			if (release.b.Get() == fence)
+				return &release;
+		return nullptr;
+	}
+
+	HRESULT STDMETHODCALLTYPE HookFenceSignal(ID3D12Fence* fence, UINT64 value)
+	{
+		// Each class's entry is written before its slot is patched
+		FenceSignal original = nullptr;
+		void** const vtable = *reinterpret_cast<void***>(fence);
+		for (const auto& c : fenceClasses)
+			if (c.vtable.load() == vtable)
+				original = c.original.load();
+		if (!original)
+			return E_FAIL;
+
+		const HRESULT hr = original(fence, value);
+		if (inside)
+			return hr;
+
+		ComPtr<ID3D12Fence> mirror;
+		{
+			std::scoped_lock guard(lock);
+			if (auto release = Find(fence); release && value > release->value)
+			{
+				release->value = value;
+				mirror = release->ours;
+			}
+		}
+		if (mirror)
+		{
+			inside = true;
+			mirror->Signal(value);
+			inside = false;
+		}
+		return hr;
+	}
+
+	// Under the lock: the CPU's Signal of B's class
+	void HookFenceClass(ID3D12Fence* fence)
+	{
+		void** const vtable = *reinterpret_cast<void***>(fence);
+		const size_t slot = Slot(D3D12Vtables::FenceMethods, "Signal");
+		for (auto& c : fenceClasses)
+		{
+			if (c.vtable.load() == vtable)
+				return;
+			if (!c.vtable.load())
+			{
+				c.original = reinterpret_cast<FenceSignal>(vtable[slot]);
+				c.vtable = vtable;
+				Patch(vtable, slot, reinterpret_cast<void*>(&HookFenceSignal));
+				return;
+			}
+		}
+		Log::Warn("Overlap: too many fence classes, the CPU's signals of fence {} aren't followed",
+			static_cast<const void*>(fence));
+	}
+
+	// Under the lock: OptiScaler's queue signaled b and right after waited for a at the next value
+	void Learn(ID3D12CommandQueue* queue, ID3D12Fence* b, ID3D12Fence* a)
+	{
+		if (fenceB.Get() == b && fenceA.Get() == a)
+			return;
+		if (!Find(b))
+		{
+			ComPtr<ID3D12Device> device;
+			ComPtr<ID3D12Fence> ours;
+			if (FAILED(queue->GetDevice(IID_PPV_ARGS(&device))) ||
+				FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&ours))))
+			{
+				static bool warned = false;
+				if (!std::exchange(warned, true))
+					Log::Warn("Overlap: no fence of our own, the game waits for every generated frame as before");
+				return;
+			}
+			releases.push_back({ b, ours, 0 });
+			HookFenceClass(b);
+		}
+		fenceA = a;
+		fenceB = b;
+		Log::Info("Overlap: OptiScaler's queue {} signals fence {} after each pair and then waits for fence {}",
+			static_cast<const void*>(queue), static_cast<const void*>(b), static_cast<const void*>(a));
+	}
+
+	void STDMETHODCALLTYPE HookExecute(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists)
+	{
+		if (inside)
+			return originalExecute(queue, count, lists);
+
+		ComPtr<ID3D12Fence> release;
+		UINT64 value = 0;
+		{
+			std::scoped_lock guard(lock);
+			bool evaluation = false, releasing = false;
+			std::string marks;
+			for (UINT i = 0; i < count; i++)
+				if (const auto it = recorded.find(lists[i]); it != recorded.end())
+				{
+					evaluation = true;
+					releasing |= it->second.index == 1 && it->second.releases;
+					if (active)
+						marks += std::format(" [list {} holds evaluation {}]", i, it->second.index);
+				}
+			if (active && lines < MaxLines)
+			{
+				Describe(queue);
+				lines++;
+				Log::Info("Queue probe: {:.3f} ms, thread {}, queue {} executes {} lists{}", Ms(), GetCurrentThreadId(),
+					static_cast<const void*>(queue), count, marks);
+			}
+
+			if (evaluation)
+				fgQueue = queue;
+			lastOps[queue] = {};
+
+			// The pair's first evaluation, after which the later ones read only the dll's copies
+			if (releasing && fenceB && pairValue)
+				if (auto r = Find(fenceB.Get()); r && pairValue > r->value)
+				{
+					r->value = pairValue;
+					release = r->ours;
+					value = pairValue;
+					if (released++ == 0)
+						Log::Info("Overlap: the game's next frame may start after XeFG's first generated frame (pair {})",
+							value);
+				}
+		}
+
+		originalExecute(queue, count, lists);
+		if (release)
+		{
+			inside = true;
+			originalSignal(queue, release.Get(), value);
+			inside = false;
+		}
+	}
+
 	HRESULT STDMETHODCALLTYPE HookSignal(ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64 value)
 	{
-		LogFence("signals", queue, fence, value);
-		return originalSignal(queue, fence, value);
+		if (inside)
+			return originalSignal(queue, fence, value);
+
+		ComPtr<ID3D12Fence> mirror;
+		{
+			std::scoped_lock guard(lock);
+			LogFence("signals", queue, fence, value);
+			if (auto release = Find(fence); release && value > release->value)
+			{
+				release->value = value;
+				mirror = release->ours;
+			}
+			lastOps[queue] = { fence, value, true };
+		}
+
+		const HRESULT hr = originalSignal(queue, fence, value);
+		if (mirror)
+		{
+			inside = true;
+			originalSignal(queue, mirror.Get(), value);
+			inside = false;
+		}
+		return hr;
 	}
 
 	HRESULT STDMETHODCALLTYPE HookWait(ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64 value)
 	{
-		LogFence("waits for", queue, fence, value);
-		return originalWait(queue, fence, value);
+		if (inside)
+			return originalWait(queue, fence, value);
+
+		ComPtr<ID3D12Fence> instead;
+		{
+			std::scoped_lock guard(lock);
+			LogFence("waits for", queue, fence, value);
+			Op& last = lastOps[queue];
+			if (queue == fgQueue)
+			{
+				if (last.signal && last.fence && last.fence != fence && value == last.value + 1)
+					Learn(queue, last.fence, fence);
+				if (fenceA && fence == fenceA.Get())
+					pairValue = value;
+			}
+			else if (Plugin::options.overlapNext && fenceB && fence == fenceB.Get() && last.signal &&
+				last.fence == fenceA.Get() && last.value == value)
+			{
+				if (auto release = Find(fence))
+				{
+					instead = release->ours;
+					if (substituted++ == 0)
+						Log::Info("Overlap: the game's queue {} waits for XeFG's first generated frame of each pair "
+							"instead of the last", static_cast<const void*>(queue));
+				}
+			}
+			last = { fence, value, false };
+		}
+		return originalWait(queue, instead ? instead.Get() : fence, value);
 	}
 
 	// Once: the hooks on the device's command queue class (for good: the dll stays loaded), the Vulkan queue families,
 	// and a direct and a compute queue of our own with their Vulkan queues
 	void Install(ID3D12Device* device)
 	{
-		static bool installed = false;
-		if (std::exchange(installed, true))
+		static bool tried = false;
+		if (std::exchange(tried, true))
 			return;
 		if (D3D12OnVk::IsDevice(device))
 		{
-			Log::Info("Queue probe: XeFG's device is the dll's own over Vulkan here, its queues aren't the game's");
+			Log::Info("Queue hooks: XeFG's device is the dll's own over Vulkan here, its queues aren't the game's");
 			return;
 		}
 
@@ -473,7 +712,7 @@ namespace QueueProbe
 		ComPtr<ID3D12CommandQueue> direct, compute;
 		if (FAILED(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&direct))))
 		{
-			Log::Warn("Queue probe: no command queue of our own, nothing hooked");
+			Log::Warn("Queue hooks: no command queue of our own, nothing hooked");
 			return;
 		}
 		desc.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
@@ -497,7 +736,7 @@ namespace QueueProbe
 			for (uint32_t i = 0; i < count; i++)
 			{
 				const auto f = properties[i].queueFlags;
-				Log::Info("Queue probe: Vulkan queue family {}: {} queues,{}{}{}", i, properties[i].queueCount,
+				Log::Info("Queue hooks: Vulkan queue family {}: {} queues,{}{}{}", i, properties[i].queueCount,
 					(f & VK_QUEUE_GRAPHICS_BIT) ? " graphics" : "", (f & VK_QUEUE_COMPUTE_BIT) ? " compute" : "",
 					(f & VK_QUEUE_TRANSFER_BIT) ? " transfer" : "");
 			}
@@ -507,84 +746,93 @@ namespace QueueProbe
 				UINT32 family = UINT32_MAX;
 				if (queue)
 					interop->GetVulkanQueueInfo(queue, &vkQueue, &family);
-				Log::Info("Queue probe: a {} queue of our own gets Vulkan queue {} of family {}", name,
+				Log::Info("Queue hooks: a {} queue of our own gets Vulkan queue {} of family {}", name,
 					static_cast<const void*>(vkQueue), family);
 			}
 		}
-		else
-			Log::Info("Queue probe: not vkd3d-proton (no interop interface), no Vulkan queues");
 
 		// The class's vtable, shared by all of the device's queues
 		auto vtable = *reinterpret_cast<void***>(direct.Get());
-		const auto slot = [](std::string_view name)
-			{
-				size_t i = 0;
-				while (D3D12Vtables::CommandQueueMethods[i] != name)
-					i++;
-				return i;
-			};
-		const size_t execute = slot("ExecuteCommandLists"), signal = slot("Signal"), wait = slot("Wait");
+		const size_t execute = Slot(D3D12Vtables::CommandQueueMethods, "ExecuteCommandLists"),
+			signal = Slot(D3D12Vtables::CommandQueueMethods, "Signal"),
+			wait = Slot(D3D12Vtables::CommandQueueMethods, "Wait");
 		originalExecute = reinterpret_cast<Execute>(vtable[execute]);
 		originalSignal = reinterpret_cast<Fence>(vtable[signal]);
 		originalWait = reinterpret_cast<Fence>(vtable[wait]);
 		HMODULE self = nullptr;
 		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
 			reinterpret_cast<LPCWSTR>(&HookExecute), &self);
-		for (auto [i, hook] : { std::pair{ execute, reinterpret_cast<void*>(&HookExecute) },
-			std::pair{ signal, reinterpret_cast<void*>(&HookSignal) }, std::pair{ wait, reinterpret_cast<void*>(&HookWait) } })
-		{
-			DWORD protection;
-			VirtualProtect(&vtable[i], sizeof(void*), PAGE_READWRITE, &protection);
-			vtable[i] = hook;
-			VirtualProtect(&vtable[i], sizeof(void*), protection, &protection);
-		}
-		Log::Info("Queue probe: hooked the command queues' ExecuteCommandLists, Signal and Wait (log only)");
+		Patch(vtable, execute, reinterpret_cast<void*>(&HookExecute));
+		Patch(vtable, signal, reinterpret_cast<void*>(&HookSignal));
+		Patch(vtable, wait, reinterpret_cast<void*>(&HookWait));
+		installed = true;
+		Log::Info("Queue hooks: hooked the command queues' ExecuteCommandLists, Signal and Wait");
 	}
 
-	// Each evaluation, before anything else: starts a probe the button asked for at a pair's first frame, logs this
-	// evaluation's list, ends after the frames asked for
+	// Each evaluation, before anything else: installs the hooks the first time the probe or the overlap wants them,
+	// starts a probe the button asked for at a pair's first frame and ends it after the frames asked for, and notes
+	// the list the evaluation records into
 	void OnEvaluate(ID3D12GraphicsCommandList* list, ID3D12Device* device, NGXParameter& params)
 	{
 		const uint32_t index = params.GetOr<uint32_t>("DLSSG.MultiFrameIndex", 1);
 		const uint32_t count = params.GetOr<uint32_t>("DLSSG.MultiFrameCount", 1);
 		if (index <= 1)
 		{
-			if (const int32_t asked = Plugin::options.queueProbe.exchange(0); asked > 0 && !active)
-			{
+			const int32_t asked = Plugin::options.queueProbe.exchange(0);
+			if (asked > 0 || Plugin::options.overlapNext)
 				Install(device);
-				std::scoped_lock guard(lock);
+
+			std::scoped_lock guard(lock);
+			if (asked > 0 && !active)
+			{
 				QueryPerformanceFrequency(&frequency);
 				QueryPerformanceCounter(&start);
 				framesLeft = asked;
 				lines = 0;
-				evaluations.clear();
 				described.clear();
-				active = originalExecute != nullptr;
+				active = installed.load();
 				Log::Info("Queue probe: start, {} real frames", asked);
 			}
-			else if (active)
+			else if (active && --framesLeft <= 0)
 			{
-				std::scoped_lock guard(lock);
-				if (--framesLeft <= 0)
-				{
-					active = false;
-					Log::Info("Queue probe: end ({} lines)", lines);
-				}
+				active = false;
+				Log::Info("Queue probe: end ({} lines)", lines);
 			}
+
+			// Once, where OptiScaler doesn't evaluate on a queue of its own behind the fences above
+			if (Plugin::options.overlapNext && installed && count > 1 && !fenceB && pairsUnmatched++ == 60)
+				Log::Warn("Overlap: OptiScaler's frame generation fences weren't found, the option does nothing here");
 		}
-		if (!active)
+		if (!installed)
 			return;
 
-		std::scoped_lock guard(lock);
 		const auto unwrapped = WithoutReShade(list);
-		evaluations[list] = index;
-		evaluations[unwrapped.Get()] = index;
-		lines++;
-		Log::Info("Queue probe: {:.3f} ms, thread {}, evaluation {} of {} records into list {} ({}){}", Ms(),
-			GetCurrentThreadId(), index, count, static_cast<const void*>(list), TypeName(list->GetType()),
-			unwrapped.Get() != list ? std::format(", behind ReShade's {}", static_cast<const void*>(unwrapped.Get())) : "");
+		std::scoped_lock guard(lock);
+		if (recorded.size() > 64)
+			recorded.clear();
+		recorded[list] = { index, false };
+		recorded[unwrapped.Get()] = { index, false };
+		if (active && lines < MaxLines)
+		{
+			lines++;
+			Log::Info("Queue probe: {:.3f} ms, thread {}, evaluation {} of {} records into list {} ({}){}", Ms(),
+				GetCurrentThreadId(), index, count, static_cast<const void*>(list), TypeName(list->GetType()),
+				unwrapped.Get() != list ? std::format(", behind ReShade's {}", static_cast<const void*>(unwrapped.Get())) : "");
+		}
 	}
-} // namespace QueueProbe
+
+	// After each evaluation, whichever way it ended: whether a pair's first one released the game's next frame
+	void OnEvaluated(ID3D12GraphicsCommandList* list, uint32_t index, bool releases)
+	{
+		if (!installed || index > 1)
+			return;
+		const auto unwrapped = WithoutReShade(list);
+		std::scoped_lock guard(lock);
+		for (const void* key : { static_cast<const void*>(list), static_cast<const void*>(unwrapped.Get()) })
+			if (const auto it = recorded.find(key); it != recorded.end())
+				it->second.releases = releases;
+	}
+} // namespace QueueHooks
 
 NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* cmdList, const NGXHandle* handle,
 	NGXParameter* params, void*)
@@ -596,7 +844,16 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* 
 
 	// The handle is ours, const only in NGX's signature
 	auto feature = const_cast<FeatureHandle*>(static_cast<const FeatureHandle*>(handle));
-	QueueProbe::OnEvaluate(cmdList, feature->device.Get(), *params); // build 36
+	QueueHooks::OnEvaluate(cmdList, feature->device.Get(), *params); // builds 36 and 37
+
+	// Build 37: whether the evaluation released the game's next frame, read once it is recorded, whichever way out
+	struct Evaluated
+	{
+		ID3D12GraphicsCommandList* list;
+		const FeatureHandle* feature;
+		uint32_t index;
+		~Evaluated() { QueueHooks::OnEvaluated(list, index, feature->generator && feature->generator->Releases()); }
+	} evaluated{ cmdList, feature, params->GetOr<uint32_t>("DLSSG.MultiFrameIndex", 1) };
 
 	// A feature moves between vkd3d-proton's D3D12 and its Vulkan device with a new generator at the next pair's
 	// first frame: for the tab's switch, and when the Vulkan device's matrices turn out not to be the kernels'

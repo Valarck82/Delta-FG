@@ -85,9 +85,14 @@ namespace Plugin
 		// unetScale (NetworkPort's RecordUNet). Ini key UNetSideHalf. Off by default and left out of the presets
 		std::atomic_bool unetSideHalf = false;
 
-		// Build 36: real frames the async compute probe still has to start logging (Exports.cpp's QueueProbe), set by
+		// Build 36: real frames the async compute probe still has to start logging (Exports.cpp's QueueHooks), set by
 		// the Debug tab's "Log queues" button. Not saved
 		std::atomic<int32_t> queueProbe = 0;
+
+		// Build 37: at 3X and up the game's next frame starts once XeFG's first generated frame of the pair is done
+		// instead of the last, so it runs on the graphics queue beside XeFG's later ones on OptiScaler's compute queue
+		// (Exports.cpp's QueueHooks, FrameGenerator::Releases). Ini key OverlapNext. Off, left out of the presets
+		std::atomic_bool overlapNext = false;
 	};
 
 	inline Options options;

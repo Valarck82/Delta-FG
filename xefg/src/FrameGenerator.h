@@ -23,6 +23,11 @@ public:
 	// Called once per generated frame, DLSSG.MultiFrameIndex 1 starts a new real frame
 	NGXResult Evaluate(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params);
 
+	// Build 37: the pair's later evaluations read no resource of the game, only the dll's copies (OverlapNext), so the
+	// game's next frame may start once the first one's command list is done (Exports.cpp's QueueHooks). Valid after
+	// the first evaluation of a pair until the next one
+	bool Releases() const { return releasesPair; }
+
 private:
 	// What the context was created for, it's recreated when any of it changes
 	struct Settings
@@ -130,4 +135,5 @@ private:
 	HalfPass scaledPass; // Delta FG: the 80 % one
 	GpuTimer timer;
 	bool createFailed = false; // retried when the settings change
+	bool releasesPair = false; // build 37, fixed at a pair's first evaluation
 };

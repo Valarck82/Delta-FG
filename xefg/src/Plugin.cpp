@@ -64,6 +64,9 @@ namespace
 			// Build 35: 0 or 1
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_UNET_SIDE_HALF", setting, sizeof(setting)))
 				Plugin::options.unetSideHalf = setting[0] == '1';
+			// Build 37: 0 or 1
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_OVERLAP_NEXT", setting, sizeof(setting)))
+				Plugin::options.overlapNext = setting[0] == '1';
 			return true;
 		}();
 
@@ -316,6 +319,12 @@ namespace
 				Plugin::options.unetSideHalf = enabled;
 				api->SetBool(self, "UNetSideHalf", enabled);
 			};
+		// Build 37: also left out of the presets, only Defaults turns it off
+		const auto setOverlap = [](bool enabled)
+			{
+				Plugin::options.overlapNext = enabled;
+				api->SetBool(self, "OverlapNext", enabled);
+			};
 		if (api->Button("Apply recommended"))
 		{
 			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedReuse);
@@ -367,6 +376,7 @@ namespace
 			api->SetBool(self, "HalfInputs", false);
 			setStagger(false);
 			setSideHalf(false);
+			setOverlap(false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -475,6 +485,17 @@ namespace
 		api->ItemTooltip("At 3x and above, groups capture transfers and lets the final pass write later frames\n"
 						 "directly to compatible outputs on the Vulkan device. Falls back to normal copies.\n"
 						 "Takes effect at the next real frame. Off by default. No effect at 2x.");
+
+		bool overlap = Plugin::options.overlapNext;
+		if (api->Checkbox("Overlap XeFG with the next frame (3X and up)", &overlap))
+			setOverlap(overlap);
+		api->ItemTooltip("The game starts its next frame as soon as the first generated frame of each pair is done,\n"
+						 "instead of waiting for all of them: the later generated frames run on the compute queue\n"
+						 "at the same time as the game's next frame. Same image.\n"
+						 "Measure it with the frame rate (e.g. MangoHud), not with the GPU time above: XeFG's own\n"
+						 "time can go up while the frame rate goes up too. Watch the frame time graph for pacing.\n"
+						 "Only when OptiScaler runs frame generation on its own queue. No effect at 2X.\n"
+						 "Takes effect at the next real frame. Off by default; the presets leave it as it is.");
 	}
 
 	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
@@ -500,7 +521,7 @@ namespace
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
 
-		// Build 36: the async compute probe (Exports.cpp's QueueProbe)
+		// Build 36: the async compute probe (Exports.cpp's QueueHooks)
 		if (api->Button("Log queues"))
 			Plugin::options.queueProbe = 3;
 		api->ItemTooltip("Writes to the log, for the next 3 real frames, which GPU queue runs XeFG and every queue's\n"
@@ -552,6 +573,7 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.mfgCopies = api->GetBool(self, "MfgCopies", Plugin::options.mfgCopies);
 	Plugin::options.reuseStagger = api->GetBool(self, "ReuseStagger", Plugin::options.reuseStagger);
 	Plugin::options.unetSideHalf = api->GetBool(self, "UNetSideHalf", Plugin::options.unetSideHalf);
+	Plugin::options.overlapNext = api->GetBool(self, "OverlapNext", Plugin::options.overlapNext);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }
