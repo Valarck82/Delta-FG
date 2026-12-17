@@ -1520,7 +1520,7 @@ namespace
 		}
 	};
 
-	// DLSSG_TO_XEFG_DEEP_REUSE: the U-Net's deep layers, DLSSG_TO_XEFG_DEEP_FROM (2 to 5, 3 by default) to 6
+	// DLSSG_TO_XEFG_DEEP_REUSE: keep the output of layer 6 between full runs.
 	// One per generated frame position of a pair (DeepSlots)
 	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", &Plugin::options.deepReuse },
 		{ "the fusion U-Net's deep layers (2nd frame of a pair)", &Plugin::options.deepReuse },
@@ -1557,14 +1557,9 @@ namespace
 		refineReuse.Reset();
 	}
 
-	constexpr uint32_t DeepLast = 6;
-
-	uint32_t DeepFrom()
-	{
-		const int32_t n = Plugin::options.deepFrom;
-		return n >= 2 && n <= 5 ? uint32_t(n) : 3u;
-	}
-
+	// On reuse, layer 7 reads the cached output of 6 and the current output of 1.
+	// Layers 2-5 only feed the cached branch, so none of their work reaches the output.
+	constexpr uint32_t DeepFirst = 2, DeepLast = 6;
 
 	uint64_t Mix(uint64_t a, uint64_t b) { return (a ^ b) * 0x100000001b3ull + (a >> 29); }
 
@@ -1809,6 +1804,17 @@ namespace
 		{ 16, 16, UNetKind::Up, 0 }, { 16, 16, UNetKind::Conv, 0 }, { 16, 16, UNetKind::Up, -1 },
 	};
 
+	// Guard against a future skip connection reading a stale intermediate on reuse.
+	static_assert([] {
+		for (uint32_t i = DeepLast + 1; i < UNetLayers; ++i)
+		{
+			const auto& d = UNetDefs[i];
+			if (d.kind == UNetKind::Up && d.skip >= int(DeepFirst) && d.skip < int(DeepLast))
+				return false;
+		}
+		return true;
+	}(), "U-Net reuse would skip a required input");
+
 	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
 	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
 	{
@@ -1921,13 +1927,6 @@ namespace
 
 		UavBarrier(list);
 
-		// The deep layers' last output t[6] stays, the up layers after it take this call's skips
-		const uint32_t from = DeepFrom();
-		// Another first reused layer: the kept outputs were made with the other one, run in full
-		static uint32_t lastFrom = 0;
-		if (std::exchange(lastFrom, from) != from)
-			for (auto& d : deepReuse)
-				d.Reset();
 		// With several generated frames per pair (3X and up) each frame position has its own deep output, reused by
 		// the same position of later pairs: the same interpolation time (a pair's frames differ in their time, and
 		// the deep layers' output depends on it: sharing it within a pair flickered)
@@ -1946,7 +1945,7 @@ namespace
 
 		for (uint32_t i = 0; i < UNetLayers; i++)
 		{
-			if (reuse && i >= from && i <= DeepLast)
+			if (reuse && i >= DeepFirst && i <= DeepLast)
 				continue;
 			const auto& d = UNetDefs[i];
 			const auto& v = variants[i];

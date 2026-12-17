@@ -49,13 +49,13 @@ La persona escribe en español: contéstale en español.
 - `deepReuse[5]` (una por posición del frame en el par en 3x/4x), `coarseReuse`, `refineReuse`; `ApplyReuseReset()` las resetea; `TimeKey()` mete el tiempo de interpolación (y la posición) en la clave de reuso.
 - `RecordCoarse()`: red gruesa entera 1 de cada N frames reales; la cabeza siempre.
 - `RecordRefine()`: convoluciones 2–7 de la red fina 1 de cada N; entrada, primera conv y cabeza siempre.
-- `RecordUNet()`: capas profundas de la U-Net (desde `DeepFrom()`, 2–5) 1 de cada N; las demás reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
+- `RecordUNet()`: capas 2 a 6 de la U-Net una vez cada N evaluaciones de cada posición. Las demás evaluaciones reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
 - Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
 - `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
 
 **`Plugin.cpp / Plugin.h`**
-- `Plugin::Options`: `deepReuse`, `deepFrom`, `coarseReuse`, `refineReuse`, `reuseMotion`, `directOutput`, `profile`, `dumpShaders` (atómicos, se leen en caliente).
-- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `DeepFrom`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
+- `Plugin::Options`: `deepReuse`, `coarseReuse`, `refineReuse`, `reuseMotion`, `directOutput`, `profile`, `dumpShaders` (atómicos, se leen en caliente).
+- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
 
 ## 6. Estado y mediciones
 
@@ -67,10 +67,11 @@ La persona escribe en español: contéstale en español.
 | 10 | ab939ae | Direct output solo en el primer frame del par en 3x/4x | 4x sin opciones: 0.1 ms menos que Michau, sin fallos. 4x con U-Net y flujo grueso a 1 de cada 3: 6.3 frente a 6.86 ms, "no veo problemas" |
 | 11 | 6a44459 | Reuse se rehace entero tras resets, pares saltados, FG off, contexto nuevo, cambio de multiplicador | — |
 | 12 | ba3772e | Reuse de la red de flujo fina | sin probar |
-| 13 | 6e6b3ff | Todo en el menú de OptiScaler | **sin probar** (menú y reuse de la red fina) |
+| 13 | 6e6b3ff | Todo en el menú de OptiScaler | Robin comprobó que pasar de 2 a 3–5 en el selector aumenta el coste. Reuso de la red fina sin verificar |
+| 14 | Build 14 (Codex) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
-- La siguiente build libre es la **14**.
+- La siguiente build libre es la **15**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -112,6 +113,12 @@ Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las 
 - **Más interesante para 3x/4x:** `Evaluate` copia el backbuffer a `OutputReal` en cada llamada que lo trae. Si OptiScaler lo pasa en los 3 frames de un par en 4x, son 2 copias de ~116 µs más por frame real. Antes de quitar nada, registrar en el log (una vez por par) en qué índices llega `OutputReal` y con qué puntero; quitarla solo con pruebas de que OptiScaler no la necesita.
 - **Historiales por posición con flujos sin compartir: descartado.** La persona deja "Share flow nets" siempre activo; con él las redes de flujo corren una vez por par.
 
+### Build 14 (Codex) · Pendiente 5 resuelto
+
+Robin confirmó en la build 13 que elegir una capa inicial mayor que 2 sube el coste. Ahora, cuando `Due` permite reusar, la 7 lee la salida guardada de 6 para esa posición y la 1 actual. Ejecutar las capas 2 a 5 solo produciría entradas descartadas. Una comprobación en compilación detecta futuras conexiones desde ellas a las capas posteriores a 6. Cada pasada completa mantiene la red entera. El ajuste antiguo `DeepFrom` y su variable de entorno se ignoran. El ahorro adicional es cero si ya se usaba 2 o el reuso estaba desactivado.
+
+Comparación con el código anterior de `cd43636` en un banco C++ de dependencias. Se ejecutó la lógica de selección y reuso, representando cada salida por su capa y sus entradas, con las cuatro posiciones iniciales del selector antiguo, 2x/3x/4x, N de 1 a 6, reinicios, cambios de frecuencia, resolución, tiempo de interpolación y giro. Coincidieron la salida y la historia de las 8.888 evaluaciones (4.276 completas y 4.612 con reuso). La comprobación rechazó una conexión de prueba de 2 a 7. Esto comprueba dependencias, quedan pendientes los píxeles y los tiempos GPU de la build en el juego. Se mantienen las salidas de XeFG, la capa final y `6108B` sin cambios.
+
 ## 8. Shaders de XeFG: volcado y descompilación
 
 - Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
@@ -128,7 +135,7 @@ Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las 
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | En curso: viable, diseño abajo; implementando. Codex: no tocar 6108B ni la capa 11 de la U-Net |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
-| 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Verificar y quitar solo trabajo sin consumidor en reuso. La capa 11 queda para Claude |
+| 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | Codex | Diagnóstico por par sin suprimir escrituras |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.

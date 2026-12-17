@@ -6,8 +6,7 @@ Cambios sobre dlssg-to-xefg (FakeMichau, GPLv3), commit `cd12f3a`: `xefg/src` ti
 
 Pestaña **dlssg-to-xefg**, sección **Speed-ups (Delta FG)**. Todo se puede cambiar con el juego en marcha y se guarda en OptiScaler.ini (salvo el perfil y el volcado de shaders). Para comparar, usa la línea "GPU time" de la sección Status de la misma pestaña (se mide mientras el menú está abierto).
 
-- **Reuse U-Net deep layers** (off, 2 a 6): las capas profundas de la U-Net de fusión corren enteras solo 1 de cada N frames generados; el resto reutiliza su última salida. En 3x/4x cada posición del frame dentro del par reutiliza la suya (mismo tiempo de interpolación).
-- **U-Net reuse from layer** (2 a 5, por defecto 3): primera capa reutilizada. 2 ahorra más.
+- **Reuse U-Net deep layers** (off, 2 a 6). Con *off* se calcula toda la red en cada imagen. Con N activo se calculan las capas 2 a 6 una vez cada N evaluaciones de cada posición. En las demás se usa la salida guardada de la capa 6 de esa misma posición y se recalculan 0, 1 y 7 a 11. En 3x y 4x cada imagen intermedia tiene su propio historial.
 - **Reuse coarse flow net** (off, 2 a 6): la red de flujo gruesa (1/64) entera 1 de cada N frames reales; su cabeza en todos.
 - **Reuse refinement flow net** (off, 2 a 6): las 6 convoluciones profundas de la red de flujo fino (1/16) 1 de cada N frames reales; su entrada, su primera convolución y su cabeza en todos. Mirar los bordes de lo que se mueve rápido.
 - **Camera turn protection** (0.004 por defecto, 0 = off): si el giro de la cámara por frame cambia más que esto respecto a la última ejecución completa, lo reutilizado se recalcula en ese frame. Solo si el juego da los ejes de la cámara (el log lo dice).
@@ -21,9 +20,11 @@ El reuse solo actúa con el "Network port" activo (productos punto INT8 en RDNA2
 
 ## Variables de entorno
 
-Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de lanzamiento de Steam, antes de `%command%`): `DLSSG_TO_XEFG_DEEP_REUSE`, `DLSSG_TO_XEFG_DEEP_FROM`, `DLSSG_TO_XEFG_COARSE_REUSE`, `DLSSG_TO_XEFG_REFINE_REUSE`, `DLSSG_TO_XEFG_REUSE_MOTION`, `DLSSG_TO_XEFG_DIRECT_OUTPUT` (0, 1, 2), `DLSSG_TO_XEFG_PROFILE=1`, `DLSSG_TO_XEFG_DUMP=1`.
+Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de lanzamiento de Steam, antes de `%command%`): `DLSSG_TO_XEFG_DEEP_REUSE`, `DLSSG_TO_XEFG_COARSE_REUSE`, `DLSSG_TO_XEFG_REFINE_REUSE`, `DLSSG_TO_XEFG_REUSE_MOTION`, `DLSSG_TO_XEFG_DIRECT_OUTPUT` (0, 1, 2), `DLSSG_TO_XEFG_PROFILE=1`, `DLSSG_TO_XEFG_DUMP=1`.
 
 ## Quitado
+
+- Desde la build 14 se ignoran el ajuste **U-Net reuse from layer** (`DeepFrom`) y la variable `DLSSG_TO_XEFG_DEEP_FROM`. Equivale a elegir 2 en la build 13 con la misma frecuencia de reuso. Los valores 3 a 5 calculaban capas que se descartaban. Si ya usabas 2 o tenías el reuso apagado, este cambio no ahorra trabajo adicional. No necesitas editar el INI.
 
 - `DEEP_REUSE_PAIR`: compartir la salida profunda dentro del mismo par parpadeaba (depende del tiempo de interpolación).
 - `COMPACT_WARPS`: XeFG ya guarda los warps en el formato del backbuffer (10 bits en Stellar Blade), no había nada que ahorrar.

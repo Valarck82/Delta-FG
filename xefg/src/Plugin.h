@@ -57,8 +57,7 @@ namespace Plugin
 		// Speed-ups of this build (the Delta FG patch). The parts of the default network that may be reused between
 		// evaluations run in full on 1 of every N (1: every time, 2 to 6), see NetworkPort's Reuse. Saved in
 		// OptiScaler.ini; the DLSSG_TO_XEFG_* variables give the values where nothing is saved
-		std::atomic<int32_t> deepReuse = 1;   // the fusion U-Net's deep layers, deepFrom (2 to 5) to 6
-		std::atomic<int32_t> deepFrom = 3;
+		std::atomic<int32_t> deepReuse = 1;   // the fusion U-Net's layers 2 through 6
 		std::atomic<int32_t> coarseReuse = 1; // the coarse flow net but its head
 		std::atomic<int32_t> refineReuse = 1; // the refinement flow net's deep convs
 		// A change of the camera's turn per frame above this, against the last full run, runs the reused parts in
