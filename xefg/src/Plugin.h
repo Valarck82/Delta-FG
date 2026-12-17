@@ -73,17 +73,6 @@ namespace Plugin
 		// Delta FG: the fusion U-Net runs at 0 full, 1 three quarters or 2 half of XeFG's input size per axis, its
 		// input resampled and its output interpolated back (NetworkPort's RecordUNet). Int8 dot products on Vulkan only
 		std::atomic<int32_t> unetScale = 0;
-		// Build 24's Debug measurements (watchAgree, watchLuma, watchUNet) went in build 25, the person asked
-		// Delta FG, build 25, Debug section, not saved: how much of the U-Net's layer 0 output repeats (after its int8
-		// requantization), at the same position and against the previous frame of the pair; a one-shot log of the
-		// Vulkan device's images, for the color compression (DCC) work (FrameGenerator::Evaluate)
-		std::atomic_bool watchLayer0 = false;
-		std::atomic_bool logTextures = false;
-		// Delta FG: lossless hardware compression of the two real color frames on RADV.
-		std::atomic_bool dccHistory = false;
-		// Build 29: the four placed color surfaces and other eligible private images.
-		std::atomic_bool dccWarps = false;
-		std::atomic_bool dccOther = false;
 	};
 
 	inline Options options;

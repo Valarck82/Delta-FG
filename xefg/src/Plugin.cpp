@@ -317,7 +317,7 @@ namespace
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 		}
-		api->ItemTooltip("Maximum reuse preset: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
+		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
 						 "and reduced MVs and depth. The most speed and the most risk of softer edges and ghosting on moving things.\n"
 						 "Anti-ghosting on camera turns stays at its default, 0.010.");
 		api->SameLine();
@@ -332,12 +332,6 @@ namespace
 			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
-			Plugin::options.dccHistory = false;
-			api->SetBool(self, "DccHistory", false);
-			Plugin::options.dccWarps = false;
-			Plugin::options.dccOther = false;
-			api->SetBool(self, "DccWarps", false);
-			api->SetBool(self, "DccOther", false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -421,44 +415,6 @@ namespace
 						 "With an upscaler: 80 % of its render size per axis.\n"
 						 "Edges of moving objects become less defined.");
 		api->Disabled(false);
-
-		const bool vulkan = Plugin::vulkan;
-		api->Disabled(!vulkan);
-		const auto saveDcc = [](const char* key, std::atomic_bool& option, bool on)
-		{
-			option = on;
-			api->SetBool(self, key, on);
-		};
-		const auto allDcc = [&](bool on)
-		{
-			saveDcc("DccWarps", Plugin::options.dccWarps, on);
-			saveDcc("DccOther", Plugin::options.dccOther, on);
-			saveDcc("DccHistory", Plugin::options.dccHistory, on);
-		};
-		if (api->Button("Compress all eligible textures"))
-			allDcc(true);
-		api->SameLine();
-		if (api->Button("Disable compression"))
-			allDcc(false);
-		api->ItemTooltip("Turns off just the three DCC options. All other speed-ups keep their settings.");
-
-		bool warps = vulkan && Plugin::options.dccWarps;
-		if (api->Checkbox("Compress warp textures (DCC)", &warps))
-			saveDcc("DccWarps", Plugin::options.dccWarps, warps);
-		api->ItemTooltip("Lossless compression of the four color images written by the warp pass and read by composition.\n"
-			"Vulkan device only. Recreates the context. May cost more on writes than it saves on reads.");
-
-		bool history = vulkan && Plugin::options.dccHistory;
-		if (api->Checkbox("Compress real frame history (DCC)", &history))
-			saveDcc("DccHistory", Plugin::options.dccHistory, history);
-		api->ItemTooltip("Lossless compression of the two private real color frames. Changes over two real frames.");
-
-		bool other = vulkan && Plugin::options.dccOther;
-		if (api->Checkbox("Compress other textures (DCC)", &other))
-			saveDcc("DccOther", Plugin::options.dccOther, other);
-		api->ItemTooltip("Other supported XeFG images, input copies and private generated outputs. Recreates the context.\n"
-			"External game images and buffers are unchanged. Use Log XeFG's textures to check actual allocations.");
-		api->Disabled(false);
 	}
 
 	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
@@ -483,25 +439,6 @@ namespace
 			Plugin::options.dumpShaders = dump;
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
-
-		// Measurements for the next speed-ups: they only read, the frames stay the same
-		const auto measure = [](const char* label, std::atomic_bool& option, const char* tooltip)
-			{
-				bool on = option;
-				if (api->Checkbox(label, &on))
-					option = on;
-				api->ItemTooltip(tooltip);
-			};
-		measure("Measure: U-Net layer 0 output that repeats (log)", Plugin::options.watchLayer0,
-			"Every 10 s writes to the log how much of the U-Net's first layer output (after its int8 rounding) is\n"
-			"identical to the last generated frame at the same position, and at 3X and up to the previous generated\n"
-			"frame of the same pair, per block of 64 pixels. Doesn't change the image; uses ~15 MB of VRAM per frame\n"
-			"position. Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
-		if (api->Button("Log XeFG's textures"))
-			Plugin::options.logTextures = true;
-		api->ItemTooltip("Writes to the log, once, every texture XeFG and this dll made: size, format, where it lives\n"
-						 "and whether it shares memory with another. For the lossless color compression work.\n"
-						 "Only with \"Run on vkd3d-proton's Vulkan device\" on.");
 	}
 
 	void DrawTab(void*)
@@ -545,10 +482,6 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);
 	if (waveMatrices >= (int32_t)Plugin::WaveMatrices::Off && waveMatrices <= (int32_t)Plugin::WaveMatrices::DotProduct)
 		Plugin::options.waveMatrices = static_cast<Plugin::WaveMatrices>(waveMatrices);
-
-	Plugin::options.dccHistory = api->GetBool(self, "DccHistory", false);
-	Plugin::options.dccWarps = api->GetBool(self, "DccWarps", false);
-	Plugin::options.dccOther = api->GetBool(self, "DccOther", false);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }
