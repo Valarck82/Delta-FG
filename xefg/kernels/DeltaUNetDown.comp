@@ -5,8 +5,11 @@
 //   bounds), so PortUNetConvDot.comp with IN_TEX 0 gives what IN_TEX 1 would on the smaller texture;
 //   Skip, read by the last up layer as it reads the texture (as it is, halo 0).
 // Each pixel is the area average of the texels it covers. Root signature of PortUNetUpTexCoop (binding N: root parameter
-// N, 3 unused). Dispatch: (ceil(WP * HB / 64), 1, 1).
+// N, 3 unused). Dispatch: (ceil(WP / 8), ceil(HB / 8), 1).
 // ONE_BUFFER stores only In. The matching final layer subtracts the bias on load (per uint, modulo 2^32).
+// Build 32: a group makes 8 x 8 pixels (lanes row-major, as DeltaUNetUpscale.comp), and a pixel loads its 3 x 3 texels in
+// uniform control flow, all before the sums, instead of each behind its own weight test. A texel outside [a, b) weighs
+// exactly 0 and adds exactly 0, in the same order, so the result is the one of the per-texel test.
 #version 460
 #extension GL_EXT_control_flow_attributes : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -22,10 +25,11 @@ layout(set = 0, binding = 4) uniform utexture2D Src; // XeFG's own view
 
 void main()
 {
-	const uint i = gl_GlobalInvocationID.x;
-	if (i >= WP * HB)
+	const uvec2 p = gl_WorkGroupID.xy * 8u + uvec2(gl_LocalInvocationIndex & 7u, gl_LocalInvocationIndex >> 3u);
+	if (p.x >= WP || p.y >= HB)
 		return;
-	const int x = int(i % WP) - 1, y = int(i / WP) - 1;
+	const uint i = p.y * WP + p.x;
+	const int x = int(p.x) - 1, y = int(p.y) - 1;
 	if (x < 0 || y < 0 || x >= int(dstW) || y >= int(dstH))
 	{
 		In[i] = uvec4(0x80808080u);
@@ -39,6 +43,11 @@ void main()
 	const vec2 scale = vec2(W, H) / vec2(dstW, dstH);
 	const vec2 a = vec2(x, y) * scale, b = a + scale;
 	const ivec2 first = ivec2(floor(a)), last = ivec2(W, H) - 1;
+	uvec4 t[3][3];
+	[[unroll]] for (int dy = 0; dy < 3; dy++)
+		[[unroll]] for (int dx = 0; dx < 3; dx++)
+			t[dy][dx] = texelFetch(Src, clamp(first + ivec2(dx, dy), ivec2(0), last), 0);
+
 	vec4 sum[4] = { vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0) };
 	float total = 0.0;
 	[[unroll]] for (int dy = 0; dy < 3; dy++)
@@ -47,11 +56,8 @@ void main()
 		[[unroll]] for (int dx = 0; dx < 3; dx++)
 		{
 			const float w = wy * max(0.0, min(b.x, float(first.x + dx + 1)) - max(a.x, float(first.x + dx)));
-			if (w <= 0.0)
-				continue;
-			const uvec4 t = texelFetch(Src, clamp(first + ivec2(dx, dy), ivec2(0), last), 0);
 			[[unroll]] for (uint k = 0; k < 4; k++)
-				sum[k] += w * unpackUnorm4x8(t[k]);
+				sum[k] += w * unpackUnorm4x8(t[dy][dx][k]);
 			total += w;
 		}
 	}

@@ -1931,7 +1931,7 @@ namespace
 			setUav(list, 2, skipInput.buffer->GetGPUVirtualAddress());
 			setUav(list, 3, in.buffer->GetGPUVirtualAddress()); // not read
 			setTable(list, 4, input);
-			dispatch(list, (in.padded * in.rows + 63) / 64, 1, 1);
+			dispatch(list, (in.padded + 7) / 8, (in.rows + 7) / 8, 1); // build 32: 8 x 8 pixels per group
 			UavBarrier(list);
 		}
 
