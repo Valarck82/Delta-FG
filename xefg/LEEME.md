@@ -4,7 +4,9 @@ Cambios sobre dlssg-to-xefg (FakeMichau, GPLv3), commit `cd12f3a`: `xefg/src` ti
 
 ## Opciones en el menú de OptiScaler
 
-Pestaña **dlssg-to-xefg**, sección **Speed-ups** (debajo del título, el aviso amarillo "Possible image quality loss, use at your own risk"). Todo se puede cambiar con el juego en marcha y se guarda en el OptiScaler.ini **de cada juego** (salvo el perfil y el volcado de shaders): en un juego nuevo todo empieza apagado hasta que lo actives en su menú. Para comparar, usa la línea "GPU time" de la sección Status de la misma pestaña (se mide mientras el menú está abierto).
+Pestaña **dlssg-to-xefg**, sección **Speed-ups** (debajo del título, el aviso amarillo "Possible image quality loss, use at your own risk"). Todo se puede cambiar con el juego en marcha y se guarda en el OptiScaler.ini **de cada juego** (salvo el perfil y el volcado de shaders): en un juego nuevo todo empieza apagado hasta que lo actives en su menú.
+
+Por defecto todo funciona como el dlssg-to-xefg original (sin reusos, U-Net completa); solo **Direct output**, que da la misma imagen, va activada. El botón **Apply recommended** pone el ajuste recomendado, un buen equilibrio entre rendimiento y calidad: los tres reusos a 1 de cada 3 y la U-Net a 3/4 (en el menú salen marcados con "(recommended)"). **Defaults (original)** lo devuelve todo a los valores por defecto. Para comparar, usa la línea "GPU time" de la sección Status de la misma pestaña (se mide mientras el menú está abierto).
 
 - **Reuse U-Net deep layers** (off, 2 a 6). Con *off* se calcula toda la red en cada imagen. Con N activo se calculan las capas 2 a 6 una vez cada N evaluaciones de cada posición. En las demás se usa la salida guardada de la capa 6 de esa misma posición y se recalculan 0, 1 y 7 a 11. En 3x y 4x cada imagen intermedia tiene su propio historial.
 - **Reuse coarse flow net** (off, 2 a 6): la red de flujo gruesa (1/64) entera 1 de cada N frames reales; su cabeza en todos.

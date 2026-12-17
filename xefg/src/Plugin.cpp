@@ -303,10 +303,42 @@ namespace
 		api->Section("Speed-ups");
 		api->TextColored(1.0f, 0.85f, 0.2f, 1.0f, "Possible image quality loss, use at your own risk");
 
+		// Defaults: what the original dlssg-to-xefg does (the lossless Direct output aside). Recommended: a balance of
+		// speed and image quality the person picked (17 dic): reuses 1 of every 3, U-Net at 3/4
+		static constexpr int32_t RecommendedReuse = 3, RecommendedScale = 1;
+		const auto setInt = [](const char* key, std::atomic<int32_t>& option, int32_t value)
+			{
+				option = value;
+				api->SetInt(self, key, value);
+			};
+		if (api->Button("Apply recommended"))
+		{
+			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedReuse);
+			setInt("CoarseReuse", Plugin::options.coarseReuse, RecommendedReuse);
+			setInt("RefineReuse", Plugin::options.refineReuse, RecommendedReuse);
+			setInt("UNetScale", Plugin::options.unetScale, RecommendedScale);
+		}
+		api->ItemTooltip("Reuses at 1 of every 3 and U-Net resolution 3/4: a good balance of speed and image quality.\n"
+						 "Not the default: by default everything runs like the original dlssg-to-xefg.");
+		api->SameLine();
+		if (api->Button("Defaults (original)"))
+		{
+			setInt("DeepReuse", Plugin::options.deepReuse, 1);
+			setInt("CoarseReuse", Plugin::options.coarseReuse, 1);
+			setInt("RefineReuse", Plugin::options.refineReuse, 1);
+			setInt("UNetScale", Plugin::options.unetScale, 0);
+			setInt("DirectOutput", Plugin::options.directOutput, 2);
+			Plugin::options.reuseMotion = 0.004f;
+			api->SetFloat(self, "ReuseMotion", 0.004f);
+		}
+		api->ItemTooltip("Everything as the original dlssg-to-xefg: no reuse, U-Net at full resolution. Direct output\n"
+						 "stays on (same image, only skips a copy).");
+
 		const auto every = [](const char* label, const char* key, std::atomic<int32_t>& option, const char* tooltip)
 			{
 				int32_t value = option;
-				if (api->SliderInt(label, &value, 1, 6, value <= 1 ? "off" : "1 of every %d"))
+				if (api->SliderInt(label, &value, 1, 6, value <= 1 ? "off" : value == RecommendedReuse ?
+					"1 of every %d (recommended)" : "1 of every %d"))
 				{
 					option = std::clamp(value, 1, 6);
 					api->SetInt(self, key, option);
@@ -359,7 +391,7 @@ namespace
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
 
-		const char* const scaleItems[] = { "Full (as Intel's)", "3/4", "1/2" };
+		const char* const scaleItems[] = { "Full (as Intel's)", "3/4 (recommended)", "1/2" };
 		int32_t scale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
 		const bool scaleDisabled[] = { false, false, false };
 		if (api->Combo("U-Net resolution", &scale, scaleItems, 3, scaleDisabled))
