@@ -99,7 +99,6 @@ namespace
 		UNet9,       // 35852
 		UNet10,      // 28764
 		FlowUp,      // 3892, not ported: replaced by XeFGFlowUp.hlsl, which scales the flows
-		Warp,        // 42068, not ported: XeFG's warp, its flows and constants are what the U-Net borrow needs (build 33)
 	};
 
 	struct Known
@@ -141,7 +140,6 @@ namespace
 		{ 35852, 0x1f9af5ebb3b64e33, Layer::UNet9, 0 },
 		{ 28764, 0xb162cac2c4a02dad, Layer::UNet10, 0 },
 		{ 3892, 0x0b7ec63a601e6fc4, Layer::FlowUp, 0 },
-		{ 42068, 0x650b97d5a03a5927, Layer::Warp, 0 },
 	};
 
 	// Where XeFG's root signature puts a register: root parameter and descriptor offset in its table
@@ -206,7 +204,7 @@ namespace
 	constexpr const char* PartNames[Parts] = { "coarse flow net", "refinement flow net", "fusion U-Net" };
 	constexpr const char* LayerNames[] = { "CoarseIn", "CoarseDown", "CoarseConv", "CoarseHead", "RefineIn", "RefineDown",
 		"RefineConv", "RefineHead", "UNet0", "UNet1", "UNet2", "UNet3", "UNet4", "UNet5", "UNet6", "UNet7", "UNet8", "UNet9",
-		"UNet10", "FlowUp", "42068B warp" };
+		"UNet10", "FlowUp" };
 
 	// Every compute pipeline XeFG created, by blob size and hash: what a part that didn't match should have found
 	struct Seen
@@ -314,10 +312,6 @@ namespace
 		bool scaled = false;           // the flow upsample got its scales
 		uint32_t span = 0;             // dispatches of the flow nets: counted while they run, expected while left out
 		std::vector<Capture> skipped;  // the dispatches left out so far, should XeFG record something else than expected
-
-		// Build 33: XeFG's last warp (42068B) of this evaluation, for the U-Net borrow, and the pair it is of
-		Capture warp;
-		uint64_t tick = 0;
 	};
 
 	thread_local Recording* recording = nullptr;
@@ -569,8 +563,6 @@ namespace
 		// Delta FG: the U-Net at a reduced resolution (RecordUNet): layer 0's input, the last up layer's skip and the
 		// last layer's output, XeFG's textures' resampled
 		Tensor reduced[3];
-		// Build 33: the U-Net borrow's lender, its output at full resolution (DeltaUNetKeep.comp)
-		Tensor lent;
 		bool repacked = false, logged = false;
 		bool k32 = false; // the 3x3 convs' weights are repacked for 16x32x8 matrices (K32)
 	};
@@ -1109,14 +1101,14 @@ namespace
 	constexpr auto Srv = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
 	constexpr auto Uav = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
 
-	// XeFG's root constants (b0, or reg) of the captured dispatch
-	const std::vector<uint32_t>* Constants(const Capture& c, UINT reg = 0)
+	// XeFG's root constants (b0) of the captured dispatch
+	const std::vector<uint32_t>* Constants(const Capture& c)
 	{
 		for (UINT i = 0; i < c.shader->params.size(); i++)
 		{
 			const auto& p = c.shader->params[i];
 			auto arg = c.args.find(i);
-			if (p.type == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS && p.reg == reg && p.space == 0 && arg != c.args.end())
+			if (p.type == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS && p.reg == 0 && p.space == 0 && arg != c.args.end())
 				return &arg->second.constants;
 		}
 		return nullptr;
@@ -1526,16 +1518,6 @@ namespace
 	// part runs in full next, so nothing from before it is shown
 	std::atomic_bool reuseReset = false;
 
-	// Build 33: the U-Net borrow's lender, the first generated frame of the pair it ran in (pairTick) and what its
-	// output is: the reduced U-Net's last tensor (scaled) or its copy at full resolution (Part::lent)
-	struct Lender
-	{
-		bool valid = false, scaled = false;
-		uint64_t tick = 0;
-		uint32_t XW = 0, XH = 0, W = 0, H = 0; // XeFG's output texture's size and the U-Net's
-		float time = 0.0f;                     // the lender's interpolation time
-	} lender;
-
 	void ApplyReuseReset()
 	{
 		if (!reuseReset.exchange(false))
@@ -1544,7 +1526,6 @@ namespace
 			deep.Reset();
 		coarseReuse.Reset();
 		refineReuse.Reset();
-		lender.valid = false;
 	}
 
 	// On reuse, layer 7 reads the cached output of 6 and the current output of 1.
@@ -1829,100 +1810,6 @@ namespace
 		return true;
 	}
 
-	// Build 33: the U-Net borrow (Plugin::Options::unetBorrow). A later generated frame of a pair takes the U-Net output
-	// the pair's first one lent (Lender), read where each texel's content was at the lender's time along this frame's
-	// flows (DeltaUNetBorrow.comp), instead of running the U-Net. The flows and their scale are the ones XeFG's warp
-	// (42068B) of this evaluation read: its t0, and its root constants (b6) c9 (flow size, full size), c11.z (flow row
-	// stride) and c11.w (flow units to full resolution pixels). False: it can't, the U-Net runs
-	bool BorrowUNet(Recording& r, ID3D12Device* device, D3D12_GPU_DESCRIPTOR_HANDLE output, uint32_t XW, uint32_t XH,
-		uint32_t W, uint32_t H, bool scaled, float frameTime)
-	{
-		static uint32_t borrowed = 0, evaluated = 0, refused = 0;
-		static bool first = true;
-		const auto& part = port.unet;
-		const Tensor& source = scaled ? part.reduced[2] : part.lent;
-		const auto* k = r.warp.shader ? Constants(r.warp, 6) : nullptr;
-		const auto flows = r.warp.shader ? Descriptor(r.warp, Srv, 0) : D3D12_GPU_DESCRIPTOR_HANDLE{ 0 };
-		const uint32_t flowW = k && k->size() >= 51 ? (*k)[36] : 0, flowH = k && k->size() >= 51 ? (*k)[37] : 0;
-		const uint32_t fullW = k && k->size() >= 51 ? (*k)[38] : 0, fullH = k && k->size() >= 51 ? (*k)[39] : 0;
-		const uint32_t flowStride = k && k->size() >= 51 ? (*k)[46] : 0;
-		float flowScale = 0.0f;
-		if (k && k->size() >= 51)
-			std::memcpy(&flowScale, &(*k)[47], sizeof(flowScale));
-		const float dt = frameTime - lender.time;
-
-		uint32_t reason = 0;
-		const char* why = nullptr;
-		if (!lender.valid || lender.tick != r.tick)
-			reason = 1, why = "the pair's first generated frame didn't lend its U-Net output";
-		else if (lender.XW != XW || lender.XH != XH || lender.W != W || lender.H != H || lender.scaled != scaled ||
-			!source.buffer || source.width != W || source.height != H || !part.weights[UNetLayers - 1])
-			reason = 2, why = "the U-Net's size changed since the lender's";
-		else if (!r.warp.shader)
-			reason = 4, why = "XeFG's warp (42068B) wasn't seen in this evaluation (another XeFG version?)";
-		else if (!flows.ptr || flowW < 2 || flowH < 2 || fullW < 2 || fullH < 2 || flowW > fullW || flowH > fullH ||
-			flowStride < flowW || !std::isfinite(flowScale) || flowScale == 0.0f)
-			reason = 8, why = "the warp's flows or constants aren't as expected";
-		else if (!(dt > 0.0f && dt < 1.0f))
-			reason = 16, why = "the frame's time isn't after the lender's";
-		if (why)
-		{
-			if (!(refused & reason))
-			{
-				refused |= reason;
-				Log::Info("U-Net borrow: frame {} of a pair runs its own U-Net: {}", r.slot + 1, why);
-			}
-			return false;
-		}
-
-		const Blob borrow = port.dxilDots ? B(DeltaUNetBorrowDxil) : B(DeltaUNetBorrow);
-		if (!Ready(device, { borrow }))
-			return false;
-
-		if (std::exchange(first, false))
-			Log::Info("U-Net borrow: later generated frames take the first one's U-Net output ({}x{} {}), flows {}x{} "
-				"(stride {}) for {}x{}, flow scale {}", W, H, scaled ? "reduced" : "full", flowW, flowH, flowStride, fullW,
-				fullH, flowScale);
-
-		Profile::Part profilePart("unet borrow");
-		auto list = r.list;
-		// Build 34: the test without the move ("U-Net borrow without motion")
-		const bool still = Plugin::options.borrowStill;
-		static bool loggedStill = false;
-		if (std::exchange(loggedStill, still) != still)
-			Log::Info("U-Net borrow: the borrowed output {} along the flows", still ? "isn't moved" : "is moved");
-		const float shift = still ? 0.0f : dt * flowScale;
-		uint32_t kb[12] = { XW, XH, W, H, source.padded, flowW, flowH, flowStride, fullW, fullH, 0, 0 };
-		std::memcpy(&kb[10], &shift, sizeof(shift));
-		const auto params = part.params[UNetLayers - 1]->GetGPUVirtualAddress();
-		UavBarrier(list);
-		Use(list, K(borrow.data));
-		setConstants(list, 0, 12, kb, 0);
-		setUav(list, 1, source.buffer->GetGPUVirtualAddress());
-		// Not read, what the last U-Net layer's get
-		setSrv(list, 2, part.weights[UNetLayers - 1]->GetGPUVirtualAddress());
-		setSrv(list, 3, params);
-		setSrv(list, 4, params + UNetDefs[UNetLayers - 1].cout * 4);
-		setUav(list, 5, port.magic->GetGPUVirtualAddress());
-		setTable(list, 6, flows);
-		setTable(list, 7, output);
-		dispatch(list, (XW + 7) / 8, (XH + 7) / 8, 1);
-		UavBarrier(list);
-
-		// What this position's deep reuse kept is older than this: it runs in full when the position runs the U-Net
-		const uint32_t slots = (std::min)(r.slots, DeepSlots);
-		deepReuse[(std::min)(r.slot, slots - 1)].Reset();
-
-		borrowed++;
-		if (++evaluated == 1000)
-		{
-			Log::Info("U-Net borrow: {} of the last 1000 later generated frames took the first one's U-Net output",
-				borrowed);
-			borrowed = evaluated = 0;
-		}
-		return true;
-	}
-
 	// The captured U-Net, the port's way: XeFG's input texture (R81, half resolution, 16 channels) -> its output
 	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
 	Result RecordUNet(Recording& r)
@@ -1988,21 +1875,6 @@ namespace
 		}
 		if (scaled)
 			layerSizes(W, H, false);
-
-		// Build 33: the U-Net borrow at 3X and up, int8 dot products only (as the reduced resolution). The pair's first
-		// generated frame lends its output (the end of this function), the second (or every later one) takes it
-		const int32_t borrowMode = std::clamp(Plugin::options.unetBorrow.load(), 0, 2);
-		const bool borrowPair = borrowMode && dot && r.pair && r.slots > 1;
-		const float frameTime = r.time > 0.0f ? r.time : float(r.slot + 1) / float(r.slots + 1);
-		if (borrowPair && r.slot > 0 && (borrowMode == 2 || r.slot == 1))
-		{
-			ApplyReuseReset();
-			if (BorrowUNet(r, device.Get(), output, XW, XH, W, H, scaled, frameTime))
-				return Result::Done;
-		}
-		// A new pair's first frame lends anew; any other running the reduced U-Net overwrites what was lent
-		if (r.slot == 0 || scaled)
-			lender.valid = false;
 
 		const int sizeClass = UNetSizeClass(W, H);
 		const auto& variants = UNetVariants(r.path)[sizeClass];
@@ -2181,32 +2053,6 @@ namespace
 			setTable(list, 6, output);
 			dispatch(list, (XW + 7) / 8, (XH + 7) / 8, 1);
 			UavBarrier(list);
-		}
-
-		// Build 33: the pair's first generated frame lends its output to the later ones (BorrowUNet): the reduced
-		// U-Net's last tensor as it is, at full resolution a copy of XeFG's output texture
-		if (borrowPair && r.slot == 0)
-		{
-			bool kept = scaled;
-			const Blob keep = port.dxilDots ? B(DeltaUNetKeepDxil) : B(DeltaUNetKeep);
-			if (!scaled && EnsureTensor(part.lent, XW, XH, 16, 4) && Ready(device.Get(), { keep }))
-			{
-				Profile::Part keepPart("unet keep");
-				const auto params = part.params[UNetLayers - 1]->GetGPUVirtualAddress();
-				Use(list, K(keep.data));
-				const uint32_t kk[12] = { XW, XH, part.lent.padded };
-				setConstants(list, 0, 12, kk, 0);
-				setUav(list, 1, part.lent.buffer->GetGPUVirtualAddress());
-				setSrv(list, 2, part.weights[UNetLayers - 1]->GetGPUVirtualAddress());
-				setSrv(list, 3, params);
-				setSrv(list, 4, params + UNetDefs[UNetLayers - 1].cout * 4);
-				setUav(list, 5, port.magic->GetGPUVirtualAddress());
-				setTable(list, 6, output);
-				dispatch(list, (XW + 7) / 8, (XH + 7) / 8, 1);
-				UavBarrier(list);
-				kept = true;
-			}
-			lender = { kept, scaled, r.tick, XW, XH, W, H, frameTime };
 		}
 		return Result::Done;
 	}
@@ -2575,20 +2421,15 @@ namespace
 			return;
 		Retime(*r);
 
-		// Build 33: what the U-Net borrow reads of XeFG's warp. It runs as XeFG's, of no part
-		const bool warp = r->shader && r->shader->layer == Layer::Warp;
-		if (warp)
-			r->warp = { r->shader, r->rootSignature, r->pso, r->args, { x, y, z } };
-
 		if (r->path == Path::None)
 			return dispatch(list, x, y, z);
 
 		// A dispatch that isn't of the part being captured: the part is incomplete and must run before it
 		if (!r->captured.empty() &&
-			(!r->shader || warp || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
+			(!r->shader || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
 			Fail(*r, PartOf(r->captured.front().shader->layer));
 
-		if (!r->shader || warp || r->shader->layer == Layer::FlowUp || partOff[PartOf(r->shader->layer)] ||
+		if (!r->shader || r->shader->layer == Layer::FlowUp || partOff[PartOf(r->shader->layer)] ||
 			!Ports(r->path, PartOf(r->shader->layer)))
 			return dispatch(list, x, y, z);
 
@@ -2954,7 +2795,6 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time, 
 	static thread_local Recording r;
 	r = Recording{ list, path, time };
 	r.slot = pair.index, r.slots = (std::max)(pair.count, 1u);
-	r.tick = pairTick;
 	recording = &r;
 	Profile::Begin(list);
 

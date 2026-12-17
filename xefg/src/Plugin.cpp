@@ -58,11 +58,9 @@ namespace
 				const std::string_view value = setting;
 				Plugin::options.unetScale = value == "75" || value == "3/4" ? 1 : value == "50" || value == "1/2" ? 2 : 0;
 			}
-			// Build 33: 0 or 1, and 0, 1 (the second frame of a pair) or 2 (every later one)
+			// Build 33: 0 or 1
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_STAGGER", setting, sizeof(setting)))
 				Plugin::options.reuseStagger = setting[0] == '1';
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_UNET_BORROW", setting, sizeof(setting)))
-				Plugin::options.unetBorrow = std::clamp(atoi(setting), 0, 2);
 			return true;
 		}();
 
@@ -359,7 +357,6 @@ namespace
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
 			setStagger(false);
-			setInt("UNetBorrow", Plugin::options.unetBorrow, 0);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -437,18 +434,6 @@ namespace
 						 "In any other mode it stays at Full.\n"
 						 "Without a HUDless image, UI text can flicker at 3/4 and 1/2.");
 
-		// Build 33: the U-Net borrow, experimental, in no preset
-		const char* const borrowItems[] = { "Off", "Second frame of a pair", "Every later frame" };
-		int32_t borrow = std::clamp(Plugin::options.unetBorrow.load(), 0, 2);
-		const bool borrowDisabled[] = { false, false, false };
-		if (api->Combo("U-Net borrow (MFG, experimental)", &borrow, borrowItems, 3, borrowDisabled))
-			setInt("UNetBorrow", Plugin::options.unetBorrow, borrow);
-		api->ItemTooltip("3x and above. The first generated frame of each pair runs the U-Net, and later frames\n"
-						 "take its output, moved along their motion, instead of running it again (saves about one\n"
-						 "U-Net per borrowed frame). Second frame of a pair: at 4x the third frame still runs its own.\n"
-						 "Check UI text and the edges of moving things against Off. Not in any preset.\n"
-						 "Only works in Int8 dot products mode. No effect at 2x.");
-
 		// The original's "Half-res MVs and depth" (key HalfInputs), moved here, and with an upscaler 80 % instead of
 		// nothing (FrameGenerator::CaptureHalf). Where it can't apply nothing is reduced whatever the setting says
 		const bool halfUsable = Plugin::halfInputsUsable;
@@ -489,14 +474,6 @@ namespace
 			Plugin::options.profile = profile;
 		api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
 						 "dispatch while on, so the times above go up. Not saved.");
-
-		// Build 34: the U-Net borrow's test (the person, 17 dic: "una prueba más sin desplazar")
-		bool still = Plugin::options.borrowStill;
-		if (api->Checkbox("U-Net borrow without motion", &still))
-			Plugin::options.borrowStill = still;
-		api->ItemTooltip("Only with U-Net borrow on. The borrowed U-Net output stays where the first frame had it\n"
-						 "instead of moving along the motion. Ghosting gone: it came from that move. Still there:\n"
-						 "it comes from the U-Net's output depending on the frame's time. Not saved.");
 
 		bool dump = Plugin::options.dumpShaders;
 		if (api->Checkbox("Dump XeFG shaders", &dump))
@@ -549,7 +526,6 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 
 	Plugin::options.mfgCopies = api->GetBool(self, "MfgCopies", Plugin::options.mfgCopies);
 	Plugin::options.reuseStagger = api->GetBool(self, "ReuseStagger", Plugin::options.reuseStagger);
-	Plugin::options.unetBorrow = std::clamp(api->GetInt(self, "UNetBorrow", Plugin::options.unetBorrow), 0, 2);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }

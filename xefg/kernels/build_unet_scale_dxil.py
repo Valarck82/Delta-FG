@@ -5,8 +5,7 @@ off). The DXIL counterpart of build_unet_scale.py: for each entry of upstream's 
 (shaders/PortDotDxil.h) it compiles upstream's PortUNetConvDot.hlsl with that entry's defines but
   layer 0: IN_TEX=0 (the input from DeltaUNetDown.hlsl's tensor, which holds what IN_TEX reads);
   layer 11: OUT_TEX=0 and SKIP_TEX=0 (output to a tensor, skip from DeltaUNetDown.hlsl's other tensor),
-plus DeltaUNetDown.hlsl and DeltaUNetUpscale.hlsl (and since build 33 DeltaUNetKeep.hlsl and DeltaUNetBorrow.hlsl).
-Same groups, threads and wave size as the entry. DXIL carries its
+plus DeltaUNetDown.hlsl and DeltaUNetUpscale.hlsl. Same groups, threads and wave size as the entry. DXIL carries its
 root signature. Run by the workflow with the Windows SDK's dxc (it signs the DXIL) and upstream build.py's flags.
 
 Usage: build_unet_scale_dxil.py <upstream src/shaders folder> <dxc> <output header>
@@ -61,9 +60,6 @@ for row in rows:
     entries.append("{ " + ", ".join(pair) + " }")
 jobs[(os.path.join(here, "DeltaUNetDown.hlsl"), "cs_6_0", "")] = "DeltaUNetDownDxil"
 jobs[(os.path.join(here, "DeltaUNetUpscale.hlsl"), "cs_6_0", "")] = "DeltaUNetUpscaleDxil"
-# Build 33: the U-Net borrow
-jobs[(os.path.join(here, "DeltaUNetKeep.hlsl"), "cs_6_0", "")] = "DeltaUNetKeepDxil"
-jobs[(os.path.join(here, "DeltaUNetBorrow.hlsl"), "cs_6_0", "")] = "DeltaUNetBorrowDxil"
 
 with ThreadPoolExecutor(8) as pool:
     blobs = list(pool.map(compile_dxil, jobs))

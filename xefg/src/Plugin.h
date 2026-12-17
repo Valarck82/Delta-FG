@@ -79,15 +79,7 @@ namespace Plugin
 
 		// Build 33 (Michau's suggestion): the reuses' full runs on different real frames (NetworkPort's Reuse), so that
 		// no frame pays for all of them. Ini key ReuseStagger
-		std::atomic_bool reuseStagger = false;
-		// Build 33: at 3X and up the later generated frames of a pair take the first one's U-Net output, moved along
-		// their flows, instead of running the U-Net (NetworkPort's RecordUNet): 0 off, 1 the second frame of a pair
-		// only, 2 every later one. Int8 dot products only. Ini key UNetBorrow
-		std::atomic<int32_t> unetBorrow = 0;
-		// Not saved (build 34, Debug): the borrowed output isn't moved along the flows, to tell whether the borrow's
-		// ghosting comes from that move or from the U-Net's output depending on the frame's time
-		std::atomic_bool borrowStill = false;
-	};
+		std::atomic_bool reuseStagger = false;	};
 
 	inline Options options;
 
