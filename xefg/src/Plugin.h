@@ -76,6 +76,11 @@ namespace Plugin
 		// measure it (a broken image): 0 off, 1 without the warp writes, 2 without reads, 3 without both
 		// (NetworkPort::WarpTest)
 		std::atomic<int32_t> warpTest = 0;
+		// Delta FG, anti-ghosting on camera turns (reuseMotion): smoothTurn compares the camera's turn averaged over
+		// the last 3 real frames (uneven mouse movement doesn't run everything in full); turnFlowsOnly runs only the
+		// flow nets in full on a turn, the U-Net's deep layers keep reusing. Both off by default
+		std::atomic_bool smoothTurn = false;
+		std::atomic_bool turnFlowsOnly = false;
 	};
 
 	inline Options options;

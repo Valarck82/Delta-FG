@@ -83,7 +83,9 @@ La persona escribe en español: contéstale en español.
 
 | 20 | f2ac4ec (Claude, run 49980615127) | Quita "Own composition" (pendiente 7 descartado). Botón **"Apply maximum savings"** (pedido de la persona): reusos 6/6/6, U-Net 1/2, Direct output, Anti-ghosting se queda en 0.004. **"Reduced MVs and depth"** (pedido de la persona): la casilla "Half-res MVs and depth" de Michau pasa a *Speed-ups* (misma clave `HalfInputs`); en nativo/AA nativo sigue a la mitad, con upscaler ahora reduce al 80 % por eje (`FrameGenerator::HalfUsable` devuelve `Reduce::Half/Scaled`, `CaptureHalf(..., scaled)` con `scaledPass` y `xefg/kernels/DeltaScaledInputs.hlsl`, compilado por el workflow con el dxc del SDK de Windows); entra en "Apply maximum savings". Debug: **"42068B test"** (sin escrituras de warp / sin lecturas / sin ambas; `D3D12OnVk.cpp` copiado de upstream con `WarpTestSurgery()`, pipelines creados al elegir cada prueba en `NetworkPort::WarpTestPipeline()`). Tooltip de "U-Net resolution": solo en el modo Int8 dot products | — |
 
-- La siguiente build libre es la **21**.
+| 21 | (Claude) | Anti-ghosting menos agresivo (la persona, 17 dic: "con simplemente mover ligeramente la cámara, todas las optimizaciones se esfuman"). Dos casillas bajo "Anti-ghosting on camera turns", apagadas por defecto y fuera de los botones hasta probarlas: **"Ignore camera shake"** (`smoothTurn`, `SmoothTurn`: `Reuse::Moved()` compara la media de los últimos 3 giros, `CameraMotion::smooth`; cambiar la casilla fuerza una ejecución completa) y **"Anti-ghosting on flow nets only"** (`turnFlowsOnly`, `TurnFlowsOnly`: `Reuse::deep` hace que la U-Net ignore los giros) | — |
+
+- La siguiente build libre es la **22**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 

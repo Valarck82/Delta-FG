@@ -1371,6 +1371,10 @@ namespace
 		float turn[6]{};
 		bool axes = false, valid = false;
 		uint64_t frame = 0;
+		// Delta FG: the last 3 turns and their average ("Ignore camera shake", Plugin::Options::smoothTurn)
+		float history[3][6]{};
+		uint32_t turns = 0;
+		float smooth[6]{};
 	} cameraMotion;
 	std::mutex cameraLock;
 
@@ -1385,6 +1389,8 @@ namespace
 	{
 		const char* name;
 		const std::atomic<int32_t>* setting; // Plugin::options' N, changeable while the game runs
+		bool deep = false; // the U-Net's deep layers (Plugin::Options::turnFlowsOnly)
+		bool smoothAtFull = false; // turn is an average of 3 (Plugin::Options::smoothTurn)
 		bool read = false;
 		uint32_t every = 1, calls = 0, changes = 0;
 		uint64_t key = 0;
@@ -1395,20 +1401,31 @@ namespace
 		// The camera turns differently than at the last full run: the reused outputs would place things wrong
 		bool Moved()
 		{
+			// Delta FG: "Anti-ghosting on flow nets only" leaves the U-Net's deep layers to their N
+			if (deep && Plugin::options.turnFlowsOnly)
+				return false;
 			std::scoped_lock guard(cameraLock);
 			const float limit = ReuseMotionLimit();
 			if (!cameraMotion.valid || limit <= 0.0f)
 				return false;
+			// "Ignore camera shake" compares the averages of the last 3 turns; a full run with the other way is
+			// compared as moved
+			const bool smooth = Plugin::options.smoothTurn;
+			if (smooth != smoothAtFull)
+				return true;
+			const float* now = smooth ? cameraMotion.smooth : cameraMotion.turn;
 			float d = 0.0f;
 			for (int i = 0; i < 6; i++)
-				d = (std::max)(d, std::abs(cameraMotion.turn[i] - turn[i]));
+				d = (std::max)(d, std::abs(now[i] - turn[i]));
 			return d > limit;
 		}
 
 		void FullRun()
 		{
 			std::scoped_lock guard(cameraLock);
-			std::copy(std::begin(cameraMotion.turn), std::end(cameraMotion.turn), turn);
+			smoothAtFull = Plugin::options.smoothTurn;
+			const float* now = smoothAtFull ? cameraMotion.smooth : cameraMotion.turn;
+			std::copy(now, now + 6, turn);
 		}
 
 		// Nothing kept may be reused: the next evaluation runs in full
@@ -1467,11 +1484,11 @@ namespace
 
 	// DLSSG_TO_XEFG_DEEP_REUSE: keep the output of layer 6 between full runs.
 	// One per generated frame position of a pair (DeepSlots)
-	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", &Plugin::options.deepReuse },
-		{ "the fusion U-Net's deep layers (2nd frame of a pair)", &Plugin::options.deepReuse },
-		{ "the fusion U-Net's deep layers (3rd frame of a pair)", &Plugin::options.deepReuse },
-		{ "the fusion U-Net's deep layers (4th frame of a pair)", &Plugin::options.deepReuse },
-		{ "the fusion U-Net's deep layers (5th frame of a pair)", &Plugin::options.deepReuse } };
+	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", &Plugin::options.deepReuse, true },
+		{ "the fusion U-Net's deep layers (2nd frame of a pair)", &Plugin::options.deepReuse, true },
+		{ "the fusion U-Net's deep layers (3rd frame of a pair)", &Plugin::options.deepReuse, true },
+		{ "the fusion U-Net's deep layers (4th frame of a pair)", &Plugin::options.deepReuse, true },
+		{ "the fusion U-Net's deep layers (5th frame of a pair)", &Plugin::options.deepReuse, true } };
 	static_assert(std::size(deepReuse) == DeepSlots);
 
 	// What a reused output depends on besides the sizes: the interpolation time the nets get (a chosen one, or with
@@ -2901,12 +2918,22 @@ void NetworkPort::Camera(const float forward[3], const float right[3])
 			c.turn[i] = forward[i] - c.forward[i];
 			c.turn[3 + i] = right[i] - c.right[i];
 		}
+		// Delta FG: the average of the last 3 turns, of as many as there are since the axes came
+		std::copy(c.turn, c.turn + 6, c.history[c.turns++ % 3]);
+		const uint32_t n = (std::min)(c.turns, 3u);
+		for (int i = 0; i < 6; i++)
+		{
+			float sum = 0.0f;
+			for (uint32_t k = 0; k < n; k++)
+				sum += c.history[k][i];
+			c.smooth[i] = sum / float(n);
+		}
 		if (!c.valid)
 			Log::Info("Reuse: the game gives the camera's axes, reuse follows its turns");
 		c.valid = true;
 	}
 	else
-		c.valid = false;
+		c.valid = false, c.turns = 0;
 	c.axes = axes;
 	std::copy(forward, forward + 3, c.forward);
 	std::copy(right, right + 3, c.right);
