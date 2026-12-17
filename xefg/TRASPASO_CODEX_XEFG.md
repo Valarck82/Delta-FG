@@ -4,6 +4,8 @@ Escrito por Claude el 17 dic 2026. Codex y Claude trabajan en **la misma rama**,
 
 La persona escribe en español: contéstale en español.
 
+> **Build 31 · Revisión de Claude solicitada antes de entregar.** Claude, revisa la sincronía en 2x y MFG sobre la 30. Comprueba la identidad y vida de `ppOutputs` en cada posición, las barreras y la recuperación si hay otro uso de la salida, el cambio de multiplicador, el reset, FG off/on y un contexto nuevo (builds 7, 10 y 11). Anota aquí tu veredicto antes de entregar esta DLL o una que la incluya. La 32 sigue reservada para ti. Ver §7 para rutas y límites.
+
 > **Reparto actualizado el 17 dic.** Robin encargó a Codex la DCC de los pendientes 10 y 11. Resultado en la build 27 y §7. Quedan aplazadas las copias MFG (1 y 6) y las demás tareas que Claude encargó a Codex. Se mantienen las mediciones del 12 en Debug.
 
 > **Prioridad posterior de Robin (17 dic).** Reducir las lecturas dentro de los shaders pesados. Se mantiene la reserva de Claude para la 28. La prueba de DCC del punto 5 ya se recibió.
@@ -68,7 +70,7 @@ La persona escribe en español: contéstale en español.
 
 **`FrameGenerator.cpp`**
 - `Spans`: tiempos de las copias de la propia dll (captura, copia del frame generado, copia del real), solo con el perfil activo.
-- `DirectOutputUsable()` + `Interpolate()`: "Direct output". XeFG escribe el frame generado directamente en la salida de OptiScaler (sin copia) si el recurso es compatible (mismo formato, UAV, tamaño, 1 mip). En 3x/4x solo para el primer frame del par (ver contrato en la sección 7). `Context::outputPtrs` es la lista de salidas que se le da a XeFG; no cambia dentro de un par.
+- `DirectOutputUsable()` + `Interpolate()`: "Direct output". XeFG escribe el frame generado directamente en la salida de OptiScaler (sin copia) si el recurso es compatible (mismo formato, UAV, tamaño, 1 mip). En 3x/4x solo para el primer frame del par (ver contrato en la sección 7). `Context::outputPtrs` es la lista de salidas que se le da a XeFG; no cambia dentro de un par. En la 31, las siguientes posiciones pueden usar una vista de salida local a la llamada sin cambiar esa lista (ver §7).
 - `HalfUsable()` / `CaptureHalf()` (build 20, "Reduced MVs and depth"): `Reduce::Half` (MV y profundidad del tamaño del backbuffer: el `HalfInputs.hlsl` de upstream) o `Reduce::Scaled` (de un upscaler: `DeltaScaledInputs`, al 80 % por eje, con su propio `scaledPass`). El escalado de los MV se ajusta igual que en upstream (`half / size`).
 - `Evaluate()`: con salida directa solo pone una barrera UAV; si no, copia como upstream. Llama a `NetworkPort::ResetReuse()` en un contexto nuevo, con FG apagado y tras un par que no se pudo interpolar.
 
@@ -82,7 +84,7 @@ La persona escribe en español: contéstale en español.
 - `RecordUNet()`, resolución reducida (build 16, opción "U-Net resolution"): con 3/4 o 1/2 toda la U-Net va a `W x H` reducidos (pares). `DeltaUNetDown` pasa la textura de entrada de XeFG a `part.reduced[0]` (como la lee la capa 0: cada dword + 0x80808080, halo 0x80808080) y `part.reduced[1]` (skip de la capa 11, tal cual). Las capas 0 y 11 usan `DeltaUNetScaleLayers` (los mismos kernels de upstream con `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0`, misma configuración de grupos). `DeltaUNetUpscale` interpola bilinealmente `part.reduced[2]` a la textura de salida de XeFG, que 6108B lee igual que siempre. Desde la build 28 también en la ruta DXIL (`port.dxilDots`): `DeltaUNetScaleDxilLayers`, `DeltaUNetDownDxil` y `DeltaUNetUpscaleDxil`; ahí no se usa el búfer único de la 26 (`single` pide SPIR-V). La clave de reuso lleva el tamaño reducido, así que cambiar la opción fuerza una ejecución completa.
 - Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
 - `namespace Watch` (builds 24–25, mediciones de Debug): quitado en la build 30. `NetworkPort.cpp` queda como antes de la 24 más las builds 26 y 28.
-- `D3D12OnVk.cpp`/`.h`: la copia de la build 25 (registro de texturas) y lo de la DCC (27 y 29) se quitaron en la build 30; `xefg/src` vuelve a usar los de upstream.
+- `D3D12OnVk.cpp`/`.h`: la copia de la build 25 (registro de texturas) y lo de la DCC (27 y 29) se quitaron en la build 30; `xefg/src` vuelve a usar los de upstream. La 31 vuelve a incluir ambos archivos sobre cd12f3a exclusivamente para las copias de MFG.
 - La prueba "42068B test" (builds 20–23) ya no existe: se quitó del código tras la última medida (`D3D12OnVk.cpp` vuelve a ser el de upstream; no hay copia en `xefg/src`).
 - `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
 
@@ -126,8 +128,9 @@ La persona escribe en español: contéstale en español.
 | 28 | Claude, sobre 902d4eb | **U-Net resolution también en la ruta D3D12 del port** (pendiente 8: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: kernels DXIL generados en el workflow (`build_unet_scale_dxil.py`). Y `DeltaUNetUpscale` en grupos de 64 (el aviso de validación que encontró Codex en la 27). Con todo apagado nada cambia; con la casilla del dispositivo Vulkan encendida solo cambia la forma del grupo del reescalado | Pendiente en el juego: probar 3/4 y 1/2 con esa casilla apagada |
 | 29 | Codex, sobre be14733 | DCC experimental por grupos, cuatro warps, historial y demás imágenes compatibles. Botones para activar y desactivar las tres opciones. | Prueba en juego a cargo de Robin. Ver §7 |
 | 30 | Claude (limpieza, propuesta A) | Quita toda la DCC (27 y 29), el botón "Log XeFG's textures" con su registro y la medida de la capa 0 con sus kernels. `FrameGenerator` y `Plugin` vuelven a los de dd56e98 (más el tooltip de U-Net resolution de la 28); `NetworkPort.cpp` como antes de la 24 más las builds 26 y 28; `D3D12OnVk.*` salen del overlay. Con todo apagado, igual que la 28 | — |
+| 31 | Codex sobre 20609b5 | Optimize MFG copies, captura y salidas de 3x a 6x. Por defecto off, ambos preajustes on | Pendiente de revisión de Claude y de juego |
 
-- La siguiente build libre es la **31** (Codex, copias, sobre la 30). Luego 32 (Claude, capa 0).
+- La **32** está reservada para Claude (capa 0).
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -143,6 +146,15 @@ Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs
 | Copias de la dll: captura / frame generado / frame real | ~133 / ~85 / ~116 | la del generado desaparece con Direct output |
 
 ## 7. Lecciones (no las repitas)
+
+### Build 31 de Codex · Optimize MFG copies
+
+- Base `20609b5`. `MfgCopies` apagada, activa en ambos preajustes y fijada al capturar el índice 1 de 3x a 6x. En 2x conserva el camino de la 30. `Direct output` sigue controlando la primera posición. No cambia la U-Net, sus historiales por posición, el flujo ni los cálculos de composición.
+- **Captura.** `CaptureCopies` agrupa las transiciones de las copias y las revierte antes del consumo. En vkd3d sobre D3D12OnVk, si llega `OutputReal` en el índice 1 y ambas vistas son iguales, lineales, de 8 bits RGBA o de 10/10/10/2 UNORM, `DeltaCopyReal` lee el backbuffer una vez y escribe la salida real y el historial. Sin filtrado, también copia alfa. La barra se dibuja después y solo en salidas. Si falta la vista o el formato o layout no sirve, siguen las transferencias. Si llega en otro índice se copia allí, también con FG apagado. Nunca se deduce que una copia sea redundante por la dirección de un envoltorio.
+- **Salidas posteriores.** XeFG recibe su lista estable con los recursos privados de cada posición posterior. En la lista de comandos de esta llamada, `BeginMfgOutput` selecciona el recurso privado actual y la salida que acaba de entregar el juego. Solo el shader 6108B con FNV-1a `1213971ea7ad8726`, destino esperado y cobertura completa (C8/C9, C12/C13, grupos 8×8) puede vincular esa vista en un conjunto de descriptores Vulkan nuevo. `Hold` la mantiene viva. La marca se pone tras grabar el dispatch. Se mantiene la barrera UAV. Si hay otra operación sobre ese recurso, `RestoreOutput` repone el privado y se conserva la copia normal. `EndMfgOutput` limpia la selección en cada llamada. Una vista incompatible, otro shader, una región parcial o D3D12 nativo conservan la copia.
+- **Secuencia.** La referencia del primer destino directo vive con la lista del par optimizado. El resto de destinos se reciben uno a uno. No se adivinan destinos futuros. Un salto de índice, un cambio de cantidad a mitad de par o un reset invalidan el par optimizado. Con un par inválido se muestra el real. Tras un corte, error o FG off se reinicia el reuso. Un contexto nuevo empieza sin salidas preparadas.
+- **Comprobaciones locales.** Fragmentos C++ de ambas versiones con API simulada, 1472 llamadas 2x–6x con cambios de opción, mismas listas de salida en secuencias válidas y 64 casos de captura. Se probaron además reinicios, secuencias incompletas, cambio de cantidad y cobertura parcial. Redondeo de todos los valores de 2, 8 y 10 bits comprobado en CPU. DXC produjo una carga y dos escrituras de textura. Banco en `XeFG_Build31`, junto a `XeFG_MFG_coste`. El ensayo anterior de 0/40/73/134/220 µs por par aislaba las copias de los generados. **No es una medición de la 31 en juego.**
+- **En el log con perfil.** `MFG capture + real output (single read)` confirma captura compartida. `grouped transfers` indica copias agrupadas. `real output at N` localiza una entrega posterior. `MFG later output (direct, UAV barrier)` cuenta solo las posiciones posteriores realmente escritas de forma directa. En el juego quedan por verificar qué rutas entran, imagen, orden, tiempos, giros, FG off/on, cambios de multiplicador y recreación del contexto.
 
 ### Build 29 experimental de Codex · DCC por grupo de texturas
 
@@ -273,12 +285,12 @@ Informe completo: [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md) (copia en el repo; la de 
 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
-| 1 | Copias de captura y copias de salida de los generados en 3x+ | Codex | Evaluadas en banco de 2x a 6x (0 / 40 / 73 / 134 / 220 µs por par). Propuesta en §7, sin modificar la DLL. **En curso, Codex, build 31 sobre 20609b5 (propuesta A)**. El banco midió las salidas de los generados, no la captura. Claude revisa antes de entregarla la sincronía de salidas en MFG (contrato de `ppOutputs`, lecciones de las builds 7, 10 y 11) |
+| 1 | Copias de captura y de salida de los generados en 3x+ | Codex | Build 31 implementada sobre la 30. Revisar con Claude antes de entregar. Resultados y límites en §7 |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Descartado: casi el doble de lento en la build 15. Quitado en la build 16. Ver §7 |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | Hecho en build 16, pendiente de prueba en el juego (calidad frente a Full y a Michau, ms en 2x y 4x) |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
-| 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
+| 6 | MFG, índices y copias de `OutputReal` | Codex | La 31 distingue las llamadas posteriores en el perfil cuando MfgCopies está activa. Faltan índices del juego. Se conservan todas las escrituras |
 | 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | **Descartado** (builds 18–19, código en 8f75be9): en el mismo sitio de NTE 4x, 485 µs frente a 462 del 6108B de Intel. 6108B está limitado por el ancho de banda (~32 B por píxel, ~80 % del pico del 6700M), el cálculo más barato no cuenta y los pesos casi nunca se saturan, así que no se ahorran lecturas. Quitado. Ver §7 |
 | 8 | U-Net resolution en DXIL (D3D12: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: `DeltaUNetDown`/`DeltaUNetUpscale` en HLSL y variantes DXIL `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0` de `PortUNetConvDot.hlsl`, compiladas con el dxc del CI | Claude | Hecho en la build 28, pendiente de prueba en el juego. La persona lo había aplazado ("vemos eso luego") y el 17 dic a las 12:00 pidió que Claude hiciera lo suyo pendiente. Se puede probar en Linux apagando "Run on vkd3d-proton's Vulkan device" |
 | 9 | Mediciones de las ideas exóticas (6 fuentes de 6108B, luminancia de 7296B, entrada de la U-Net) | Claude (luma: Codex) | Build 24 probada (log de la persona, NTE 4x, todo por defecto). **6 fuentes**: quieto 1.7 % de píxeles iguales y 0.3 % de bloques 8x8, al mover ~0 → **descartada**. **Entrada de la U-Net repetida** (misma posición, par anterior): 0.2 % quieto, 0 moviendo → **descartada**. **Luma**: A = B del par anterior bit a bit en casi todos los pares (mismo rect siempre; descriptores distintos cada par, XeFG usa un anillo), pero hay pares que no coinciden (420/427 a las 03:05:07, 319/322 a las 03:05:38). **Codex comprueba** si son cortes, resets o pares saltados antes de construir el reuso (la build 25 de luma de Claude queda en pausa; no hay código). Las tres medidas se quitaron del código en la build 25 (la persona); para volver a medir la luma, la build 24 sigue en su run (49995590948) |

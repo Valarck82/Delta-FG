@@ -59,6 +59,12 @@ private:
 		// The array XeFG gets: outputs, with the game's output in place of the frame being generated when XeFG can write
 		// it directly (DLSSG_TO_XEFG_DIRECT_OUTPUT), the same array for every frame of a pair
 		ID3D12Resource* outputPtrs[MaxFrames]{};
+		// A wrapped first output normally belongs to its evaluation. Keep the same object
+		// alive as long as it is present in the pair's immutable ppOutputs.
+		ComPtr<ID3D12Resource> firstOutput;
+		uint32_t publishedCount = 0;
+		uint32_t nextIndex = 0;
+		bool mfgCopies = false; // fixed at index 1
 
 		// Ping-ponged between the previous and the current real frame
 		Frame frames[2];
@@ -101,7 +107,9 @@ private:
 
 	bool CreateContext();
 	void DrawProgressBar(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* target, uint32_t done, uint32_t total);
-	void CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params);
+	bool CopyRealPair(ID3D12GraphicsCommandList* list, ID3D12Resource* src, Frame& frame, ID3D12Resource* real);
+	bool CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params, bool batch,
+		ID3D12Resource* real);
 	// Delta FG: how CaptureHalf can reduce depth and motion vectors: not at all, to half (back buffer sized, upstream's
 	// HalfInputs) or to 80 % per axis (an upscaler's, at its render size: DeltaScaledInputs)
 	enum class Reduce { None, Half, Scaled };
@@ -110,6 +118,7 @@ private:
 		Frame& frame, bool scaled);
 	InterpolateResult Interpolate(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* output,
 		uint32_t frameIndex, uint32_t frameCount, float time, bool& direct);
+	bool CompatibleOutput(const D3D12_RESOURCE_DESC& desc) const;
 	bool DirectOutputUsable(ID3D12Resource* output, uint32_t frameCount) const;
 
 	ComPtr<ID3D12Device> device;
@@ -117,6 +126,7 @@ private:
 	std::shared_ptr<Context> context;
 	Bar bar;
 	HalfPass halfPass;
+	HalfPass copyPass;
 	HalfPass scaledPass; // Delta FG: the 80 % one
 	GpuTimer timer;
 	bool createFailed = false; // retried when the settings change

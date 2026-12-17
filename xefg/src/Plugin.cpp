@@ -292,16 +292,22 @@ namespace
 				option = value;
 				api->SetInt(self, key, value);
 			};
+		const auto setMfgCopies = [](bool enabled)
+			{
+				Plugin::options.mfgCopies = enabled;
+				api->SetBool(self, "MfgCopies", enabled);
+			};
 		if (api->Button("Apply recommended"))
 		{
 			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedReuse);
 			setInt("CoarseReuse", Plugin::options.coarseReuse, RecommendedReuse);
 			setInt("RefineReuse", Plugin::options.refineReuse, RecommendedReuse);
 			setInt("UNetScale", Plugin::options.unetScale, RecommendedScale);
+			setMfgCopies(true);
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
 		}
-		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4 and Direct output: a good balance of speed and\n"
-						 "image quality. Not the default: by default everything runs like the original dlssg-to-xefg.");
+		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4, Direct output and Optimize MFG copies.\n"
+						 "Balances speed and image quality. All speed-ups are off by default.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
 		// reuses of 1 of every 6 doubled characters in fast turns
@@ -311,14 +317,15 @@ namespace
 			setInt("CoarseReuse", Plugin::options.coarseReuse, 6);
 			setInt("RefineReuse", Plugin::options.refineReuse, 6);
 			setInt("UNetScale", Plugin::options.unetScale, 2);
+			setMfgCopies(true);
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
 			Plugin::options.reuseMotion = 0.01f;
 			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 		}
-		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
-						 "and reduced MVs and depth. The most speed and the most risk of softer edges and ghosting on moving things.\n"
+		api->ItemTooltip("Reuses at 1 of every 6, U-Net resolution 1/2, Direct output, Optimize MFG copies and reduced MVs and depth.\n"
+						 "The most speed and the most risk of softer edges and ghosting on moving things.\n"
 						 "Anti-ghosting on camera turns stays at its default, 0.010.");
 		api->SameLine();
 		if (api->Button("Defaults (original)"))
@@ -327,6 +334,7 @@ namespace
 			setInt("CoarseReuse", Plugin::options.coarseReuse, 1);
 			setInt("RefineReuse", Plugin::options.refineReuse, 1);
 			setInt("UNetScale", Plugin::options.unetScale, 0);
+			setMfgCopies(false);
 			setInt("DirectOutput", Plugin::options.directOutput, 0);
 			Plugin::options.reuseMotion = 0.01f;
 			api->SetFloat(self, "ReuseTurnStep", 0.01f);
@@ -383,7 +391,7 @@ namespace
 			Plugin::options.directOutput = direct ? 2 : 0;
 			api->SetInt(self, "DirectOutput", Plugin::options.directOutput);
 		}
-		api->ItemTooltip("XeFG writes the generated frame straight into the game's output instead of copying it.\n"
+		api->ItemTooltip("Lets XeFG write the first generated frame of each pair directly to the game's output.\n"
 						 "Same image. Off (the default) copies like the original dlssg-to-xefg.");
 
 		const char* const scaleItems[] = { "Full (as Intel's)", "3/4 (recommended)", "1/2" };
@@ -415,6 +423,13 @@ namespace
 						 "With an upscaler: 80 % of its render size per axis.\n"
 						 "Edges of moving objects become less defined.");
 		api->Disabled(false);
+
+		bool mfgCopies = Plugin::options.mfgCopies;
+		if (api->Checkbox("Optimize MFG copies", &mfgCopies))
+			setMfgCopies(mfgCopies);
+		api->ItemTooltip("At 3x and above, groups capture transfers and lets the final pass write later frames\n"
+						 "directly to compatible outputs on the Vulkan device. Falls back to normal copies.\n"
+						 "Takes effect at the next real frame. Off by default. No effect at 2x.");
 	}
 
 	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
@@ -482,6 +497,8 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);
 	if (waveMatrices >= (int32_t)Plugin::WaveMatrices::Off && waveMatrices <= (int32_t)Plugin::WaveMatrices::DotProduct)
 		Plugin::options.waveMatrices = static_cast<Plugin::WaveMatrices>(waveMatrices);
+
+	Plugin::options.mfgCopies = api->GetBool(self, "MfgCopies", Plugin::options.mfgCopies);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }
