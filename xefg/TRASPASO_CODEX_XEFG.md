@@ -158,6 +158,14 @@ Viable. Diseño:
 - Hecho (build 15): `xefg/kernels/PortUNetConvDot.comp` (el de upstream + `COMPOSE`; con `COMPOSE=0` da los mismos SPIR-V que upstream, comprobado), `xefg/kernels/build_compose.py` genera `xefg/src/DeltaCompose.h` (necesita glslang 16+ y spirv-opt; el workflow no lo regenera). En `NetworkPort.cpp`: `Layer::Compose`, `Recording::LastLayer`, `Fuse()`, `FlushLastLayer()`, `CreateFusedKernel()` (root signature propia: 30 constantes, las 6 de la capa y 13 tablas). Un fallo al crear el kernel fusionado solo apaga la fusión (`fusedFailed`), no el port. `D3D12OnVk.cpp`: `Reflect` reconoce buffers tipados.
 - Qué no se puede comprobar sin el juego: que el kernel se cree en el driver de Robin, que la imagen sea idéntica (debería) y que sea más rápido. En 3x/4x cada frame generado graba su U-Net y su 6108B, y la fusión va dentro de cada uno, así que no toca la lista de salidas del par.
 
+### Más ideas revisadas por Claude (17 dic, tras la build 15)
+
+Coste por frame generado a 1440p (lo que se multiplica en MFG): U-Net ~810 µs (menos con reuso), 42068B ~500, 6108B ~360 (build 15: fusionado con la última capa), splat 4004B ~100–150, 7296B ~80. Las redes de flujo van una vez por par con "Share flow nets". El reparto entre coste por frame y por par lo está mirando Codex (7296B, splat, copias), así que Claude no lo toca.
+
+- **42068B sin escribir sus 4 warps y la composición fusionada recalculándolos** (sin pérdida). Se ahorran las escrituras (~120 µs medidos con `WARP=nostore`), pero la composición tendría que repetir por píxel ~20 lecturas de flujo, MV y fotogramas, y necesita las 51 constantes de 42068B (no caben en push constants junto a las demás), su sampler estático y sus CBV en tabla. Ganancia dudosa para mucho trabajo: **no recomendado** salvo que la build 15 demuestre que fusionar en ese kernel sale muy barato.
+- **U-Net a 3/4 de resolución** (pendiente 4): la mayor ganancia que queda, ~0.3 ms por frame generado (U-Net a 960x540 = 56 % de los píxeles), ~0.9 ms por frame real en 4x. Con pérdida: pesos de mezcla más suaves en bordes de lo que se mueve. Solo con opción apagada por defecto y comparación con Michau. Pendiente de que Robin decida.
+- **Variante de la capa 11 con el up dentro de la conv a 1440p** (como ya hace la configuración de 1080p): se ahorra escribir y leer otro tensor de 15 MB por frame (~30–60 µs), pero es elegir otra configuración de kernel; FakeMichau eligió la separada a 1440p. Baja prioridad.
+
 Otras ideas con menos prioridad: reuso adaptativo según el movimiento medido en la GPU (sin readback ni ExecuteIndirect es complicado).
 
 ## 10. Antes de dar una build a la persona
