@@ -70,6 +70,9 @@ namespace Plugin
 		// Not saved: GPU time of every dispatch in the log (costs ~40 us per dispatch), XeFG's shaders to files
 		std::atomic_bool profile = false;
 		std::atomic_bool dumpShaders = false;
+		// Delta FG: the fusion U-Net's last layer does XeFG's final composition (6108B) too, without writing its output
+		// to XeFG's texture and reading it back
+		std::atomic_bool fuseCompose = false;
 	};
 
 	inline Options options;

@@ -53,6 +53,8 @@ namespace
 				Plugin::options.profile = setting[0] == '1';
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DUMP", setting, sizeof(setting)))
 				Plugin::options.dumpShaders = setting[0] == '1';
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_FUSE_COMPOSE", setting, sizeof(setting)))
+				Plugin::options.fuseCompose = setting[0] == '1';
 			return true;
 		}();
 
@@ -363,6 +365,15 @@ namespace
 			Plugin::options.dumpShaders = dump;
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
+
+		bool fuse = Plugin::options.fuseCompose;
+		if (api->Checkbox("Fuse U-Net output with the composition", &fuse))
+		{
+			Plugin::options.fuseCompose = fuse;
+			api->SetBool(self, "FuseCompose", fuse);
+		}
+		api->ItemTooltip("The U-Net's last layer does XeFG's final composition (6108B) itself: its output never goes\n"
+						 "to memory and back. Meant to give the same image. Int8 dot products path only (RDNA2/3).");
 	}
 
 	void DrawTab(void*)
@@ -400,6 +411,7 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseMotion", Plugin::options.reuseMotion), 0.0f,
 		0.05f);
 	Plugin::options.directOutput = std::clamp(api->GetInt(self, "DirectOutput", Plugin::options.directOutput), 0, 2);
+	Plugin::options.fuseCompose = api->GetBool(self, "FuseCompose", Plugin::options.fuseCompose);
 	// Wmma=false is the older AMD WMMA checkbox, off
 	const auto waveMatrices = api->GetInt(self, "WaveMatrices", api->GetBool(self, "Wmma", true)
 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);

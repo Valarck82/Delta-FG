@@ -35,6 +35,7 @@
 #include "shaders/PortUNetRdna3Emu.h"
 #endif
 #include "shaders/PortUNetUp.h"
+#include "DeltaCompose.h"
 #include "shaders/XeFGFlowUp.h"
 #include "shaders/XeFGSplatPadded.h"
 
@@ -95,6 +96,7 @@ namespace
 		UNet9,       // 35852
 		UNet10,      // 28764
 		FlowUp,      // 3892, not ported: replaced by XeFGFlowUp.hlsl, which scales the flows
+		Compose,     // 6108, XeFG's final composition: the U-Net's last layer can do it (Delta FG, DeltaCompose.h)
 	};
 
 	struct Known
@@ -136,6 +138,7 @@ namespace
 		{ 35852, 0x1f9af5ebb3b64e33, Layer::UNet9, 0 },
 		{ 28764, 0xb162cac2c4a02dad, Layer::UNet10, 0 },
 		{ 3892, 0x0b7ec63a601e6fc4, Layer::FlowUp, 0 },
+		{ 6108, 0x1213971ea7ad8726, Layer::Compose, 0 },
 	};
 
 	// Where XeFG's root signature puts a register: root parameter and descriptor offset in its table
@@ -200,7 +203,7 @@ namespace
 	constexpr const char* PartNames[Parts] = { "coarse flow net", "refinement flow net", "fusion U-Net" };
 	constexpr const char* LayerNames[] = { "CoarseIn", "CoarseDown", "CoarseConv", "CoarseHead", "RefineIn", "RefineDown",
 		"RefineConv", "RefineHead", "UNet0", "UNet1", "UNet2", "UNet3", "UNet4", "UNet5", "UNet6", "UNet7", "UNet8", "UNet9",
-		"UNet10", "FlowUp" };
+		"UNet10", "FlowUp", "Compose" };
 
 	// Every compute pipeline XeFG created, by blob size and hash: what a part that didn't match should have found
 	struct Seen
@@ -308,6 +311,21 @@ namespace
 		bool scaled = false;           // the flow upsample got its scales
 		uint32_t span = 0;             // dispatches of the flow nets: counted while they run, expected while left out
 		std::vector<Capture> skipped;  // the dispatches left out so far, should XeFG record something else than expected
+
+		// Delta FG: the U-Net's last conv, left for XeFG's composition (6108B) right after it to take on, see Fuse
+		struct LastLayer
+		{
+			bool pending = false;
+			const uint8_t* blob = nullptr;    // the layer's own kernel
+			const uint8_t* fused = nullptr;   // with the composition, DeltaCompose.h
+			uint32_t constants[12]{};
+			uint64_t in = 0, weights = 0, params = 0, magic = 0;
+			uint32_t cout = 0;
+			D3D12_GPU_DESCRIPTOR_HANDLE input{}, output{}; // XeFG's input texture (a fused up: the conv reads it), output
+			bool inputTable = false;
+			uint32_t outW = 0, outH = 0;
+			UINT groups[3]{};
+		} last;
 	};
 
 	thread_local Recording* recording = nullptr;
@@ -656,6 +674,66 @@ namespace
 	// Set while this thread creates one of the port's own pipelines, which OnPipeline then leaves alone
 	thread_local bool creatingKernel = false;
 
+	// Delta FG: the root signature of the U-Net's last layer fused with the composition (PortUNetConvDot.comp with
+	// COMPOSE): the layer's (12 root constants, In, Wt, Scale, Bias, Out, the input texture) with 6108B's 18 root
+	// constants after its own, then one table per composition resource (6108B's t1 .. t12, u0)
+	constexpr uint32_t FusedTables = 13;
+
+	// Set when a fused kernel couldn't be created: the U-Net's last layer and 6108B stay apart for good
+	std::atomic_bool fusedFailed = false;
+
+	bool IsFused(const uint8_t* blob)
+	{
+		for (const auto& lanes : DeltaComposeLayers)
+			for (const auto& k : lanes)
+				if (k.blob == blob)
+					return true;
+		return false;
+	}
+
+	bool CreateFusedKernel(const Job& job, Kernel& kernel)
+	{
+		D3D12_DESCRIPTOR_RANGE1 ranges[1 + FusedTables]{};
+		D3D12_ROOT_PARAMETER1 params[7 + FusedTables]{};
+		params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+		params[0].Constants = { 0, 0, 12 + 18 };
+		const D3D12_ROOT_PARAMETER_TYPE roots[5] = { D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_ROOT_PARAMETER_TYPE_SRV,
+			D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_ROOT_PARAMETER_TYPE_UAV };
+		const UINT rootRegs[5] = { 1, 1, 2, 3, 0 };
+		for (UINT i = 0; i < 5; i++)
+		{
+			params[1 + i].ParameterType = roots[i];
+			params[1 + i].Descriptor = { rootRegs[i], 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE };
+		}
+		for (UINT i = 0; i < 1 + FusedTables; i++)
+		{
+			const bool uav = i == FusedTables;
+			ranges[i] = { uav ? D3D12_DESCRIPTOR_RANGE_TYPE_UAV : D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, uav ? 2u : 4 + i, 0,
+				D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE, 0 };
+			params[6 + i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+			params[6 + i].DescriptorTable = { 1, &ranges[i] };
+		}
+
+		D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{ D3D_ROOT_SIGNATURE_VERSION_1_1 };
+		desc.Desc_1_1 = { UINT(std::size(params)), params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE };
+		ComPtr<ID3DBlob> blob, error;
+		if (FAILED(D3D12SerializeVersionedRootSignature(&desc, &blob, &error)))
+		{
+			Log::Error("Network port: the fused composition's root signature can't be made: {}",
+				error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
+			return false;
+		}
+		if (FAILED(job.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+			IID_PPV_ARGS(&kernel.rootSignature))))
+			return false;
+
+		D3D12_COMPUTE_PIPELINE_STATE_DESC pso{ kernel.rootSignature.Get(), { job.blob.data, job.blob.size } };
+		creatingKernel = true;
+		const HRESULT result = job.device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&kernel.pso));
+		creatingKernel = false;
+		return SUCCEEDED(result);
+	}
+
 	bool CreateKernel(const Job& job, Kernel& kernel)
 	{
 		const auto [data, size] = job.blob;
@@ -670,6 +748,9 @@ namespace
 		find(PortCoopKernels);
 		find(PortCoopRdna3Kernels);
 		find(PortDotKernels);
+		// Delta FG: the U-Net's last layer with the composition has its own (binding N is root parameter N)
+		if (IsFused(data))
+			return CreateFusedKernel(job, kernel);
 #ifdef WMMA_EMULATION
 		find(PortCoopRdna3EmuKernels);
 #endif
@@ -718,13 +799,17 @@ namespace
 				{
 					if (ok)
 						port.kernels[job.blob.data] = std::move(kernel);
+					else if (IsFused(job.blob.data))
+						fusedFailed = true;
 					else
 						port.failed = true;
 				}
 			}
 
 			if (!ok && !stale)
-				Log::Error("Network port: creating a kernel failed, XeFG's shaders run");
+				Log::Error(IsFused(job.blob.data)
+					? "Network port: creating the U-Net's last layer fused with the composition failed, they stay apart"
+					: "Network port: creating a kernel failed, XeFG's shaders run");
 
 			// Nothing of the job's device is held once the worker is idle (Release waits for that)
 			job.device.Reset();
@@ -1807,6 +1892,13 @@ namespace
 		if (!Ready(device.Get(), wanted))
 			return Result::NotReady;
 
+		// Delta FG: the last conv fused with XeFG's composition (6108B, next), on the SPIR-V dot product kernels. Its
+		// kernel is made apart: until it's there, or if it can't be, the two run as they are
+		const auto& fusedKernel = DeltaComposeLayers[port.dotTable][sizeClass];
+		const bool fuse = dot && !port.dxilDots && Plugin::options.fuseCompose && !fusedFailed &&
+			Ready(device.Get(), { { fusedKernel.blob, fusedKernel.size } });
+		r.last = {};
+
 		for (uint32_t i = 0; i < UNetLayers; i++)
 		{
 			const auto& d = UNetDefs[i];
@@ -1891,6 +1983,31 @@ namespace
 			const uint32_t kc[12] = { convW, convH, out ? out->padded : 0, unitsX, in ? in->rows : 0, in ? in->padded : 0,
 				outW, outH, out ? out->rows : 0, unitsY, skip ? skip->padded : 0, skip ? skip->rows : 0 };
 			const auto params = part.params[i]->GetGPUVirtualAddress();
+
+			// Delta FG: the last conv waits for the composition, which records it with itself (Fuse); anything else
+			// XeFG records first gets it as it is (FlushLastLayer)
+			if (!out && fuse)
+			{
+				auto& l = r.last;
+				l.pending = true;
+				l.blob = blobOf(i).data;
+				l.fused = fusedKernel.blob;
+				std::copy_n(kc, 12, l.constants);
+				l.in = in->buffer->GetGPUVirtualAddress();
+				l.weights = part.weights[i]->GetGPUVirtualAddress();
+				l.params = params;
+				l.cout = d.cout;
+				l.magic = port.magic->GetGPUVirtualAddress();
+				l.inputTable = fused(i) && !skip;
+				l.input = input;
+				l.output = output;
+				l.outW = outW, l.outH = outH;
+				l.groups[0] = UNetDotGroups(dots[i], outW, outH);
+				l.groups[1] = d.cout / (dots[i].OC * dots[i].OSPLIT);
+				l.groups[2] = 1;
+				continue;
+			}
+
 			Use(list, K(blobOf(i).data));
 			setConstants(list, 0, 12, kc, 0);
 			setUav(list, 1, (in ? in->buffer : port.magic)->GetGPUVirtualAddress());
@@ -1936,6 +2053,94 @@ namespace
 		}
 		if (pso)
 			setPipelineState(list, pso);
+	}
+
+	// Delta FG: one of the port's kernels, if it's there
+	bool Created(const uint8_t* blob, Kernel& kernel)
+	{
+		std::scoped_lock guard(lock);
+		const auto it = port.kernels.find(blob);
+		if (it == port.kernels.end())
+			return false;
+		kernel = it->second;
+		return true;
+	}
+
+	// The U-Net's last conv, the descriptor tables after its 6 root parameters (the input texture, then whatever
+	// follows), as RecordUNet records the others
+	void LastLayerArgs(ID3D12GraphicsCommandList* list, const Recording::LastLayer& l)
+	{
+		setUav(list, 1, l.in);
+		setSrv(list, 2, l.weights);
+		setSrv(list, 3, l.params);
+		setSrv(list, 4, l.params + l.cout * 4);
+		setUav(list, 5, l.magic);
+		if (l.inputTable)
+			setTable(list, 6, l.input);
+	}
+
+	// Delta FG: the U-Net's last conv as it is, then XeFG's state again: what XeFG recorded after the U-Net isn't the
+	// composition the conv can take on
+	void FlushLastLayer(ID3D12GraphicsCommandList* list, Recording& r)
+	{
+		auto& l = r.last;
+		l.pending = false;
+		Kernel kernel;
+		if (!Created(l.blob, kernel))
+			return;
+
+		Profile::Part profilePart("unet last layer");
+		Use(list, kernel);
+		setConstants(list, 0, 12, l.constants, 0);
+		LastLayerArgs(list, l);
+		setTable(list, l.inputTable ? 7 : 6, l.output);
+		dispatch(list, l.groups[0], l.groups[1], l.groups[2]);
+		UavBarrier(list);
+		Apply(list, r.rootSignature, r.pso, r.args);
+	}
+
+	// Delta FG: XeFG's composition (6108B, its dispatch of x x y x z groups) right after the U-Net, done by the U-Net's
+	// last conv in its epilogue: the conv's 16 channels per texel never go to XeFG's texture and back. 6108B's
+	// descriptors and root constants as XeFG set them. False: nothing recorded, the conv and 6108B run apart
+	bool Fuse(ID3D12GraphicsCommandList* list, Recording& r, UINT x, UINT y, UINT z)
+	{
+		auto& l = r.last;
+		const Capture c{ r.shader, r.rootSignature, r.pso, r.args, { x, y, z } };
+		const auto* k = Constants(c);
+		if (!k || k->size() < 18)
+			return false;
+		// 6108B's threads are full resolution pixels, the conv's texels cover 2 x 2 of them: none may be past those
+		if ((*k)[12] > 2 * l.outW || (*k)[13] > 2 * l.outH)
+			return false;
+		D3D12_GPU_DESCRIPTOR_HANDLE tables[FusedTables];
+		for (UINT i = 0; i < FusedTables; i++)
+		{
+			tables[i] = i + 1 < FusedTables ? Descriptor(c, Srv, 1 + i) : Descriptor(c, Uav, 0);
+			if (!tables[i].ptr)
+				return false;
+		}
+		Kernel kernel;
+		if (!Created(l.fused, kernel))
+			return false;
+
+		Profile::Part profilePart("unet last layer + composition (6108B)");
+		uint32_t constants[12 + 18];
+		std::copy_n(l.constants, 12, constants);
+		std::copy_n(k->data(), 18, constants + 12);
+		Use(list, kernel);
+		setConstants(list, 0, 12 + 18, constants, 0);
+		LastLayerArgs(list, l);
+		for (UINT i = 0; i < FusedTables; i++)
+			setTable(list, 7 + i, tables[i]);
+		dispatch(list, l.groups[0], l.groups[1], l.groups[2]);
+		UavBarrier(list);
+		l.pending = false;
+		Apply(list, r.rootSignature, r.pso, r.args);
+
+		static bool logged = false;
+		if (!std::exchange(logged, true))
+			Log::Info("Network port: the U-Net's last layer does XeFG's composition (6108B) too");
+		return true;
 	}
 
 	// XeFG's own dispatches as captured, when the port can't take them
@@ -2283,12 +2488,21 @@ namespace
 		if (r->path == Path::None)
 			return dispatch(list, x, y, z);
 
+		// Delta FG: the U-Net's last conv waits for the composition
+		if (r->last.pending)
+		{
+			if (r->shader && r->shader->layer == Layer::Compose && Fuse(list, *r, x, y, z))
+				return;
+			FlushLastLayer(list, *r);
+		}
+
 		// A dispatch that isn't of the part being captured: the part is incomplete and must run before it
-		if (!r->captured.empty() &&
-			(!r->shader || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
+		if (!r->captured.empty() && (!r->shader || r->shader->layer == Layer::Compose ||
+			PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
 			Fail(*r, PartOf(r->captured.front().shader->layer));
 
-		if (!r->shader || r->shader->layer == Layer::FlowUp || partOff[PartOf(r->shader->layer)] ||
+		if (!r->shader || r->shader->layer == Layer::FlowUp || r->shader->layer == Layer::Compose ||
+			partOff[PartOf(r->shader->layer)] ||
 			!Ports(r->path, PartOf(r->shader->layer)))
 			return dispatch(list, x, y, z);
 
@@ -2683,6 +2897,10 @@ void NetworkPort::End()
 		else if (!r.left)
 			pairFlows = {};
 	}
+
+	// Delta FG: the U-Net's last conv still waiting for a composition that never came
+	if (recording && recording->last.pending)
+		FlushLastLayer(recording->list, *recording);
 
 	if (recording && !recording->captured.empty())
 	{
