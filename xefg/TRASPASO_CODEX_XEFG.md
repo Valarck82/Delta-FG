@@ -140,7 +140,7 @@ Comparación con el código anterior de `cd43636` en un banco C++ de dependencia
 | 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Probado en build 15: casi el doble de lento. Se retira la opción en la próxima build de Claude. Ver §7 |
 | 3 | U-Net dispersa | libre | — |
-| 4 | U-Net a 3/4 de resolución | libre | — |
+| 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | En curso (build 16). Incluye retirar la fusión del punto 2 |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | Codex | Diagnóstico por par sin suprimir escrituras |
 
