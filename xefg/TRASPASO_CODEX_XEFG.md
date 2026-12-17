@@ -69,7 +69,7 @@ La persona escribe en español: contéstale en español.
 | 12 | ba3772e | Reuse de la red de flujo fina | sin probar |
 | 13 | 6e6b3ff | Todo en el menú de OptiScaler | Robin comprobó que pasar de 2 a 3–5 en el selector aumenta el coste. Reuso de la red fina sin verificar |
 | 14 | Build 14 (Codex) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
-| 15 | Build 15 (Claude) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | Pendiente de prueba en el juego |
+| 15 | 3681cac (run 49961244443) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | Pendiente de prueba en el juego |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
 - La siguiente build libre es la **16**.
