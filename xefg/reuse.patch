@@ -332,7 +332,7 @@ index e83ab73..591a1a4 100644
  	ComPtr<ID3D12Device> device;
  	Settings settings;
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..50dfed5 100644
+index 9e55ef5..bff2914 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
 @@ -2,6 +2,7 @@
@@ -970,33 +970,19 @@ index 9e55ef5..50dfed5 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2106,21 +2551,14 @@ NetworkPort::KernelProgress NetworkPort::Progress()
- 	return { done, total };
+@@ -2123,6 +2568,11 @@ void NetworkPort::ReplacementFailed()
+ 	flowUnscaled = true;
  }
  
--std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
-+void NetworkPort::ReplacementFailed()
- {
--	if (!blob || flowUnscaled)
--		return {};
--
--	for (const auto& k : KnownShaders)
--		if (k.layer == Layer::FlowUp && k.size == size && Fnv(blob, size) == k.hash)
--			return XeFGFlowUp;
--
--	return {};
-+	flowUnscaled = true;
- }
- 
--void NetworkPort::ReplacementFailed()
 +void NetworkPort::ResetReuse()
- {
--	flowUnscaled = true;
++{
 +	reuseReset = true;
- }
- 
++}
++
  void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time, Pair pair, bool paddedSplat)
-@@ -2193,7 +2631,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+ {
+ 	static const bool ownSplat = []
+@@ -2193,7 +2643,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
@@ -1006,7 +992,7 @@ index 9e55ef5..50dfed5 100644
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2680,29 @@ void NetworkPort::End()
+@@ -2240,5 +2692,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
