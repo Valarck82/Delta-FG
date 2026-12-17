@@ -273,7 +273,7 @@ Informe completo: [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md) (copia en el repo; la de 
 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
-| 1 | Copias de captura y copias de salida de los generados en 3x+ | Codex | Evaluadas en banco de 2x a 6x (0 / 40 / 73 / 134 / 220 µs por par). Propuesta en §7, sin modificar la DLL. **Integración: Codex** (es su diseño y su banco), aplazada por Robin. Claude revisa antes de entregarla la sincronía de salidas en MFG (contrato de `ppOutputs`, lecciones de las builds 7, 10 y 11) |
+| 1 | Copias de captura y copias de salida de los generados en 3x+ | Codex | Evaluadas en banco de 2x a 6x (0 / 40 / 73 / 134 / 220 µs por par). Propuesta en §7, sin modificar la DLL. **En curso, Codex, build 31 sobre 20609b5 (propuesta A)**. El banco midió las salidas de los generados, no la captura. Claude revisa antes de entregarla la sincronía de salidas en MFG (contrato de `ppOutputs`, lecciones de las builds 7, 10 y 11) |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Descartado: casi el doble de lento en la build 15. Quitado en la build 16. Ver §7 |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | Hecho en build 16, pendiente de prueba en el juego (calidad frente a Full y a Michau, ms en 2x y 4x) |
