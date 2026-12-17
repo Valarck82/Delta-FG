@@ -1,16 +1,103 @@
 diff --git a/src/D3D12OnVk.cpp b/src/D3D12OnVk.cpp
-index 592d447..bd0ea64 100644
+index 592d447..ceceb7f 100644
 --- a/src/D3D12OnVk.cpp
 +++ b/src/D3D12OnVk.cpp
-@@ -11,6 +11,7 @@
+@@ -11,8 +11,10 @@
  #include <cstring>
  #include <deque>
  #include <map>
 +#include <set>
  #include <mutex>
  #include <span>
++#include <string>
  #include <vector>
-@@ -2163,6 +2164,37 @@ namespace
+ 
+ namespace
+@@ -121,8 +123,31 @@ namespace
+ 	}
+ 
+ 	// The image format for a resource, typeless depth resources become depth formats
++	// Compact warps (DLSSG_TO_XEFG_COMPACT_WARPS): XeFG's output-size RGBA16F storage images, the warped frames 42068B
++	// writes and 6108B blends, made in a 4 byte format instead: half the bytes written and read. The frame generator
++	// sets it before XeFG creates its resources, only where the back buffer is 8 or 10 bit UNORM, whose values the
++	// 10 bit format keeps at the back buffer's own precision. GetDesc still says RGBA16F, the views take the image's format
++	struct
++	{
++		std::atomic<DXGI_FORMAT> to = DXGI_FORMAT_UNKNOWN;
++		std::atomic<uint32_t> width = 0, height = 0;
++		std::atomic<uint32_t> made = 0;
++	} compactWarps;
++
++	bool Compact(const D3D12_RESOURCE_DESC& desc)
++	{
++		return compactWarps.to != DXGI_FORMAT_UNKNOWN && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
++			(desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT || desc.Format == DXGI_FORMAT_R16G16B16A16_TYPELESS) &&
++			(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) && desc.DepthOrArraySize == 1 &&
++			desc.MipLevels <= 1 && desc.SampleDesc.Count <= 1 && desc.Width == compactWarps.width &&
++			desc.Height == compactWarps.height;
++	}
++
+ 	const Format* ResourceFormat(const D3D12_RESOURCE_DESC& desc)
+ 	{
++		if (Compact(desc))
++			return FindFormat(compactWarps.to.load());
++
+ 		DXGI_FORMAT format = desc.Format;
+ 		if (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
+ 		{
+@@ -540,6 +565,7 @@ namespace
+ 		VkImage image = VK_NULL_HANDLE;
+ 		const Format* format = nullptr;
+ 		uint32_t mips = 1, layers = 1;
++		bool compact = false; // a compact warp: format is the 4 byte one, desc says RGBA16F
+ 
+ 		VkDeviceMemory memory = VK_NULL_HANDLE; // committed resources
+ 		Heap* heap = nullptr;                   // placed resources
+@@ -774,6 +800,17 @@ namespace
+ 			return nullptr;
+ 		}
+ 
++		resource->compact = Compact(desc);
++		if (resource->compact)
++			compactWarps.made++;
++
++		// The images XeFG makes, for the compact warps: which are output size and of which format
++		static std::atomic<uint32_t> logged = 0;
++		if (const uint32_t n = logged++; n < 96)
++			Log::Info("D3D12OnVk: image #{} {}x{}x{} format {} flags {:X} mips {}{}", n, desc.Width, desc.Height,
++				desc.DepthOrArraySize, (int)desc.Format, (uint32_t)desc.Flags, desc.MipLevels,
++				resource->compact ? ", made compact (format " + std::to_string((int)compactWarps.to.load()) + ")" : "");
++
+ 		auto info = ImageCreateInfo(desc, resource->format);
+ 		resource->mips = info.mipLevels;
+ 		resource->layers = info.arrayLayers;
+@@ -1979,6 +2016,12 @@ namespace
+ 		self->Hold(dst);
+ 		self->Hold(src);
+ 		self->device->unflushed |= VK_ACCESS_TRANSFER_WRITE_BIT;
++		if ((dst && dst->compact) || (src && src->compact))
++		{
++			static std::atomic_bool warned = false;
++			if (!warned.exchange(true))
++				Log::Warn("D3D12OnVk: XeFG copies a compact warp, the copy may be wrong (DLSSG_TO_XEFG_COMPACT_WARPS)");
++		}
+ 
+ 		VkOffset3D srcOffset = box ? VkOffset3D{ (int32_t)box->left, (int32_t)box->top, (int32_t)box->front } : VkOffset3D{};
+ 		VkOffset3D dstOffset{ (int32_t)x, (int32_t)y, (int32_t)z };
+@@ -2045,6 +2088,12 @@ namespace
+ 		self->Hold(dst);
+ 		self->Hold(src);
+ 		self->device->unflushed |= VK_ACCESS_TRANSFER_WRITE_BIT;
++		if ((dst && dst->compact) || (src && src->compact))
++		{
++			static std::atomic_bool warned = false;
++			if (!warned.exchange(true))
++				Log::Warn("D3D12OnVk: XeFG copies a compact warp, the copy may be wrong (DLSSG_TO_XEFG_COMPACT_WARPS)");
++		}
+ 
+ 		if (src->buffer)
+ 		{
+@@ -2163,6 +2212,37 @@ namespace
  	constexpr uint32_t SpirvMagic = 0x07230203;
  	constexpr uint32_t MatrixSubgroupSize = 32;
  
@@ -48,7 +135,7 @@ index 592d447..bd0ea64 100644
  	bool IsSpirv(const D3D12_SHADER_BYTECODE& bytecode)
  	{
  		return bytecode.BytecodeLength >= 20 && bytecode.BytecodeLength % 4 == 0 &&
-@@ -2399,11 +2431,13 @@ namespace
+@@ -2399,11 +2479,13 @@ namespace
  				if (!replacement.empty() && !replaced)
  				{
  					Log::Warn("Flow upsample: the replacement can't be translated, using XeFG's shader");
@@ -63,8 +150,61 @@ index 592d447..bd0ea64 100644
  			}
  
  			auto pso = New<PipelineState>(self);
+@@ -2512,7 +2594,7 @@ namespace
+ 
+ 				// A depth image is read through a view of its own format, its depth aspect: the DXGI formats D3D12
+ 				// reads depth through (R32_FLOAT, R24_UNORM_X8_TYPELESS, ..) would be color views here
+-				if (desc->Format != DXGI_FORMAT_UNKNOWN && !IsDepth(r->format->vk))
++				if (desc->Format != DXGI_FORMAT_UNKNOWN && !IsDepth(r->format->vk) && !r->compact)
+ 				{
+ 					auto format = FindFormat(desc->Format);
+ 					if (!format)
+@@ -2582,7 +2664,7 @@ namespace
+ 
+ 			if (desc)
+ 			{
+-				if (desc->Format != DXGI_FORMAT_UNKNOWN)
++				if (desc->Format != DXGI_FORMAT_UNKNOWN && !r->compact)
+ 				{
+ 					auto format = FindFormat(desc->Format);
+ 					if (!format)
+@@ -3030,6 +3112,18 @@ ID3D12GraphicsCommandList* D3D12OnVk::WrapCommandBuffer(ID3D12Device* device, Vk
+ 	return reinterpret_cast<ID3D12GraphicsCommandList*>(list);
+ }
+ 
++void D3D12OnVk::CompactWarps(DXGI_FORMAT to, uint32_t width, uint32_t height)
++{
++	if (compactWarps.to != to || compactWarps.width != width || compactWarps.height != height)
++		Log::Info("Compact warps: {} ({}x{})", to == DXGI_FORMAT_UNKNOWN ? std::string("off") :
++			"on, format " + std::to_string((int)to), width, height);
++	compactWarps.width = width;
++	compactWarps.height = height;
++	compactWarps.to = to;
++}
++
++uint32_t D3D12OnVk::CompactWarpsMade() { return compactWarps.made; }
++
+ bool D3D12OnVk::IsDevice(ID3D12Device* device) { return *reinterpret_cast<void***>(device) == Device::VTable(); }
+ 
+ uint32_t D3D12OnVk::VendorId(ID3D12Device* device) { return IsDevice(device) ? As<Device>(device)->properties.vendorID : 0; }
+diff --git a/src/D3D12OnVk.h b/src/D3D12OnVk.h
+index da0d7cb..afd8398 100644
+--- a/src/D3D12OnVk.h
++++ b/src/D3D12OnVk.h
+@@ -37,6 +37,11 @@ namespace D3D12OnVk
+ 
+ 	bool IsDevice(ID3D12Device* device);
+ 
++	// XeFG's output-size RGBA16F storage images (its warped frames) are made in format to from now on, width x height
++	// the output's; DXGI_FORMAT_UNKNOWN: off. CompactWarpsMade: how many were made so, in all
++	void CompactWarps(DXGI_FORMAT to, uint32_t width, uint32_t height);
++	uint32_t CompactWarpsMade();
++
+ 	// The PCI vendor of the device's GPU, as Vulkan reports it
+ 	uint32_t VendorId(ID3D12Device* device);
+ 
 diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
-index 86697c3..0484d75 100644
+index 86697c3..119bd08 100644
 --- a/src/FrameGenerator.cpp
 +++ b/src/FrameGenerator.cpp
 @@ -10,7 +10,11 @@
@@ -210,7 +350,29 @@ index 86697c3..0484d75 100644
  static void XeFGLogCallback(const char* message, xefgd_logging_level_t level, void*)
  {
  	switch (level)
-@@ -820,12 +948,52 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const
+@@ -697,6 +825,21 @@ bool FrameGenerator::CreateContext()
+ 	Log::Info("Creating XeFG context: {}x{}, format: {}, flags: {:X}, ui mode: {}, model: {}", settings.width,
+ 		settings.height, (uint32_t)settings.format, settings.initFlags, settings.uiMode, settings.model);
+ 
++	// Compact warps (DLSSG_TO_XEFG_COMPACT_WARPS=1): XeFG's warped frames in 10 bit UNORM instead of 16 bit floats,
++	// only with an 8 or 10 bit UNORM back buffer, whose values 10 bits keep. XeFG on its Vulkan device only
++	{
++		char setting[8]{};
++		const bool wanted = GetEnvironmentVariableA("DLSSG_TO_XEFG_COMPACT_WARPS", setting, sizeof(setting)) &&
++			setting[0] == '1';
++		const bool unorm = settings.format == DXGI_FORMAT_R10G10B10A2_UNORM ||
++			settings.format == DXGI_FORMAT_R8G8B8A8_UNORM || settings.format == DXGI_FORMAT_B8G8R8A8_UNORM;
++		if (wanted && !unorm)
++			Log::Info("Compact warps: the back buffer's format {} isn't 8 or 10 bit UNORM, left off",
++				(uint32_t)settings.format);
++		D3D12OnVk::CompactWarps(wanted && unorm ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_UNKNOWN, settings.width,
++			settings.height);
++	}
++
+ 	// Init creates the network's pipelines
+ 	WaveMatrix::Use(settings.waveMatrix, settings.width, settings.height);
+ 
+@@ -820,12 +963,52 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const
  	frame.valid = captured;
  }
  
@@ -265,7 +427,7 @@ index 86697c3..0484d75 100644
  	outputDesc.Format = settings.format;
  	outputDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
  
-@@ -851,9 +1019,14 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
+@@ -851,9 +1034,14 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
  	fill(context->frames[context->current ^ 1], params.prev);
  	fill(context->frames[context->current], params.next);
  
@@ -283,7 +445,7 @@ index 86697c3..0484d75 100644
  	params.pOutputBases = context->outputBases;
  	params.numInterpolatedFrames = (uint8_t)frameCount;
  	params.uiCompositionEnabled = settings.uiMode != XEFGD_UI_MODE_AUTO;
-@@ -937,9 +1110,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -937,9 +1125,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		GpuTimer& timer;
  		ID3D12GraphicsCommandList* list;
@@ -295,7 +457,7 @@ index 86697c3..0484d75 100644
  
  	// While the network port's kernels are being created: a bar in the real and the generated frames, only where the
  	// game gets both, else it would blink with every other frame. Never in the back buffer
-@@ -949,6 +1123,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -949,6 +1138,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		Copy(cmdList, outputReal, OutputState, backbuffer, BackbufferState);
  		DrawProgressBar(cmdList, outputReal, progress.done, progress.total);
@@ -303,7 +465,7 @@ index 86697c3..0484d75 100644
  	}
  
  	if (!params.GetOr<uint32_t>("DLSSG.EnableInterp", 1))
-@@ -972,20 +1147,36 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -972,20 +1162,36 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  
  	if (frameIndex == 1)
  	{
@@ -370,7 +532,7 @@ index e83ab73..591a1a4 100644
  	ComPtr<ID3D12Device> device;
  	Settings settings;
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..0b5da71 100644
+index 9e55ef5..45e0288 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
 @@ -45,8 +45,12 @@
@@ -395,7 +557,15 @@ index 9e55ef5..0b5da71 100644
  	constexpr Original<BarrierFn, Barrier> barrier;
  
  	// What XeFG set on the list it records into, from Begin to End
-@@ -311,6 +315,217 @@ namespace
+@@ -296,6 +300,7 @@ namespace
+ 
+ 		// Sharing the flow nets between the generated frames of a pair, see PairFlows
+ 		const void* pair = nullptr;    // the pair's key, null: not shared
++		bool laterInPair = false;      // a generated frame of a pair but its first (3X and up)
+ 		bool reuse = false;            // the flow nets' dispatches are left out, XeFG's buffers hold the pair's flows
+ 		bool between = false;          // inside the flow nets: after the coarse net's first dispatch, before the flow upsample
+ 		bool left = false;             // the flow nets were left out in this evaluation
+@@ -311,6 +316,217 @@ namespace
  		return recording && recording->list == list ? recording : nullptr;
  	}
  
@@ -613,7 +783,7 @@ index 9e55ef5..0b5da71 100644
  	// The port's kernels, buffers and repacked weights on one device
  	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
  	constexpr uint32_t UNetLayers = 12; // and of the U-Net
-@@ -1068,6 +1283,7 @@ namespace
+@@ -1068,6 +1284,7 @@ namespace
  	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
  	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -621,7 +791,7 @@ index 9e55ef5..0b5da71 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1322,139 @@ namespace
+@@ -1106,9 +1323,161 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -741,6 +911,28 @@ index 9e55ef5..0b5da71 100644
 +	Reuse coarseReuse{ "the coarse flow net", "DLSSG_TO_XEFG_COARSE_REUSE" };
 +	constexpr uint32_t DeepLast = 6;
 +
++	// DLSSG_TO_XEFG_DEEP_REUSE_PAIR=1: at 3X and up the U-Net's deep layers run on a pair's first generated frame only,
++	// the pair's later frames take their outputs: the same two real frames, only the time between them differs
++	struct
++	{
++		bool valid = false; // the deep layers' outputs are this pair's
++		uint64_t key = 0;
++		uint32_t reused = 0, evaluated = 0;
++	} deepPair;
++
++	bool DeepPairReuse()
++	{
++		static const bool on = []
++			{
++				char setting[8]{};
++				const bool one = GetEnvironmentVariableA("DLSSG_TO_XEFG_DEEP_REUSE_PAIR", setting, sizeof(setting)) &&
++					setting[0] == '1';
++				Log::Info("Reuse: the fusion U-Net's deep layers within a pair {}", one ? "on (DLSSG_TO_XEFG_DEEP_REUSE_PAIR=1)" : "off");
++				return one;
++			}();
++		return on;
++	}
++
 +	uint32_t DeepFrom()
 +	{
 +		static const uint32_t from = []
@@ -761,7 +953,7 @@ index 9e55ef5..0b5da71 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1469,10 @@ namespace
+@@ -1123,6 +1492,10 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -772,7 +964,7 @@ index 9e55ef5..0b5da71 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1503,8 @@ namespace
+@@ -1153,6 +1526,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -781,7 +973,7 @@ index 9e55ef5..0b5da71 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1522,7 @@ namespace
+@@ -1170,6 +1545,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -789,7 +981,7 @@ index 9e55ef5..0b5da71 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1543,7 @@ namespace
+@@ -1190,6 +1566,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -797,7 +989,7 @@ index 9e55ef5..0b5da71 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1571,7 @@ namespace
+@@ -1217,6 +1594,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -805,7 +997,7 @@ index 9e55ef5..0b5da71 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1332,6 +1687,7 @@ namespace
+@@ -1332,6 +1710,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -813,7 +1005,7 @@ index 9e55ef5..0b5da71 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1712,7 @@ namespace
+@@ -1356,6 +1735,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -821,13 +1013,31 @@ index 9e55ef5..0b5da71 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,8 +1789,14 @@ namespace
+@@ -1432,8 +1812,32 @@ namespace
  
  		UavBarrier(list);
  
 +		// The deep layers' last output t[6] stays, the up layers after it take this call's skips
 +		const uint32_t from = DeepFrom();
-+		const bool reuse = deepReuse.Due(Mix(Mix(W, H), uint64_t(dot)));
++		const uint64_t deepKey = Mix(Mix(W, H), uint64_t(dot));
++		bool reuse = false;
++		if (DeepPairReuse() && r.laterInPair && deepPair.valid && deepPair.key == deepKey)
++		{
++			reuse = true;
++			deepPair.reused++;
++		}
++		else
++		{
++			reuse = deepReuse.Due(deepKey);
++			if (!reuse)
++				deepPair = { true, deepKey, deepPair.reused, deepPair.evaluated };
++		}
++		if (DeepPairReuse() && ++deepPair.evaluated == 1000)
++		{
++			Log::Info("Reuse: the fusion U-Net's deep layers: {} of 1000 evaluations took the pair's first frame's",
++				deepPair.reused);
++			deepPair.reused = deepPair.evaluated = 0;
++		}
 +
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
@@ -836,7 +1046,7 @@ index 9e55ef5..0b5da71 100644
  			const auto& d = UNetDefs[i];
  			const auto& v = variants[i];
  			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
-@@ -1522,6 +1885,8 @@ namespace
+@@ -1522,6 +1926,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -845,7 +1055,7 @@ index 9e55ef5..0b5da71 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +1992,8 @@ namespace
+@@ -1627,6 +2033,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -854,7 +1064,7 @@ index 9e55ef5..0b5da71 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2215,8 @@ namespace
+@@ -1848,6 +2256,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -863,7 +1073,7 @@ index 9e55ef5..0b5da71 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2331,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2372,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
@@ -892,7 +1102,7 @@ index 9e55ef5..0b5da71 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2106,9 +2497,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
+@@ -2106,9 +2538,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
  	return { done, total };
  }
  
@@ -926,7 +1136,7 @@ index 9e55ef5..0b5da71 100644
  		return {};
  
  	for (const auto& k : KnownShaders)
-@@ -2118,7 +2532,7 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
+@@ -2118,7 +2573,7 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
  	return {};
  }
  
@@ -935,15 +1145,27 @@ index 9e55ef5..0b5da71 100644
  {
  	flowUnscaled = true;
  }
-@@ -2194,6 +2608,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2153,6 +2608,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+ 		std::scoped_lock guard(lock);
+ 		if (pair.first || !pair.key)
+ 			pairFlows = {};
++		// A pair's first frame makes the deep layers' outputs its later frames take
++		if (pair.first || !pair.key)
++			deepPair.valid = false;
+ 	}
+ 
+ 	static const bool disabled = []
+@@ -2193,7 +2651,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+ 
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
++	r.laterInPair = pair.key && !pair.first;
  	recording = &r;
 +	Profile::Begin(list);
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2655,29 @@ void NetworkPort::End()
+@@ -2240,5 +2700,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
