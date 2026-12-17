@@ -155,6 +155,13 @@ namespace Spans
 		Mark("begin");
 	}
 
+	// Build 38: the marks from here on go to another list that runs after the one so far (the capture list's)
+	static void Switch(ID3D12GraphicsCommandList* l)
+	{
+		if (open)
+			list = l;
+	}
+
 	static void End(const char* label)
 	{
 		if (!open)
@@ -1284,7 +1291,8 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
 	return InterpolateResult::Failed;
 }
 
-NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params)
+NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params,
+	ID3D12GraphicsCommandList* captureList)
 {
 	auto backbuffer = params.GetOr<ID3D12Resource*>("DLSSG.Backbuffer", nullptr);
 	auto output = params.GetOr<ID3D12Resource*>("DLSSG.OutputInterpolated", nullptr);
@@ -1312,9 +1320,12 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 		time = 0.0f;
 	}
 
-	// Build 37: decided again at each pair's first evaluation, whichever way it ends
-	if (params.GetOr<uint32_t>("DLSSG.MultiFrameIndex", 1) <= 1)
-		releasesPair = false;
+	// Builds 37 and 38: decided again at each pair's first evaluation, whichever way it ends. Build 38: what reads the
+	// game's resources at a pair's first evaluation goes to the capture list where there is one
+	const bool firstOfPair = params.GetOr<uint32_t>("DLSSG.MultiFrameIndex", 1) <= 1;
+	if (firstOfPair)
+		release = Release::None;
+	ID3D12GraphicsCommandList* const captureTo = firstOfPair && captureList ? captureList : cmdList;
 
 	const auto interruptPair = [this]()
 	{
@@ -1342,8 +1353,8 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 		ID3D12GraphicsCommandList* list;
 		~Timed() { Spans::End("progress bar, other"); timer.End(list); }
 	} timed{ timer, cmdList };
-	timer.Begin(device.Get(), cmdList);
-	Spans::Begin(device.Get(), cmdList);
+	timer.Begin(device.Get(), captureTo);
+	Spans::Begin(device.Get(), captureTo);
 
 	// While the network port's kernels are being created: a bar in the real and the generated frames, only where the
 	// game gets both, else it would blink with every other frame. Never in the back buffer
@@ -1358,21 +1369,21 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 		params.GetOr<ID3D12Resource*>("DLSSG.MVecs", nullptr);
 	const bool batch = inputs && frameIndex == 1 && frameCount > 1 && Plugin::options.mfgCopies;
 
-	// Build 37: once the pair's first evaluation released the game's next frame, the later ones read the back buffer
-	// from the dll's copy of it (the same bytes: CopyResource, or DeltaCopyReal's exact single read), the game may be
-	// writing its own already
-	ID3D12Resource* realSource = backbuffer;
-	D3D12_RESOURCE_STATES realState = BackbufferState;
-	if (frameIndex > 1 && releasesPair && context && context->frames[context->current].backbuffer)
-	{
-		realSource = context->frames[context->current].backbuffer.Get();
-		realState = XeFGInputState;
-	}
+	// Builds 37 and 38: once the game's next frame was released, what comes after reads the back buffer from the dll's
+	// copy of it (the same bytes: CopyResource, or DeltaCopyReal's exact single read), the game may be writing its own
+	const auto realSource = [&]() -> std::pair<ID3D12Resource*, D3D12_RESOURCE_STATES>
+		{
+			if (release != Release::None && (frameIndex > 1 || release == Release::AfterCapture) && context &&
+				context->frames[context->current].backbuffer)
+				return { context->frames[context->current].backbuffer.Get(), XeFGInputState };
+			return { backbuffer, BackbufferState };
+		};
 
 	if (outputReal && !batch)
 	{
-		Copy(cmdList, outputReal, OutputState, realSource, realState);
-		DrawProgressBar(cmdList, outputReal, progress.done, progress.total);
+		const auto [source, sourceState] = realSource();
+		Copy(captureTo, outputReal, OutputState, source, sourceState);
+		DrawProgressBar(captureTo, outputReal, progress.done, progress.total);
 		static constexpr const char* RealAt[] = { "real output at 1", "real output at 2", "real output at 3",
 			"real output at 4", "real output at 5" };
 		Spans::Mark(frameIndex > 1 && context && context->mfgCopies ?
@@ -1403,22 +1414,32 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 			const float f[3] = { forward.x, forward.y, forward.z }, r[3] = { right.x, right.y, right.z };
 			NetworkPort::Camera(f, r);
 		}
-		const bool paired = CaptureRealFrame(cmdList, params, batch, batch ? outputReal : nullptr);
+		const bool paired = CaptureRealFrame(captureTo, params, batch, batch ? outputReal : nullptr);
 		if (context)
 		{
 			context->publishedCount = frameCount;
 			context->mfgCopies = batch;
 			context->nextIndex = 1;
 		}
-		// Build 37: only with generated frames after this one, and only where they can read the dll's copy of the
-		// back buffer (XeFG reads only the copies anyway)
-		releasesPair = Plugin::options.overlapNext && frameCount > 1 && context &&
-			context->frames[context->current].valid && context->frames[context->current].backbuffer;
+		// Only where what comes after can read the dll's copy of the back buffer (XeFG reads only the copies anyway).
+		// Build 38: after the capture list, at 2X too. Build 37: after this evaluation, with generated frames after it
+		const bool copied = context && context->frames[context->current].valid &&
+			context->frames[context->current].backbuffer;
+		release = !copied ? Release::None : captureTo != cmdList ? Release::AfterCapture :
+			Plugin::options.overlap >= 1 && frameCount > 1 ? Release::AfterFirst : Release::None;
 		if (batch && outputReal)
-			DrawProgressBar(cmdList, outputReal, progress.done, progress.total);
+			DrawProgressBar(captureTo, outputReal, progress.done, progress.total);
 		Spans::Mark(paired ? "MFG capture + real output (single read)" :
 			batch && outputReal ? "MFG capture + real output (grouped transfers)" :
 			"capture of the real frame (back buffer, depth, motion vectors, hudless copies)");
+		if (captureTo != cmdList)
+		{
+			Spans::Switch(cmdList);
+			// D3D12OnVk: the game's images the capture borrowed go back to vkd3d-proton's layouts at the end of the
+			// capture list, before the game's next frame may run, and before anything is recorded into cmdList
+			if (D3D12OnVk::IsDevice(device.Get()))
+				D3D12OnVk::RestoreLayouts(captureTo);
+		}
 
 		// A pair that can't be interpolated (a reset, the first frame, a cut): the reused parts' outputs are from
 		// before it, the next interpolated pair runs them in full
@@ -1459,7 +1480,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 	else if (result == InterpolateResult::Interpolated)
 		Copy(cmdList, output, OutputState, context->outputs[frameIndex - 1].Get(), OutputState);
 	else
-		Copy(cmdList, output, OutputState, realSource, realState);
+	{
+		const auto [source, sourceState] = realSource();
+		Copy(cmdList, output, OutputState, source, sourceState);
+	}
 	Spans::Mark(direct && frameIndex > 1 && result == InterpolateResult::Interpolated ?
 		"MFG later output (direct, UAV barrier)" : "copy of the generated frame to the output");
 

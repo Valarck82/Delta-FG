@@ -89,10 +89,12 @@ namespace Plugin
 		// the Debug tab's "Log queues" button. Not saved
 		std::atomic<int32_t> queueProbe = 0;
 
-		// Build 37: at 3X and up the game's next frame starts once XeFG's first generated frame of the pair is done
-		// instead of the last, so it runs on the graphics queue beside XeFG's later ones on OptiScaler's compute queue
-		// (Exports.cpp's QueueHooks, FrameGenerator::Releases). Ini key OverlapNext. Off, left out of the presets
-		std::atomic_bool overlapNext = false;
+		// Builds 37 and 38: the game's next frame starts before XeFG is done with the pair, so it runs on the graphics
+		// queue beside XeFG on OptiScaler's compute queue (Exports.cpp's QueueHooks, FrameGenerator::Releases).
+		// 0 off, 1 once the pair's first generated frame is done (build 37, 3X and up), 2 once the capture of the real
+		// frame is done (build 38, 2X too). Ini key Overlap (build 37's OverlapNext=true reads as 1). Off, left out of
+		// the presets
+		std::atomic<int32_t> overlap = 0;
 	};
 
 	inline Options options;

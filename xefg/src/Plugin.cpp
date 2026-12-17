@@ -64,9 +64,11 @@ namespace
 			// Build 35: 0 or 1
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_UNET_SIDE_HALF", setting, sizeof(setting)))
 				Plugin::options.unetSideHalf = setting[0] == '1';
-			// Build 37: 0 or 1
+			// Build 37: 0 or 1 (after the first generated frame). Build 38: DLSSG_TO_XEFG_OVERLAP 0, 1 or 2
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_OVERLAP_NEXT", setting, sizeof(setting)))
-				Plugin::options.overlapNext = setting[0] == '1';
+				Plugin::options.overlap = setting[0] == '1' ? 1 : 0;
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_OVERLAP", setting, sizeof(setting)))
+				Plugin::options.overlap = std::clamp(atoi(setting), 0, 2);
 			return true;
 		}();
 
@@ -313,17 +315,19 @@ namespace
 				Plugin::options.mfgCopies = enabled;
 				api->SetBool(self, "MfgCopies", enabled);
 			};
-		// Build 35: left out of Recommended and Maximum savings (the person, 17 dic), only Defaults turns it off
+		// Build 35: left out of the presets at first. Build 38: Recommended turns it on (the person, 17 dic: the side
+		// frames at 1/2 there instead of the whole U-Net at 1/2); Maximum savings has the whole U-Net at 1/2 already
 		const auto setSideHalf = [](bool enabled)
 			{
 				Plugin::options.unetSideHalf = enabled;
 				api->SetBool(self, "UNetSideHalf", enabled);
 			};
-		// Build 37: also left out of the presets, only Defaults turns it off
-		const auto setOverlap = [](bool enabled)
+		// Builds 37 and 38: left out of the presets, only Defaults turns it off
+		const auto setOverlap = [](int32_t mode)
 			{
-				Plugin::options.overlapNext = enabled;
-				api->SetBool(self, "OverlapNext", enabled);
+				Plugin::options.overlap = mode;
+				api->SetInt(self, "Overlap", mode);
+				api->SetBool(self, "OverlapNext", false); // build 37's key, now read only where Overlap isn't saved
 			};
 		if (api->Button("Apply recommended"))
 		{
@@ -337,9 +341,11 @@ namespace
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
+			setSideHalf(true);
 		}
-		api->ItemTooltip("Reuses at 1 of every 3 (staggered), U-Net resolution Full, Direct output, Optimize MFG copies\n"
-						 "and reduced MVs and depth. Balances speed and image quality. All speed-ups are off by default.");
+		api->ItemTooltip("Reuses at 1 of every 3 (staggered), U-Net resolution Full with the side frames at 1/2 (4X and up),\n"
+						 "Direct output, Optimize MFG copies and reduced MVs and depth. Balances speed and image quality.\n"
+						 "All speed-ups are off by default.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
 		// reuses of 1 of every 6 doubled characters in fast turns
@@ -376,7 +382,7 @@ namespace
 			api->SetBool(self, "HalfInputs", false);
 			setStagger(false);
 			setSideHalf(false);
-			setOverlap(false);
+			setOverlap(0);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -486,15 +492,20 @@ namespace
 						 "directly to compatible outputs on the Vulkan device. Falls back to normal copies.\n"
 						 "Takes effect at the next real frame. Off by default. No effect at 2x.");
 
-		bool overlap = Plugin::options.overlapNext;
-		if (api->Checkbox("Overlap XeFG with the next frame (3X and up)", &overlap))
+		const char* const overlapItems[] = { "Off", "After the 1st generated frame (3X+)", "After the capture (2X too)" };
+		int32_t overlap = std::clamp(Plugin::options.overlap.load(), 0, 2);
+		const bool overlapDisabled[] = { false, false, false };
+		if (api->Combo("Overlap XeFG with the next frame", &overlap, overlapItems, 3, overlapDisabled))
 			setOverlap(overlap);
-		api->ItemTooltip("The game starts its next frame as soon as the first generated frame of each pair is done,\n"
-						 "instead of waiting for all of them: the later generated frames run on the compute queue\n"
-						 "at the same time as the game's next frame. Same image.\n"
+		api->ItemTooltip("The game starts its next frame before XeFG is done with the generated frames, which then run\n"
+						 "on the compute queue at the same time as the game's next frame. Same image.\n"
+						 "After the 1st generated frame: the game waits for the first generated frame of each pair\n"
+						 "(nothing changes at 2X).\n"
+						 "After the capture: the game only waits for XeFG's copies of its frame, all of XeFG overlaps\n"
+						 "(2X too).\n"
 						 "Measure it with the frame rate (e.g. MangoHud), not with the GPU time above: XeFG's own\n"
 						 "time can go up while the frame rate goes up too. Watch the frame time graph for pacing.\n"
-						 "Only when OptiScaler runs frame generation on its own queue. No effect at 2X.\n"
+						 "Only when OptiScaler runs frame generation on its own queue.\n"
 						 "Takes effect at the next real frame. Off by default; the presets leave it as it is.");
 	}
 
@@ -573,7 +584,10 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.mfgCopies = api->GetBool(self, "MfgCopies", Plugin::options.mfgCopies);
 	Plugin::options.reuseStagger = api->GetBool(self, "ReuseStagger", Plugin::options.reuseStagger);
 	Plugin::options.unetSideHalf = api->GetBool(self, "UNetSideHalf", Plugin::options.unetSideHalf);
-	Plugin::options.overlapNext = api->GetBool(self, "OverlapNext", Plugin::options.overlapNext);
+	// Build 37 saved OverlapNext (on: after the first generated frame), build 38 Overlap (0 to 2)
+	if (api->GetBool(self, "OverlapNext", false))
+		Plugin::options.overlap = 1;
+	Plugin::options.overlap = std::clamp(api->GetInt(self, "Overlap", Plugin::options.overlap), 0, 2);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }

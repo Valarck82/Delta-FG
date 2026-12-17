@@ -362,7 +362,7 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_ReleaseFeature(NGXHandle* handle)
 // them (with the Vulkan queue and family vkd3d-proton gives each), the Vulkan device's queue families, and the Vulkan
 // queue a compute queue of our own would get.
 //
-// Build 37, the overlap (Plugin::Options::overlapNext). The probe showed (NTE, 3X) that OptiScaler runs the evaluations
+// Builds 37 and 38, the overlap (Plugin::Options::overlap). The probe showed (NTE, 3X) that OptiScaler runs the evaluations
 // on a compute queue of its own. At the end of each real frame the game's queue signals OptiScaler's fence A at N and
 // right after waits for its fence B at N; OptiScaler's queue waits for A at N, runs the pair's evaluations, signals B
 // at N and right after waits for A at N + 1. So the game's next frame starts only once every generated frame of the
@@ -370,7 +370,12 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_ReleaseFeature(NGXHandle* handle)
 // queue signals at N right after the pair's first evaluation, where the FrameGenerator says the later ones read only
 // the dll's copies (FrameGenerator::Releases): the game's next frame runs on the graphics queue beside the later
 // generated frames on the compute queue. Ours is also signaled wherever B is, on a queue or on the CPU: the game never
-// waits longer than it did, nor for a value nobody signals
+// waits longer than it did, nor for a value nobody signals.
+//
+// Build 38 (overlap 2): a pair's first evaluation records the capture of the real frame (the copies of the back buffer,
+// depth, motion vectors and HUDless, and the real output) into a command list of the dll's (BeginCapture), which
+// ExecuteCommandLists runs right before OptiScaler's list, followed by our fence at N: the game's next frame waits
+// only for the capture, all of XeFG runs beside it, at 2X too
 namespace QueueHooks
 {
 	using Execute = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
@@ -393,14 +398,35 @@ namespace QueueHooks
 	ComPtr<ID3D12DXVKInteropDevice> interop;
 	std::set<ID3D12CommandQueue*> described;
 
-	// OptiScaler's command lists XeFG recorded into (and ReShade's proxies of them): the last evaluation in each, and
-	// whether it released the pair
+	// OptiScaler's command lists XeFG recorded into (and ReShade's proxies of them): the last evaluation in each, from
+	// where on it released the pair, and (build 38, under the list vkd3d-proton's queue gets) the dll's capture list
+	// that runs right before it
 	struct Recorded
 	{
 		uint32_t index = 0;
-		bool releases = false;
+		FrameGenerator::Release release = FrameGenerator::Release::None;
+		ComPtr<ID3D12GraphicsCommandList> capture;
+		uint32_t slot = 0;
 	};
 	std::map<const void*, Recorded> recorded;
+
+	// Build 38: the dll's capture lists, in turn. A slot is recorded again once the capture fence says its last run
+	// is done (4 real frames later)
+	struct CaptureSlot
+	{
+		ComPtr<ID3D12CommandAllocator> allocator;
+		ComPtr<ID3D12GraphicsCommandList> list;
+		UINT64 done = 0; // the capture fence's value after its last run, 0 for none
+	};
+	constexpr uint32_t CaptureSlots = 4;
+	CaptureSlot captureSlots[CaptureSlots];
+	uint32_t nextCapture = 0;
+	ComPtr<ID3D12Fence> captureFence;
+	UINT64 captureCount = 0;
+	ID3D12Device* captureDevice = nullptr;
+	D3D12_COMMAND_LIST_TYPE captureType = D3D12_COMMAND_LIST_TYPE_DIRECT;
+	HANDLE captureEvent = nullptr;
+	bool captureFailed = false;
 
 	// The overlap
 	struct Op // a queue's last Signal or Wait, none after an Execute
@@ -420,7 +446,7 @@ namespace QueueHooks
 		UINT64 value = 0;      // the highest value it was signaled at
 	};
 	std::vector<Release> releases; // one for each B seen
-	uint32_t substituted = 0, released = 0, pairsUnmatched = 0;
+	uint32_t substituted = 0, released = 0, releasedAfterCapture = 0, pairsUnmatched = 0;
 
 	// The fences' Signal, hooked in the class of each B
 	struct FenceClass
@@ -586,17 +612,33 @@ namespace QueueHooks
 		if (inside)
 			return originalExecute(queue, count, lists);
 
-		ComPtr<ID3D12Fence> release;
-		UINT64 value = 0;
+		ComPtr<ID3D12Fence> release, doneFence;
+		UINT64 value = 0, done = 0;
+		bool afterCapture = false;
+		ComPtr<ID3D12GraphicsCommandList> capture;
+		UINT at = 0; // the evaluation list's position in lists, the capture runs right before it
 		{
 			std::scoped_lock guard(lock);
-			bool evaluation = false, releasing = false;
+			bool evaluation = false;
+			auto releasing = FrameGenerator::Release::None;
 			std::string marks;
 			for (UINT i = 0; i < count; i++)
 				if (const auto it = recorded.find(lists[i]); it != recorded.end())
 				{
 					evaluation = true;
-					releasing |= it->second.index == 1 && it->second.releases;
+					if (it->second.index == 1)
+					{
+						if (it->second.release != FrameGenerator::Release::None)
+							releasing = it->second.release;
+						if (it->second.capture && !capture && captureFence)
+						{
+							capture = std::move(it->second.capture);
+							at = i;
+							done = ++captureCount;
+							captureSlots[it->second.slot % CaptureSlots].done = done;
+							doneFence = captureFence;
+						}
+					}
 					if (active)
 						marks += std::format(" [list {} holds evaluation {}]", i, it->second.index);
 				}
@@ -612,21 +654,44 @@ namespace QueueHooks
 				fgQueue = queue;
 			lastOps[queue] = {};
 
-			// The pair's first evaluation, after which the later ones read only the dll's copies
-			if (releasing && fenceB && pairValue)
+			// Build 38 releases right after the capture where the evaluation list runs alone (other lists in the same
+			// call might read the game's resources), else after the lists like build 37: what comes after the capture
+			// reads only the dll's copies
+			if (releasing == FrameGenerator::Release::AfterCapture && !(capture && count == 1))
+				releasing = FrameGenerator::Release::AfterFirst;
+			if (releasing != FrameGenerator::Release::None && fenceB && pairValue)
 				if (auto r = Find(fenceB.Get()); r && pairValue > r->value)
 				{
 					r->value = pairValue;
 					release = r->ours;
 					value = pairValue;
-					if (released++ == 0)
+					afterCapture = releasing == FrameGenerator::Release::AfterCapture;
+					if (afterCapture && releasedAfterCapture++ == 0)
+						Log::Info("Overlap: the game's next frame may start after the capture of the real frame (pair {})",
+							value);
+					else if (!afterCapture && released++ == 0)
 						Log::Info("Overlap: the game's next frame may start after XeFG's first generated frame (pair {})",
 							value);
 				}
 		}
 
-		originalExecute(queue, count, lists);
-		if (release)
+		if (capture)
+		{
+			ID3D12CommandList* const captureList[] = { capture.Get() };
+			inside = true;
+			if (at > 0)
+				originalExecute(queue, at, lists);
+			originalExecute(queue, 1, captureList);
+			originalSignal(queue, doneFence.Get(), done);
+			if (release && afterCapture)
+				originalSignal(queue, release.Get(), value);
+			inside = false;
+			originalExecute(queue, count - at, lists + at);
+		}
+		else
+			originalExecute(queue, count, lists);
+
+		if (release && !afterCapture)
 		{
 			inside = true;
 			originalSignal(queue, release.Get(), value);
@@ -678,7 +743,7 @@ namespace QueueHooks
 				if (fenceA && fence == fenceA.Get())
 					pairValue = value;
 			}
-			else if (Plugin::options.overlapNext && fenceB && fence == fenceB.Get() && last.signal &&
+			else if (Plugin::options.overlap > 0 && fenceB && fence == fenceB.Get() && last.signal &&
 				last.fence == fenceA.Get() && last.value == value)
 			{
 				if (auto release = Find(fence))
@@ -779,7 +844,7 @@ namespace QueueHooks
 		if (index <= 1)
 		{
 			const int32_t asked = Plugin::options.queueProbe.exchange(0);
-			if (asked > 0 || Plugin::options.overlapNext)
+			if (asked > 0 || Plugin::options.overlap > 0)
 				Install(device);
 
 			std::scoped_lock guard(lock);
@@ -800,7 +865,7 @@ namespace QueueHooks
 			}
 
 			// Once, where OptiScaler doesn't evaluate on a queue of its own behind the fences above
-			if (Plugin::options.overlapNext && installed && count > 1 && !fenceB && pairsUnmatched++ == 60)
+			if (Plugin::options.overlap > 0 && installed && !fenceB && pairsUnmatched++ == 60)
 				Log::Warn("Overlap: OptiScaler's frame generation fences weren't found, the option does nothing here");
 		}
 		if (!installed)
@@ -810,8 +875,8 @@ namespace QueueHooks
 		std::scoped_lock guard(lock);
 		if (recorded.size() > 64)
 			recorded.clear();
-		recorded[list] = { index, false };
-		recorded[unwrapped.Get()] = { index, false };
+		recorded[list] = Recorded{ index };
+		recorded[unwrapped.Get()] = Recorded{ index };
 		if (active && lines < MaxLines)
 		{
 			lines++;
@@ -821,8 +886,80 @@ namespace QueueHooks
 		}
 	}
 
-	// After each evaluation, whichever way it ended: whether a pair's first one released the game's next frame
-	void OnEvaluated(ID3D12GraphicsCommandList* list, uint32_t index, bool releases)
+	// Build 38, before a pair's first evaluation: one of the dll's capture lists, reset, of the type of OptiScaler's
+	// list, once the hooks know OptiScaler's queue and fences. None where it can't be had (the evaluation then
+	// records its capture into OptiScaler's list as before)
+	ID3D12GraphicsCommandList* BeginCapture(ID3D12Device* device, D3D12_COMMAND_LIST_TYPE type, uint32_t& slot)
+	{
+		if (Plugin::options.overlap != 2 || !installed || captureFailed)
+			return nullptr;
+		UINT64 wait = 0;
+		ComPtr<ID3D12Fence> fence;
+		{
+			// Under the lock: the hooks read the fence and the slots
+			std::scoped_lock guard(lock);
+			if (!fgQueue || !fenceB)
+				return nullptr;
+			if (captureDevice != device || captureType != type)
+			{
+				// Captures still waiting in recorded are dropped, their lists go with the old slots
+				for (auto& [key, entry] : recorded)
+					entry.capture.Reset();
+				for (auto& captureSlot : captureSlots)
+					captureSlot = {};
+				captureFence.Reset();
+				captureDevice = nullptr;
+
+				bool created = SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&captureFence)));
+				if (created && !captureEvent)
+					captureEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+				for (auto& captureSlot : captureSlots)
+					created = created && captureEvent &&
+						SUCCEEDED(device->CreateCommandAllocator(type, IID_PPV_ARGS(&captureSlot.allocator))) &&
+						SUCCEEDED(device->CreateCommandList(0, type, captureSlot.allocator.Get(), nullptr,
+							IID_PPV_ARGS(&captureSlot.list))) &&
+						SUCCEEDED(captureSlot.list->Close());
+				if (!created)
+				{
+					captureFailed = true;
+					captureFence.Reset();
+					Log::Warn("Overlap: no command lists of our own for the capture, the game waits for the first "
+						"generated frame instead");
+					return nullptr;
+				}
+				captureDevice = device;
+				captureType = type;
+				Log::Info("Overlap: the capture of each real frame runs in a command list of its own");
+			}
+			wait = captureSlots[nextCapture].done;
+			fence = captureFence;
+		}
+
+		auto& captureSlot = captureSlots[nextCapture];
+		if (wait && fence->GetCompletedValue() < wait)
+		{
+			fence->SetEventOnCompletion(wait, captureEvent);
+			WaitForSingleObject(captureEvent, 100);
+			if (fence->GetCompletedValue() < wait)
+			{
+				static bool warned = false;
+				if (!std::exchange(warned, true))
+					Log::Warn("Overlap: a capture list of 4 real frames ago is still running, this frame captures as "
+						"before");
+				return nullptr;
+			}
+		}
+		if (FAILED(captureSlot.allocator->Reset()) || FAILED(captureSlot.list->Reset(captureSlot.allocator.Get(), nullptr)))
+			return nullptr;
+		slot = nextCapture;
+		nextCapture = (nextCapture + 1) % CaptureSlots;
+		return captureSlot.list.Get();
+	}
+
+	// After each evaluation, whichever way it ended: from where on a pair's first one released the game's next frame,
+	// and the capture list it recorded into (closed), which then runs right before OptiScaler's list
+	void OnEvaluated(ID3D12GraphicsCommandList* list, uint32_t index, FrameGenerator::Release release,
+		ID3D12GraphicsCommandList* capture, uint32_t slot)
 	{
 		if (!installed || index > 1)
 			return;
@@ -830,7 +967,14 @@ namespace QueueHooks
 		std::scoped_lock guard(lock);
 		for (const void* key : { static_cast<const void*>(list), static_cast<const void*>(unwrapped.Get()) })
 			if (const auto it = recorded.find(key); it != recorded.end())
-				it->second.releases = releases;
+				it->second.release = release;
+		if (capture)
+		{
+			auto& entry = recorded[unwrapped.Get()];
+			entry.index = index;
+			entry.capture = capture;
+			entry.slot = slot;
+		}
 	}
 } // namespace QueueHooks
 
@@ -844,16 +988,34 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* 
 
 	// The handle is ours, const only in NGX's signature
 	auto feature = const_cast<FeatureHandle*>(static_cast<const FeatureHandle*>(handle));
-	QueueHooks::OnEvaluate(cmdList, feature->device.Get(), *params); // builds 36 and 37
+	QueueHooks::OnEvaluate(cmdList, feature->device.Get(), *params); // builds 36 to 38
+	const uint32_t index = params->GetOr<uint32_t>("DLSSG.MultiFrameIndex", 1);
 
-	// Build 37: whether the evaluation released the game's next frame, read once it is recorded, whichever way out
+	// Build 38: a pair's first evaluation records the capture of the real frame into a command list of the dll's,
+	// which the hooks run right before OptiScaler's, so that the game's next frame can start after it
+	uint32_t captureSlot = 0;
+	ID3D12GraphicsCommandList* const capture = index <= 1 ?
+		QueueHooks::BeginCapture(feature->device.Get(), cmdList->GetType(), captureSlot) : nullptr;
+
+	// Builds 37 and 38: from where on the evaluation released the game's next frame, read once it is recorded, and the
+	// capture list closed, whichever way out
 	struct Evaluated
 	{
 		ID3D12GraphicsCommandList* list;
 		const FeatureHandle* feature;
 		uint32_t index;
-		~Evaluated() { QueueHooks::OnEvaluated(list, index, feature->generator && feature->generator->Releases()); }
-	} evaluated{ cmdList, feature, params->GetOr<uint32_t>("DLSSG.MultiFrameIndex", 1) };
+		ID3D12GraphicsCommandList* capture;
+		uint32_t slot;
+		bool captureUsed = false;
+		~Evaluated()
+		{
+			const bool closed = capture && SUCCEEDED(capture->Close());
+			auto release = feature->generator ? feature->generator->Releases() : FrameGenerator::Release::None;
+			if (release == FrameGenerator::Release::AfterCapture && !(closed && captureUsed))
+				release = FrameGenerator::Release::None;
+			QueueHooks::OnEvaluated(list, index, release, closed && captureUsed ? capture : nullptr, slot);
+		}
+	} evaluated{ cmdList, feature, index, capture, captureSlot };
 
 	// A feature moves between vkd3d-proton's D3D12 and its Vulkan device with a new generator at the next pair's
 	// first frame: for the tab's switch, and when the Vulkan device's matrices turn out not to be the kernels'
@@ -867,7 +1029,10 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* 
 	}
 
 	if (!feature->onVulkan)
-		return feature->generator->Evaluate(cmdList, *params);
+	{
+		evaluated.captureUsed = capture != nullptr;
+		return feature->generator->Evaluate(cmdList, *params, capture);
+	}
 
 	// vkd3d-proton hands out the Vulkan command buffer its list records into, and takes its own state for lost
 	if (!vulkanDevice)
@@ -886,15 +1051,26 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* 
 		feature->generator = std::make_shared<FrameGenerator>(feature->device.Get());
 		feature->interop.Reset();
 		feature->onVulkan = false;
-		return feature->generator->Evaluate(cmdList, *params);
+		evaluated.captureUsed = capture != nullptr;
+		return feature->generator->Evaluate(cmdList, *params, capture);
 	}
+
+	// Build 38: the capture list's command buffer is wrapped first, so that OptiScaler's is the one XeFG's own lists
+	// record into (D3D12OnVk's current). The FrameGenerator gives the capture's borrowed images back at its end
+	VkCommandBuffer captureBuffer = VK_NULL_HANDLE;
+	ComPtr<ID3D12GraphicsCommandList> wrappedCapture;
+	if (capture && SUCCEEDED(feature->interop->BeginVkCommandBufferInterop(capture, &captureBuffer)) && captureBuffer)
+		wrappedCapture.Attach(D3D12OnVk::WrapCommandBuffer(vulkanDevice.Get(), captureBuffer));
 
 	ComPtr<ID3D12GraphicsCommandList> wrapped;
 	wrapped.Attach(D3D12OnVk::WrapCommandBuffer(vulkanDevice.Get(), commandBuffer));
 
 	Vkd3dParameters vkd3dParams(*params, vulkanDevice.Get(), feature->interop.Get());
-	const NGXResult result = feature->generator->Evaluate(wrapped.Get(), vkd3dParams);
+	evaluated.captureUsed = wrappedCapture != nullptr;
+	const NGXResult result = feature->generator->Evaluate(wrapped.Get(), vkd3dParams, wrappedCapture.Get());
 	D3D12OnVk::RestoreLayouts(wrapped.Get());
+	if (captureBuffer)
+		feature->interop->EndVkCommandBufferInterop(capture);
 	feature->interop->EndVkCommandBufferInterop(vkd3dList.Get());
 	return result;
 }

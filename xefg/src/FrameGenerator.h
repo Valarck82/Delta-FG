@@ -21,12 +21,21 @@ public:
 	explicit FrameGenerator(ID3D12Device* device) : device(device) {}
 
 	// Called once per generated frame, DLSSG.MultiFrameIndex 1 starts a new real frame
-	NGXResult Evaluate(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params);
+	// Build 38: with captureList (a command list of the dll's that runs right before cmdList) a pair's first evaluation
+	// records the capture of the real frame there, and everything after it reads only the dll's copies
+	NGXResult Evaluate(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params,
+		ID3D12GraphicsCommandList* captureList = nullptr);
 
-	// Build 37: the pair's later evaluations read no resource of the game, only the dll's copies (OverlapNext), so the
-	// game's next frame may start once the first one's command list is done (Exports.cpp's QueueHooks). Valid after
-	// the first evaluation of a pair until the next one
-	bool Releases() const { return releasesPair; }
+	// Builds 37 and 38 (Plugin::Options::overlap): from where on the pair's evaluations read no resource of the game,
+	// only the dll's copies, so that the game's next frame may start (Exports.cpp's QueueHooks): after the first
+	// evaluation's command list, or after the capture list. Valid after the first evaluation of a pair until the next
+	enum class Release
+	{
+		None,
+		AfterFirst,
+		AfterCapture,
+	};
+	Release Releases() const { return release; }
 
 private:
 	// What the context was created for, it's recreated when any of it changes
@@ -135,5 +144,5 @@ private:
 	HalfPass scaledPass; // Delta FG: the 80 % one
 	GpuTimer timer;
 	bool createFailed = false; // retried when the settings change
-	bool releasesPair = false; // build 37, fixed at a pair's first evaluation
+	Release release = Release::None; // builds 37 and 38, fixed at a pair's first evaluation
 };
