@@ -35,7 +35,6 @@ La persona escribe en español: contéstale en español.
   - `diff-vs-upstream`: el diff completo frente a upstream, para revisar.
 - Para compilar en local: Windows + Visual Studio 2022, clonar upstream en `cd12f3a` con `--recursive`, `git -C third_party/dxil-spirv submodule update --init third_party/spirv-headers subprojects/dxbc-spirv`, copiar `xefg/src/*` a `src/` y `msbuild dlssg-to-xefg.sln -p:Configuration=Release -p:Platform=x64`.
 - `xefg/kernels/` (Delta FG, build 16): `DeltaUNetDown.comp` y `DeltaUNetUpscale.comp` (GLSL propios) y `build_unet_scale.py`, que genera `xefg/src/DeltaUNetScale.h` (SPIR-V ya compilado, no se edita a mano). Para regenerarlo: `python3 xefg/kernels/build_unet_scale.py <upstream cd12f3a>/src/shaders <glslang 16+>` (también usa `spirv-opt`). glslang 15 no vale (le falta `GL_EXT_integer_dot_product`). Compila además el `PortUNetConvDot.comp` de upstream con otros defines para las capas 0 y 11.
-- `xefg/kernels/DeltaCompose.comp` (build 18): la composición final de XeFG (6108B) propia. `python3 xefg/kernels/build_compose.py <glslang 16+>` genera `xefg/src/DeltaCompose.h` (también usa `spirv-opt`). El workflow no regenera ninguno de los dos headers: súbelos generados.
 - `xefg/LEEME.md` es la guía para la persona (opciones del menú y resultados). Actualízala cuando añadas o quites opciones.
 
 ## 5. Mapa del código (lo que hemos añadido)
@@ -53,13 +52,12 @@ La persona escribe en español: contéstale en español.
 - `RecordRefine()`: convoluciones 2–7 de la red fina 1 de cada N; entrada, primera conv y cabeza siempre.
 - `RecordUNet()`: capas 2 a 6 de la U-Net una vez cada N evaluaciones de cada posición. Las demás evaluaciones reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
 - `RecordUNet()`, resolución reducida (build 16, opción "U-Net resolution"): con 3/4 o 1/2 toda la U-Net va a `W x H` reducidos (pares). `DeltaUNetDown` pasa la textura de entrada de XeFG a `part.reduced[0]` (como la lee la capa 0: cada dword + 0x80808080, halo 0x80808080) y `part.reduced[1]` (skip de la capa 11, tal cual). Las capas 0 y 11 usan `DeltaUNetScaleLayers` (los mismos kernels de upstream con `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0`, misma configuración de grupos). `DeltaUNetUpscale` interpola bilinealmente `part.reduced[2]` a la textura de salida de XeFG, que 6108B lee igual que siempre. Solo en la ruta de productos punto SPIR-V. La clave de reuso lleva el tamaño reducido, así que cambiar la opción fuerza una ejecución completa.
-- `Compose()` (build 18, opción "Own composition", apagada por defecto): cuando XeFG despacha 6108B (`Layer::Compose`, 6108 bytes, hash `0x1213971ea7ad8726`) en la ruta de productos punto SPIR-V, se graba `DeltaCompose` en su lugar con los descriptores y las 18 constantes de XeFG (más `skip`) y el mismo número de grupos, y se restaura el estado de XeFG. Pesos, escalas y sesgos de las convs 1x1 (t5–t7 de 6108B) se copian una vez por dispositivo a `port.composeWeights` / `composeParams` con `PortRepackUNetParams` (KIND 17). Root signature creada en tiempo de ejecución (`CreateComposeKernel`: 19 constantes, UAV u1/u2, 11 tablas). Si el kernel no se crea, `composeFailed` y vuelve el 6108B de XeFG (el port sigue). `ownCompose`: 0 = XeFG, 1 = propio leyendo todas las fuentes (misma imagen), 2 = propio sin leer las fuentes con peso < 1/4096 en su mezcla (la casilla usa 2).
 - Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
 - `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
 
 **`Plugin.cpp / Plugin.h`**
 - `Plugin::Options`: `deepReuse`, `coarseReuse`, `refineReuse`, `reuseMotion`, `directOutput`, `profile`, `dumpShaders`, `unetScale` (atómicos, se leen en caliente).
-- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`, `UNetScale`, `OwnCompose`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
+- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`, `UNetScale`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
 
 ## 6. Estado y mediciones
 
@@ -81,7 +79,9 @@ La persona escribe en español: contéstale en español.
 | 18 | 3aea5b7 + 60c116a (run 49972263589) | Pendiente 7: **Own composition** (6108B propio, casilla apagada por defecto, no está en "Apply recommended" hasta probarla). Incluye la 17 (menú). "Camera turn protection" pasa a llamarse **"Anti-ghosting on camera turns"** con una explicación sencilla (pedido de la persona; la clave del ini sigue siendo `ReuseMotion`) | — |
 | 19 | 8f75be9 (run 49974594885) | Own composition corregida: en la 18 cada fuente se leía dentro de su rama de mezcla y esperaba a la anterior (lecturas en serie, +0.05 ms en NTE 4x según la persona; el kernel sí corrió y la imagen estaba bien). Ahora se lanzan todas las lecturas necesarias juntas y luego se mezcla con selects, sin ramas; la textura de la U-Net se lee antes de la barrera. Sección nueva **Debug** debajo de *Speed-ups* con "Debug lines" (sacada de *Settings*), "Per-dispatch profile (log)" y "Dump XeFG shaders" (`DrawDebug()`; nada se guarda). Pedido de la persona: en la vista normal solo lo que da rendimiento | — |
 
-- La siguiente build libre es la **20**.
+| 20 | (Claude, sin entregar: va con la siguiente mejora) | Quita "Own composition" (pendiente 7 descartado) | — |
+
+- La siguiente build libre es la **20** (ya lleva lo de arriba).
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -129,6 +129,10 @@ Robin confirmó en la build 13 que elegir una capa inicial mayor que 2 sube el c
 
 Comparación con el código anterior de `cd43636` en un banco C++ de dependencias. Se ejecutó la lógica de selección y reuso, representando cada salida por su capa y sus entradas, con las cuatro posiciones iniciales del selector antiguo, 2x/3x/4x, N de 1 a 6, reinicios, cambios de frecuencia, resolución, tiempo de interpolación y giro. Coincidieron la salida y la historia de las 8.888 evaluaciones (4.276 completas y 4.612 con reuso). La comprobación rechazó una conexión de prueba de 2 a 7. Esto comprueba dependencias, quedan pendientes los píxeles y los tiempos GPU de la build en el juego. Se mantienen las salidas de XeFG, la capa final y `6108B` sin cambios.
 
+### Lección de las builds 18–19 (composición propia)
+
+6108B y 42068B están limitados por el ancho de banda de memoria (6108B mueve ~32 B por píxel a ~260 GB/s; 42068B ~160 MB por evaluación en ~600 µs, cerca del pico de ~320 GB/s del 6700M). Hacer su cálculo más barato no gana nada: solo cuenta leer o escribir menos bytes. Saltar fuentes por peso casi nunca se aplica en escena quieta. Además, en un kernel así hay que lanzar todas las lecturas a la vez; si dependen de un cálculo previo (los pesos), se pierde latencia. Para comparar un dispatch, usa su línea del perfil en el mismo sitio con la opción encendida y apagada; 4004B y 42068B cambian mucho con la escena (117 frente a 220 µs, 610 frente a 700).
+
 ### Lección de la build 15 (fusión de la capa 11 con 6108B)
 
 - Meter la composición en el epílogo de la conv de la U-Net costó ~1.85 ms más por frame generado en vez de ahorrar ~0.1. Causa probable: la conv de 1440p tiene pocos hilos (cada uno hace 4 texels = 16 píxeles) y escribe y lee píxeles separados 8 posiciones dentro de cada instrucción. Las escrituras a la salida quedan dispersas (líneas de caché a medio llenar, con la salida probablemente comprimida) y las lecturas de las 6 imágenes no aprovechan la caché, mientras que 6108B lee y escribe bloques contiguos de 8x8 con 64 hilos por grupo.
@@ -171,7 +175,7 @@ Se amplió además el banco de dependencias de la build 14 a cinco posiciones. C
 | 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | Hecho en build 16, pendiente de prueba en el juego (calidad frente a Full y a Michau, ms en 2x y 4x) |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
-| 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | Build 18: +0.05 ms (lecturas en serie). Corregida en build 19. Pendiente de prueba: imagen igual a la de XeFG y µs de "port composition (own)" frente a "XeFG Compose (6108B)" en el perfil |
+| 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | **Descartado** (builds 18–19, código en 8f75be9): en el mismo sitio de NTE 4x, 485 µs frente a 462 del 6108B de Intel. 6108B está limitado por el ancho de banda (~32 B por píxel, ~80 % del pico del 6700M), el cálculo más barato no cuenta y los pesos casi nunca se saturan, así que no se ahorran lecturas. Quitado. Ver §7 |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 

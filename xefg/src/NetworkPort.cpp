@@ -39,7 +39,6 @@
 #include "shaders/XeFGSplatPadded.h"
 // Delta FG
 #include "DeltaUNetScale.h"
-#include "DeltaCompose.h"
 
 #include <Windows.h>
 #include <wrl/client.h>
@@ -98,7 +97,6 @@ namespace
 		UNet9,       // 35852
 		UNet10,      // 28764
 		FlowUp,      // 3892, not ported: replaced by XeFGFlowUp.hlsl, which scales the flows
-		Compose,     // 6108, XeFG's final composition: Delta FG's own (DeltaCompose.comp) when the tab asks for it
 	};
 
 	struct Known
@@ -140,7 +138,6 @@ namespace
 		{ 35852, 0x1f9af5ebb3b64e33, Layer::UNet9, 0 },
 		{ 28764, 0xb162cac2c4a02dad, Layer::UNet10, 0 },
 		{ 3892, 0x0b7ec63a601e6fc4, Layer::FlowUp, 0 },
-		{ 6108, 0x1213971ea7ad8726, Layer::Compose, 0 },
 	};
 
 	// Where XeFG's root signature puts a register: root parameter and descriptor offset in its table
@@ -205,7 +202,7 @@ namespace
 	constexpr const char* PartNames[Parts] = { "coarse flow net", "refinement flow net", "fusion U-Net" };
 	constexpr const char* LayerNames[] = { "CoarseIn", "CoarseDown", "CoarseConv", "CoarseHead", "RefineIn", "RefineDown",
 		"RefineConv", "RefineHead", "UNet0", "UNet1", "UNet2", "UNet3", "UNet4", "UNet5", "UNet6", "UNet7", "UNet8", "UNet9",
-		"UNet10", "FlowUp", "Compose (6108B)" };
+		"UNet10", "FlowUp" };
 
 	// Every compute pipeline XeFG created, by blob size and hash: what a part that didn't match should have found
 	struct Seen
@@ -608,10 +605,6 @@ namespace
 		uint32_t dotTable = 0;                    // PortDotConvs' for the device's subgroup size: 0 for 32, 1 for 64
 		bool dxilDots = false;                    // the dot product kernels are DXIL (PortDotDxil.h), not SPIR-V
 		Part coarse, refine, unet;
-		// Delta FG: the own composition's 1x1 conv weights (80 dwords) and scales then biases (40 floats), XeFG's
-		// repacked once per device (Compose)
-		ComPtr<ID3D12Resource> composeWeights, composeParams;
-		bool composeRepacked = false;
 		std::vector<ComPtr<ID3D12Resource>> retired; // tensors of other sizes, maybe still in flight
 		bool failed = false;
 	};
@@ -668,59 +661,9 @@ namespace
 	// Set while this thread creates one of the port's own pipelines, which OnPipeline then leaves alone
 	thread_local bool creatingKernel = false;
 
-	// Delta FG: the own composition's root signature (DeltaCompose.comp, binding N is root parameter N): XeFG's 18 root
-	// constants and the skip flag, its weights and its scales and biases (UAVs u1, u2), then one table per resource of
-	// 6108B's (t0 .. t4, t8 .. t12 as t0 .. t9, u0)
-	constexpr UINT ComposeTables = 11;
-
-	bool CreateComposeKernel(const Job& job, Kernel& kernel)
-	{
-		D3D12_DESCRIPTOR_RANGE1 ranges[ComposeTables]{};
-		D3D12_ROOT_PARAMETER1 params[3 + ComposeTables]{};
-		params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-		params[0].Constants = { 0, 0, 18 + 1 };
-		for (UINT i = 1; i < 3; i++)
-		{
-			params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
-			params[i].Descriptor = { i, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE };
-		}
-		for (UINT i = 0; i < ComposeTables; i++)
-		{
-			const bool uav = i + 1 == ComposeTables;
-			ranges[i] = { uav ? D3D12_DESCRIPTOR_RANGE_TYPE_UAV : D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, uav ? 0u : i, 0,
-				D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE, 0 };
-			params[3 + i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-			params[3 + i].DescriptorTable = { 1, &ranges[i] };
-		}
-
-		D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{ D3D_ROOT_SIGNATURE_VERSION_1_1 };
-		desc.Desc_1_1 = { UINT(std::size(params)), params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE };
-		ComPtr<ID3DBlob> blob, error;
-		if (FAILED(D3D12SerializeVersionedRootSignature(&desc, &blob, &error)))
-		{
-			Log::Error("Network port: the own composition's root signature can't be made: {}",
-				error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
-			return false;
-		}
-		if (FAILED(job.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
-			IID_PPV_ARGS(&kernel.rootSignature))))
-			return false;
-
-		D3D12_COMPUTE_PIPELINE_STATE_DESC pso{ kernel.rootSignature.Get(), { job.blob.data, job.blob.size } };
-		creatingKernel = true;
-		const HRESULT result = job.device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&kernel.pso));
-		creatingKernel = false;
-		return SUCCEEDED(result);
-	}
-
-	// Set when the own composition's kernel couldn't be created: XeFG's 6108B runs for good
-	std::atomic_bool composeFailed = false;
-
 	bool CreateKernel(const Job& job, Kernel& kernel)
 	{
 		const auto [data, size] = job.blob;
-		if (data == DeltaCompose)
-			return CreateComposeKernel(job, kernel);
 		// DXIL carries its root signature, the SPIR-V kernels' are apart
 		Blob rootSignature = job.blob;
 		const auto find = [&](std::span<const PortCoopKernel> kernels)
@@ -781,16 +724,12 @@ namespace
 				{
 					if (ok)
 						port.kernels[job.blob.data] = std::move(kernel);
-					else if (job.blob.data == DeltaCompose)
-						composeFailed = true;
 					else
 						port.failed = true;
 				}
 			}
 
-			if (!ok && !stale && job.blob.data == DeltaCompose)
-				Log::Error("Network port: creating the own composition failed, XeFG's 6108B runs");
-			else if (!ok && !stale)
+			if (!ok && !stale)
 				Log::Error("Network port: creating a kernel failed, XeFG's shaders run");
 
 			// Nothing of the job's device is held once the worker is idle (Release waits for that)
@@ -2078,79 +2017,6 @@ namespace
 			setPipelineState(list, pso);
 	}
 
-	// Delta FG: XeFG's final composition (6108B, its dispatch of x x y x z groups of 8 x 8 pixels) on the own kernel
-	// (DeltaCompose.comp): the same math with packed int8 dot products and the 1x1 convs' weights in shared memory and,
-	// with skip, the sources whose blend weight can't change the pixel left unread. 6108B's descriptors and root
-	// constants as XeFG set them, its output where XeFG writes it. Nothing is kept between evaluations but the repacked
-	// weights. False: nothing recorded, XeFG's 6108B runs
-	bool Compose(ID3D12GraphicsCommandList* list, Recording& r, UINT x, UINT y, UINT z, bool skip)
-	{
-		if (r.path != Path::DotProduct || composeFailed)
-			return false;
-		const Capture c{ r.shader, r.rootSignature, r.pso, r.args, { x, y, z } };
-		const auto* k = Constants(c);
-		if (!k || k->size() < 18)
-			return false;
-		// 6108B's t0 .. t4 and t8 .. t12 (the U-Net's output, the warps, the UI and the other sources), u0 its output
-		D3D12_GPU_DESCRIPTOR_HANDLE tables[ComposeTables];
-		for (UINT i = 0; i < ComposeTables; i++)
-		{
-			tables[i] = i + 1 == ComposeTables ? Descriptor(c, Uav, 0) : Descriptor(c, Srv, i < 5 ? i : i + 3);
-			if (!tables[i].ptr)
-				return false;
-		}
-		// and t5 .. t7, the 1x1 convs' weights, scales and biases
-		const auto weights = Descriptor(c, Srv, 5), scales = Descriptor(c, Srv, 6), biases = Descriptor(c, Srv, 7);
-		if (!weights.ptr || !scales.ptr || !biases.ptr)
-			return false;
-
-		std::scoped_lock guard(lock);
-		ComPtr<ID3D12Device> device;
-		if (FAILED(list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()) || port.dxilDots ||
-			!Ready(device.Get(), { B(DeltaCompose), B(PortRepackUNetParams) }))
-			return false;
-
-		Profile::Part profilePart("composition (own)");
-		if (!port.composeRepacked)
-		{
-			if (!port.composeWeights)
-				port.composeWeights = CreateBuffer(80 * 4);
-			if (!port.composeParams)
-				port.composeParams = CreateBuffer(40 * 4);
-			if (!port.composeWeights || !port.composeParams)
-			{
-				composeFailed = true;
-				Log::Error("Network port: creating the own composition's buffers failed, XeFG's 6108B runs");
-				return false;
-			}
-			// KIND 17 copies dword i of its first buffer below cout, dword i - cout of its second from there on:
-			// the 80 weight dwords as they are; the 20 scales, then the 20 biases
-			Repack(list, K(PortRepackUNetParams), port.composeWeights.Get(), 80, 80, 0, 0, weights);
-			Repack(list, K(PortRepackUNetParams), port.composeParams.Get(), 40, 20, 0, 0, scales, biases);
-			UavBarrier(list);
-			port.composeRepacked = true;
-		}
-
-		uint32_t constants[18 + 1];
-		std::copy_n(k->data(), 18, constants);
-		constants[18] = skip ? 1 : 0;
-		Use(list, K(DeltaCompose));
-		setConstants(list, 0, 18 + 1, constants, 0);
-		setUav(list, 1, port.composeWeights->GetGPUVirtualAddress());
-		setUav(list, 2, port.composeParams->GetGPUVirtualAddress());
-		for (UINT i = 0; i < ComposeTables; i++)
-			setTable(list, 3 + i, tables[i]);
-		dispatch(list, x, y, z);
-		UavBarrier(list);
-		Apply(list, r.rootSignature, r.pso, r.args);
-
-		static bool logged[2] = {};
-		if (!std::exchange(logged[skip], true))
-			Log::Info("Network port: XeFG's composition (6108B) runs on the own kernel{}",
-				skip ? ", sources that can't change a pixel unread" : ", every source read");
-		return true;
-	}
-
 	// XeFG's own dispatches as captured, when the port can't take them
 	void Replay(Recording& r)
 	{
@@ -2497,19 +2363,9 @@ namespace
 			return dispatch(list, x, y, z);
 
 		// A dispatch that isn't of the part being captured: the part is incomplete and must run before it
-		const bool compose = r->shader && r->shader->layer == Layer::Compose;
 		if (!r->captured.empty() &&
-			(!r->shader || compose || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
+			(!r->shader || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
 			Fail(*r, PartOf(r->captured.front().shader->layer));
-
-		// Delta FG: XeFG's composition, on the own kernel when the tab asks for it (1: every source read, 2: skip)
-		if (compose)
-		{
-			const int32_t own = Plugin::options.ownCompose;
-			if (own > 0 && Compose(list, *r, x, y, z, own > 1))
-				return;
-			return dispatch(list, x, y, z);
-		}
 
 		if (!r->shader || r->shader->layer == Layer::FlowUp || partOff[PartOf(r->shader->layer)] ||
 			!Ports(r->path, PartOf(r->shader->layer)))
