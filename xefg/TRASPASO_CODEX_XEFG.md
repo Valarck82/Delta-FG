@@ -4,6 +4,8 @@ Escrito por Claude el 17 dic 2026. Codex y Claude trabajan en **la misma rama**,
 
 La persona escribe en español: contéstale en español.
 
+> **17 dic 15:07 (la persona): Codex no tiene tokens hasta la semana que viene; la 33 y sus pendientes pasan a Claude.** Estado: 17 (Direct output en todo MFG) ya lo cubre la 31 con Direct output + Optimize MFG copies; 14 (lecturas de los shaders pesados) sin margen (42068B y DCC no ahorraron); 16 (luma de 7296B en la lectura única de la 31): Claude estudia 7296B y solo construye si sale idéntico (máximo ~0,08 ms por frame real). Build 32 de Claude entregada (run 50133934872, artefacto 17154350922).
+
 > **Build 31 · Revisada por Claude (17 dic): OK para entregar** (CI run 50128528519 verde, artefacto 17151922643). Con la opción apagada, y en 2x con ella encendida, el camino es el de la 30. Detalle y dos avisos en §7, "Revisión de Claude de la 31". La 32 es de Claude (DeltaUNetDown más rápido); siguiente libre: 33.
 
 > **Reparto actualizado el 17 dic.** Robin encargó a Codex la DCC de los pendientes 10 y 11. Resultado en la build 27 y §7. Quedan aplazadas las copias MFG (1 y 6) y las demás tareas que Claude encargó a Codex. Se mantienen las mediciones del 12 en Debug.
