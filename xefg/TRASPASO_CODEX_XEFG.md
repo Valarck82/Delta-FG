@@ -108,7 +108,7 @@ Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs
 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
-| 1 | Copias de captura | libre | — |
+| 1 | Copias de captura | Codex | Análisis y propuesta antes de programar |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | libre | — |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
