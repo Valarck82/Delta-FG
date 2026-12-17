@@ -78,7 +78,7 @@ La persona escribe en español: contéstale en español.
 | 17 | 60a300d, d0cc00e, a167753, 54ea48a (Claude, no se entregó sola: va en la 18) | Sección del menú renombrada a "Speed-ups" (sin "Delta FG"), aviso amarillo "Possible image quality loss, use at your own risk", botones "Apply recommended" (reusos 3, U-Net 3/4) y "Defaults (original)", y "(recommended)" en esos valores. "Direct output" pasa de desplegable a casilla on/off (on = modo 2) y **apagada por defecto** | — |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
-| 18 | (Claude, ver run del commit "Build 18") | Pendiente 7: **Own composition** (6108B propio, casilla apagada por defecto, no está en "Apply recommended" hasta probarla). Incluye la 17 (menú) | — |
+| 18 | (Claude, ver run del commit "Build 18") | Pendiente 7: **Own composition** (6108B propio, casilla apagada por defecto, no está en "Apply recommended" hasta probarla). Incluye la 17 (menú). "Camera turn protection" pasa a llamarse **"Anti-ghosting on camera turns"** con una explicación sencilla (pedido de la persona; la clave del ini sigue siendo `ReuseMotion`) | — |
 
 - La siguiente build libre es la **19**.
 

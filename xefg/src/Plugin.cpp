@@ -362,14 +362,19 @@ namespace
 			"head every time. Check the edges of fast moving things.");
 
 		float motion = Plugin::options.reuseMotion;
-		if (api->SliderFloat("Camera turn protection", &motion, 0.0f, 0.02f, motion <= 0.0f ? "off" : "%.4f"))
+		// The ini key stays ReuseMotion: what the person saved keeps working
+		if (api->SliderFloat("Anti-ghosting on camera turns", &motion, 0.0f, 0.02f,
+			motion <= 0.0f ? "off" : "%.4f (lower = safer)"))
 		{
 			Plugin::options.reuseMotion = std::clamp(motion, 0.0f, 0.05f);
 			api->SetFloat(self, "ReuseMotion", Plugin::options.reuseMotion);
 		}
-		api->ItemTooltip("The reused parts run in full when the camera's turn per frame changes by more than this.\n"
-						 "Lower: safer, less saving. 0.004 by default. Needs the game to give the camera's axes.\n"
-						 "Resets, cuts, FG off and on and multiplier changes always run in full.");
+		api->ItemTooltip("Only matters when one of the three Reuse options above is on.\n"
+						 "When the camera's turning changes (it starts, stops, speeds up or changes direction), that frame\n"
+						 "is recalculated in full instead of reused, so characters don't show up doubled (ghosting).\n"
+						 "Lower: reacts to smaller turns (safer, saves less). Higher: saves more, more risk of doubles.\n"
+						 "0 = off. 0.004 by default. Doesn't change how many frames are generated.\n"
+						 "Needs the game to give the camera's axes (the log says so).");
 
 		// On: mode 2 (2X, and a pair's first generated frame at 3X and up), off: 0. Mode 1 (2X only) is left to the
 		// variable and the ini
