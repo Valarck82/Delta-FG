@@ -96,6 +96,15 @@ Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs
 - Con el perfil activo, cada timestamp cuesta ~40 µs.
 - Interpolar la UI es más barato que no hacerlo (~0.1 ms): no tocar.
 
+### Revisión de Codex sobre el código de la build 13
+
+Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las siguientes cifras son estimaciones.
+
+- **U-Net y trabajo sin consumidor.** En `NetworkPort.cpp`, `UNetDefs` y `RecordUNet`, cuando `reuse` es verdadero se conserva la salida 6 de esa posición. La capa 7 lee 6 y 1, la 9 lee 8 y 0, y la 11 lee 10 y la entrada. La capa 2 solo alimenta a 3 y 5, que tampoco llegan a la salida durante el reuso. Por tanto basta ejecutar 0, 1 y 7–11. Con `DeepFrom=3` se calcula 2 en vano, con 4 sobran 2–3 y con 5 sobran 2–4. Con 2 ya se omiten. Las pasadas completas siguen necesitando todas las capas. La ayuda del menú sugiere una diferencia de calidad que el grafo actual no justifica.
+- **Comprobación propuesta.** Comparar el mismo tramo y los mismos reinicios con `DeepReuse=3` y `DeepFrom=3` frente a 2, opción ya disponible. Cambiarla reinicia el historial. Igualar las posiciones temporales, las decisiones de giro y las pasadas completas antes de comparar píxeles. Con 1280×720 de entrada, la capa 2 representa 1,062 de 10,351 mil millones de operaciones de multiplicación y acumulación de la red. Si el coste fuera proporcional al trabajo aritmético, 810 µs × 10,26 % × 2/3 darían unos 55 µs por par en 2x. Las lecturas, escrituras y pasadas completas forzadas cambian el resultado. Ahorro nulo con reuso apagado o si ya se usa 2.
+- **Captura.** `FrameGenerator::Evaluate` copia a `OutputReal` si se solicita, incluso con FG apagado. Solo el primer índice captura el historial. Con dos destinos probaría primero agrupar las transiciones de ambas copias manteniendo `CopyResource`. Después valoraría una lectura con dos escrituras para formatos compatibles. El historial debe quedar limpio, la barra solo se dibuja en las salidas. Mantener la ruta original si falta un destino, las vistas no son compatibles o la captura falla. No deducir que se puede omitir una escritura por repetirse un puntero. En el código público de OptiScaler, `FlipMeterFG_Dx12.cpp` y `FlipMeterFG_Vk.cpp` pasan `OutputReal` nulo, mientras que `NvngxReprojection_Dx12.cpp` puede restaurarlo entre llamadas. Falta confirmar la ruta concreta del juego.
+- **Otro posible ahorro en 3x/4x.** Sin compartir los flujos y con tiempos propios, `TimeKey` incluye la posición pero `coarseReuse` y `refineReuse` tienen un historial cada uno. Si se ejecutan por posición, alternar la clave impide reutilizar. Estudiar historiales y tensores separados por posición solo si interesa ese modo. Reutilizar datos de pares anteriores puede afectar a la imagen. No tocar `ppOutputs` ni compartir resultados entre tiempos distintos.
+
 ## 8. Shaders de XeFG: volcado y descompilación
 
 - Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
@@ -108,7 +117,7 @@ Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs
 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
-| 1 | Copias de captura | Codex | Análisis y propuesta antes de programar |
+| 1 | Copias de captura | Codex | Propuesta en §7. Pendiente de decidir con Robin |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | libre | — |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
