@@ -490,6 +490,14 @@ namespace
 		api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
 						 "dispatch while on, so the times above go up. Not saved.");
 
+		// Build 34: the U-Net borrow's test (the person, 17 dic: "una prueba más sin desplazar")
+		bool still = Plugin::options.borrowStill;
+		if (api->Checkbox("U-Net borrow without motion", &still))
+			Plugin::options.borrowStill = still;
+		api->ItemTooltip("Only with U-Net borrow on. The borrowed U-Net output stays where the first frame had it\n"
+						 "instead of moving along the motion. Ghosting gone: it came from that move. Still there:\n"
+						 "it comes from the U-Net's output depending on the frame's time. Not saved.");
+
 		bool dump = Plugin::options.dumpShaders;
 		if (api->Checkbox("Dump XeFG shaders", &dump))
 			Plugin::options.dumpShaders = dump;

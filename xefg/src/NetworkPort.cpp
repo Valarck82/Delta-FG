@@ -1886,7 +1886,12 @@ namespace
 
 		Profile::Part profilePart("unet borrow");
 		auto list = r.list;
-		const float shift = dt * flowScale;
+		// Build 34: the test without the move ("U-Net borrow without motion")
+		const bool still = Plugin::options.borrowStill;
+		static bool loggedStill = false;
+		if (std::exchange(loggedStill, still) != still)
+			Log::Info("U-Net borrow: the borrowed output {} along the flows", still ? "isn't moved" : "is moved");
+		const float shift = still ? 0.0f : dt * flowScale;
 		uint32_t kb[12] = { XW, XH, W, H, source.padded, flowW, flowH, flowStride, fullW, fullH, 0, 0 };
 		std::memcpy(&kb[10], &shift, sizeof(shift));
 		const auto params = part.params[UNetLayers - 1]->GetGPUVirtualAddress();

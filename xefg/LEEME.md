@@ -27,6 +27,7 @@ Sección **Debug** (debajo de *Speed-ups*, nada se guarda; no acelera nada, es p
 
 - **Debug lines** (del original, antes en *Settings*): XeFG dibuja líneas de depuración en los frames generados.
 - **Per-dispatch profile (log)**: escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada dispatch de XeFG y de las copias de la dll ("Profile (dll's evaluation)"). Cuesta ~40 µs por dispatch mientras está activo.
+- **U-Net borrow without motion** (build 34, prueba que pidió la persona): con *U-Net borrow* activo, la salida prestada se queda donde la tenía el primer frame en vez de moverse con los flujos. Si el ghosting del HUD y del personaje desaparece, venía del desplazamiento; si sigue, viene de que la salida de la U-Net depende del tiempo del frame, y el préstamo se descarta. El log dice "the borrowed output isn't moved along the flows" al activarla.
 - **Dump XeFG shaders**: guarda los shaders que XeFG crea a partir de ese momento en `xefg_shaders` junto al DLL.
 
 Protecciones del reuse, siempre activas: todo se recalcula entero tras un reset del juego, un corte de cámara, un par que no se pudo interpolar, apagar y encender el FG, un contexto nuevo de XeFG, un cambio de multiplicador o de cualquiera de estas opciones. Tampoco se reutiliza entre frames con distinto tiempo de interpolación (tiempo elegido por el juego, o 3x/4x con "Share flow nets" desactivado).
