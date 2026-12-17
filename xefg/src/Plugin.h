@@ -73,6 +73,12 @@ namespace Plugin
 		// Delta FG: the fusion U-Net runs at 0 full, 1 three quarters or 2 half of XeFG's input size per axis, its
 		// input resampled and its output interpolated back (NetworkPort's RecordUNet). Int8 dot products on Vulkan only
 		std::atomic<int32_t> unetScale = 0;
+		// Delta FG, Debug section, not saved: measurements for the ideas of xefg/XEFG_A_FONDO.md, averages in the log
+		// every 10 s (NetworkPort's Watch). How far apart 6108B's 6 sources are; whether 7296B's A luma is the previous
+		// pair's B luma; how much of the U-Net's input repeats at the same generated frame position
+		std::atomic_bool watchAgree = false;
+		std::atomic_bool watchLuma = false;
+		std::atomic_bool watchUNet = false;
 	};
 
 	inline Options options;

@@ -39,6 +39,7 @@
 #include "shaders/XeFGSplatPadded.h"
 // Delta FG
 #include "DeltaUNetScale.h"
+#include "DeltaWatch.h"
 
 #include <Windows.h>
 #include <wrl/client.h>
@@ -97,6 +98,9 @@ namespace
 		UNet9,       // 35852
 		UNet10,      // 28764
 		FlowUp,      // 3892, not ported: replaced by XeFGFlowUp.hlsl, which scales the flows
+		// Delta FG: not ported either, known for the Debug section's measurements around them (Watch)
+		Compose,     // 6108, the final composition
+		Luma,        // 7296, the real frames' luma
 	};
 
 	struct Known
@@ -138,6 +142,8 @@ namespace
 		{ 35852, 0x1f9af5ebb3b64e33, Layer::UNet9, 0 },
 		{ 28764, 0xb162cac2c4a02dad, Layer::UNet10, 0 },
 		{ 3892, 0x0b7ec63a601e6fc4, Layer::FlowUp, 0 },
+		{ 6108, 0x1213971ea7ad8726, Layer::Compose, 0 },
+		{ 7296, 0x8b8d4e8a62c9a4c5, Layer::Luma, 0 },
 	};
 
 	// Where XeFG's root signature puts a register: root parameter and descriptor offset in its table
@@ -202,7 +208,7 @@ namespace
 	constexpr const char* PartNames[Parts] = { "coarse flow net", "refinement flow net", "fusion U-Net" };
 	constexpr const char* LayerNames[] = { "CoarseIn", "CoarseDown", "CoarseConv", "CoarseHead", "RefineIn", "RefineDown",
 		"RefineConv", "RefineHead", "UNet0", "UNet1", "UNet2", "UNet3", "UNet4", "UNet5", "UNet6", "UNet7", "UNet8", "UNet9",
-		"UNet10", "FlowUp" };
+		"UNet10", "FlowUp", "6108B 8726", "7296B a4c5" };
 
 	// Every compute pipeline XeFG created, by blob size and hash: what a part that didn't match should have found
 	struct Seen
@@ -310,6 +316,7 @@ namespace
 		bool scaled = false;           // the flow upsample got its scales
 		uint32_t span = 0;             // dispatches of the flow nets: counted while they run, expected while left out
 		std::vector<Capture> skipped;  // the dispatches left out so far, should XeFG record something else than expected
+		uint32_t watch = 0;            // Delta FG: the Debug section's measurements recorded so far (Watch's bits)
 	};
 
 	thread_local Recording* recording = nullptr;
@@ -508,12 +515,14 @@ namespace
 			next = (next + 1) % Slots;
 		}
 
-		// Names the port's dispatches of a part while it lives
+		// Names the port's dispatches of a part while it lives (Delta FG: and the part around it goes on counting where
+		// it was, so a measurement inside the U-Net's doesn't renumber its dispatches)
 		struct Part
 		{
 			const char* previous;
-			Part(const char* name) : previous(part) { part = name, partDispatch = 0; }
-			~Part() { part = previous; }
+			uint32_t previousDispatch;
+			Part(const char* name) : previous(part), previousDispatch(partDispatch) { part = name, partDispatch = 0; }
+			~Part() { part = previous, partDispatch = previousDispatch; }
 		};
 	} // namespace Profile
 
@@ -592,6 +601,31 @@ namespace
 	// DLSSG_TO_XEFG_COOP_RDNA3_EMU=1)
 	enum class MatrixLayout { Rdna4, Rdna3, Rdna3Emulated };
 
+	// Delta FG: the Debug section's measurements (DeltaWatch.comp, see Watch below) on one device. The kernels add into
+	// counters, which are never cleared: after each evaluation that ran one they're copied into a slot of the readback
+	// ring, read Slots evaluations later, and the differences between two reads go into the 10 s averages
+	struct WatchState
+	{
+		static constexpr uint32_t Counters = 64, Slots = 8;
+		ComPtr<ID3D12Resource> counters, readback;
+		ComPtr<ID3D12Resource> luma;             // the B luma 7296B's outputs held before its dispatch
+		uint64_t lumaBytes = 0;
+		ComPtr<ID3D12Resource> unet[DeepSlots];  // the U-Net's last input per generated frame position
+		ComPtr<ID3D12Resource> flags;            // per 8x8 tile of it: differs
+		uint64_t unetBytes = 0, flagBytes = 0;
+		bool primed[DeepSlots]{};                // that position's snapshot holds an input
+		uint32_t unetSlots = 0;
+		bool failed = false;                     // a buffer couldn't be made
+		struct Slot
+		{
+			bool pending = false;
+			uint32_t what = 0; // Watch's bits of the measurements that ran in that evaluation
+		};
+		Slot slots[Slots];
+		uint32_t next = 0;
+		uint32_t last[Counters]{}; // at the last read, from 0 (they're created zeroed)
+	};
+
 	struct Port
 	{
 		ID3D12Device* device = nullptr;
@@ -607,6 +641,7 @@ namespace
 		Part coarse, refine, unet;
 		std::vector<ComPtr<ID3D12Resource>> retired; // tensors of other sizes, maybe still in flight
 		bool failed = false;
+		WatchState watch; // Delta FG
 	};
 
 	// Never destroyed: at process exit the device may be gone before static destructors run
@@ -661,9 +696,79 @@ namespace
 	// Set while this thread creates one of the port's own pipelines, which OnPipeline then leaves alone
 	thread_local bool creatingKernel = false;
 
+	// Delta FG: the measurement kernels (DeltaWatch.h) and their root signatures, which the dll makes: binding N is root
+	// parameter N, 0 the root constants, then per letter of kinds u a root UAV, s a table of one SRV, w one of one UAV
+	struct WatchKernel
+	{
+		const uint8_t* blob;
+		UINT constants;
+		const char* kinds;
+		uint32_t bit; // of watchFailed
+	};
+	constexpr WatchKernel WatchKernels[] = {
+		{ DeltaWatchAgree, 18, "ussssss", 1 },
+		{ DeltaWatchLuma, 7, "uuww", 2 },
+		{ DeltaWatchUNet, 4, "uuus", 4 },
+		{ DeltaWatchUNetNear, 4, "uuus", 8 },
+	};
+	// The measurement kernels that couldn't be created on the port's device, by bit: their measurement stays off there
+	std::atomic_uint32_t watchFailed = 0;
+
+	const WatchKernel* FindWatch(const uint8_t* blob)
+	{
+		for (const auto& w : WatchKernels)
+			if (w.blob == blob)
+				return &w;
+		return nullptr;
+	}
+
+	bool CreateWatchKernel(const Job& job, Kernel& kernel, const WatchKernel& w)
+	{
+		const std::string_view kinds = w.kinds;
+		D3D12_DESCRIPTOR_RANGE1 ranges[8]{};
+		D3D12_ROOT_PARAMETER1 params[1 + 8]{};
+		params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+		params[0].Constants = { 0, 0, w.constants };
+		for (UINT i = 0; i < kinds.size(); i++)
+		{
+			auto& p = params[1 + i];
+			if (kinds[i] == 'u')
+			{
+				p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+				p.Descriptor = { 1 + i, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE };
+				continue;
+			}
+			ranges[i] = { kinds[i] == 'w' ? D3D12_DESCRIPTOR_RANGE_TYPE_UAV : D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1 + i, 0,
+				D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE, 0 };
+			p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+			p.DescriptorTable = { 1, &ranges[i] };
+		}
+
+		D3D12_VERSIONED_ROOT_SIGNATURE_DESC desc{ D3D_ROOT_SIGNATURE_VERSION_1_1 };
+		desc.Desc_1_1 = { UINT(1 + kinds.size()), params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE };
+		ComPtr<ID3DBlob> blob, error;
+		if (FAILED(D3D12SerializeVersionedRootSignature(&desc, &blob, &error)))
+		{
+			Log::Error("Watch: a measurement's root signature can't be made: {}",
+				error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
+			return false;
+		}
+		if (FAILED(job.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+			IID_PPV_ARGS(&kernel.rootSignature))))
+			return false;
+
+		D3D12_COMPUTE_PIPELINE_STATE_DESC pso{ kernel.rootSignature.Get(), { job.blob.data, job.blob.size } };
+		creatingKernel = true;
+		const HRESULT result = job.device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&kernel.pso));
+		creatingKernel = false;
+		return SUCCEEDED(result);
+	}
+
 	bool CreateKernel(const Job& job, Kernel& kernel)
 	{
 		const auto [data, size] = job.blob;
+		if (const auto* w = FindWatch(data))
+			return CreateWatchKernel(job, kernel, *w);
 		// DXIL carries its root signature, the SPIR-V kernels' are apart
 		Blob rootSignature = job.blob;
 		const auto find = [&](std::span<const PortCoopKernel> kernels)
@@ -724,12 +829,16 @@ namespace
 				{
 					if (ok)
 						port.kernels[job.blob.data] = std::move(kernel);
+					else if (const auto* w = FindWatch(job.blob.data))
+						watchFailed |= w->bit; // Delta FG: only that measurement is off
 					else
 						port.failed = true;
 				}
 			}
 
-			if (!ok && !stale)
+			if (!ok && !stale && FindWatch(job.blob.data))
+				Log::Error("Watch: creating a measurement's kernel failed, that measurement stays off");
+			else if (!ok && !stale)
 				Log::Error("Network port: creating a kernel failed, XeFG's shaders run");
 
 			// Nothing of the job's device is held once the worker is idle (Release waits for that)
@@ -1066,6 +1175,7 @@ namespace
 		port = Port{};
 		port.device = device;
 		generation++;
+		watchFailed = 0;
 		port.increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 		// The dot product kernels: SPIR-V on D3D12OnVk, DXIL on the others, of the device's subgroup or wave size
 		port.dxilDots = !D3D12OnVk::IsDevice(device);
@@ -1719,6 +1829,337 @@ namespace
 	}
 
 	// The U-Net's layers: channels, kind, the layer whose output an up layer adds (-1: XeFG's input texture)
+	// XeFG's state on the list as it set it (defined below)
+	void Apply(ID3D12GraphicsCommandList* list, ID3D12RootSignature* rootSignature, ID3D12PipelineState* pso,
+		const std::map<UINT, Arg>& args);
+
+	// Delta FG: the Debug section's measurements for the ideas of xefg/XEFG_A_FONDO.md (DeltaWatch.comp), one option
+	// each, changeable while the game runs. They only read what XeFG and the port write and add into the port's
+	// counters: the frames don't change. SPIR-V kernels, so only on the D3D12OnVk device. Averages of about 10 s go to
+	// the log
+	namespace Watch
+	{
+		// What an evaluation measured; Ran: some kernel added into the counters
+		enum : uint32_t { Agree = 1, Luma = 2, UNet = 4, UNetReused = 8, Ran = 16 };
+
+		struct Sums
+		{
+			uint64_t agree[18]{}; // DeltaWatch.comp's N[0 .. 17]
+			uint32_t agreeFrames = 0;
+			uint64_t lumaTexels = 0, lumaDiffer = 0;
+			uint32_t lumaPairs = 0, lumaSame = 0, framesSame = 0;
+			uint32_t rectMoved = 0, swapped = 0, kept = 0; // 7296B's rects and descriptors against the pair before
+			uint64_t tiles[2]{}, same[2]{}, nearby[2]{};     // every generated frame, those that reused the deep layers
+			uint32_t unetFrames[2]{};
+			std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
+		};
+		Sums sums; // lock
+
+		// 7296B's last dispatch while measured: B's rect and the descriptors of A and B
+		struct LumaSeen
+		{
+			bool valid = false;
+			uint32_t rectB[4]{};
+			uint64_t a = 0, b = 0;
+		};
+		LumaSeen lumaSeen; // lock
+
+		double Percent(uint64_t part, uint64_t whole) { return whole ? 100.0 * double(part) / double(whole) : 0.0; }
+
+		void Report()
+		{
+			auto& s = sums;
+			if (s.agreeFrames)
+			{
+				const auto* a = s.agree;
+				const auto line = [&](const char* what, uint32_t total, uint32_t first)
+					{
+						Log::Info("Watch: 6108B's 6 sources (4 warps, A and B) agree, {} generated frames, {}: {:.1f} % equal, "
+							"{:.1f} % within 1 step of 10 bits, {:.1f} % within 2, {:.1f} % within 4, {:.1f} % within 8",
+							s.agreeFrames, what, Percent(a[first], a[total]), Percent(a[first + 1], a[total]),
+							Percent(a[first + 2], a[total]), Percent(a[first + 3], a[total]), Percent(a[first + 4], a[total]));
+					};
+				line("pixels", 0, 1);
+				line("8x8 tiles (every pixel)", 6, 7);
+				line("16x16 tiles (every pixel)", 12, 13);
+			}
+			if (s.lumaPairs)
+				Log::Info("Watch: 7296B, {} pairs: A's luma = the previous pair's B luma, bit for bit, in {} ({:.4f} % of "
+					"their texels differ); A = B (identical real frames) in {}. Against the pair before: B's rect isn't A's "
+					"in {}, A's descriptor is the previous B's in {}, both descriptors the same in {}", s.lumaPairs,
+					s.lumaSame, Percent(s.lumaDiffer, s.lumaTexels), s.framesSame, s.rectMoved, s.swapped, s.kept);
+			for (int k = 0; k < 2; k++)
+				if (s.unetFrames[k])
+					Log::Info("Watch: U-Net input{}, {} generated frames: {:.1f} % of its 8x8 tiles identical to the last "
+						"frame at the same position, {:.1f} % with their 8 neighbours too", k ? " (frames that reused the "
+						"deep layers)" : "", s.unetFrames[k], Percent(s.same[k], s.tiles[k]), Percent(s.nearby[k], s.tiles[k]));
+			s = Sums{};
+		}
+
+		// The counters' growth over one evaluation, for what it measured
+		void Add(const uint32_t (&d)[WatchState::Counters], uint32_t what)
+		{
+			auto& s = sums;
+			if (what & Agree)
+			{
+				for (uint32_t i = 0; i < 18; i++)
+					s.agree[i] += d[i];
+				s.agreeFrames++;
+			}
+			if (what & Luma)
+			{
+				s.lumaPairs++;
+				s.lumaTexels += uint64_t(d[20]) + d[22];
+				s.lumaDiffer += uint64_t(d[21]) + d[23];
+				s.lumaSame += d[20] && !d[21] && !d[23];
+				s.framesSame += d[20] && !d[24] && !d[25];
+			}
+			if (what & UNet)
+				for (int k = 0; k < ((what & UNetReused) ? 2 : 1); k++)
+				{
+					s.tiles[k] += d[30], s.same[k] += d[31], s.nearby[k] += d[32];
+					s.unetFrames[k]++;
+				}
+		}
+
+		// The slot about to be reused was recorded Slots evaluations ago
+		void Collect(WatchState& w, uint32_t index)
+		{
+			auto& slot = w.slots[index];
+			if (!slot.pending)
+				return;
+			slot.pending = false;
+			constexpr uint32_t Bytes = WatchState::Counters * sizeof(uint32_t);
+			const D3D12_RANGE range{ index * Bytes, (index + 1) * Bytes };
+			uint8_t* mapped = nullptr;
+			if (FAILED(w.readback->Map(0, &range, reinterpret_cast<void**>(&mapped))))
+				return;
+			uint32_t now[WatchState::Counters];
+			memcpy(now, mapped + index * Bytes, Bytes);
+			const D3D12_RANGE nothing{};
+			w.readback->Unmap(0, &nothing);
+
+			// Counters only grow: a read below the last one is of a copy the GPU hadn't made yet, left out
+			uint32_t d[WatchState::Counters];
+			for (uint32_t i = 0; i < WatchState::Counters; i++)
+				if (int32_t(d[i] = now[i] - w.last[i]) < 0)
+					return;
+			std::copy_n(now, WatchState::Counters, w.last);
+			Add(d, slot.what);
+			if (std::chrono::steady_clock::now() - sums.since > std::chrono::seconds(10))
+				Report();
+		}
+
+		// The counters and the readback ring of the port's device
+		bool Counters(WatchState& w)
+		{
+			if (w.failed)
+				return false;
+			if (w.counters)
+				return true;
+			const D3D12_HEAP_PROPERTIES heap{ D3D12_HEAP_TYPE_READBACK };
+			const D3D12_RESOURCE_DESC desc{ D3D12_RESOURCE_DIMENSION_BUFFER, 0,
+				WatchState::Slots * WatchState::Counters * sizeof(uint32_t), 1, 1, 1, DXGI_FORMAT_UNKNOWN, { 1, 0 },
+				D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE };
+			w.counters = CreateBuffer(WatchState::Counters * sizeof(uint32_t));
+			if (!w.counters || FAILED(port.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+				D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&w.readback))))
+			{
+				w.failed = true;
+				w.counters.Reset();
+				Log::Error("Watch: its buffers couldn't be made, the measurements stay off");
+				return false;
+			}
+			return true;
+		}
+
+		// A buffer of at least bytes; the one it replaces may still be in flight
+		bool Ensure(ComPtr<ID3D12Resource>& buffer, uint64_t& size, uint64_t bytes)
+		{
+			if (buffer && size >= bytes)
+				return true;
+			if (buffer)
+				port.retired.push_back(std::move(buffer));
+			buffer = CreateBuffer(bytes);
+			size = buffer ? bytes : 0;
+			return buffer != nullptr;
+		}
+
+		// A measurement can run in this evaluation: on the D3D12OnVk device, its kernels created, the counters there
+		bool Usable(ID3D12GraphicsCommandList* list, const std::vector<Blob>& blobs, uint32_t bits)
+		{
+			ComPtr<ID3D12Device> device;
+			if ((watchFailed & bits) || FAILED(list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
+				return false;
+			if (port.dxilDots)
+			{
+				static bool logged = false;
+				if (!std::exchange(logged, true))
+					Log::Info("Watch: the measurements only run with XeFG on vkd3d-proton's Vulkan device");
+				return false;
+			}
+			return Counters(port.watch) && Ready(device.Get(), blobs);
+		}
+
+		// Before 6108B (XeFG's dispatch of x x y x z groups of 8x8 pixels), with what XeFG set for it: how far apart the
+		// 6 sources it blends are, per pixel (DeltaWatch.comp, WATCH 0). True: recorded, XeFG's state is to be restored
+		bool Sources(ID3D12GraphicsCommandList* list, Recording& r, UINT x, UINT y, UINT z)
+		{
+			const Capture c{ r.shader, r.rootSignature, r.pso, r.args, { x, y, z } };
+			const auto* k = Constants(c);
+			if (!k || k->size() < 18)
+				return false;
+			// The 4 warps (t1 .. t4) and A and B unwarped (t11, t12)
+			constexpr UINT registers[6] = { 1, 2, 3, 4, 11, 12 };
+			D3D12_GPU_DESCRIPTOR_HANDLE t[6];
+			for (UINT i = 0; i < 6; i++)
+				if (!(t[i] = Descriptor(c, Srv, registers[i])).ptr)
+					return false;
+			if (!Usable(list, { B(DeltaWatchAgree) }, 1))
+				return false;
+
+			Profile::Part profilePart("watch");
+			Use(list, K(DeltaWatchAgree));
+			setConstants(list, 0, 18, k->data(), 0);
+			setUav(list, 1, port.watch.counters->GetGPUVirtualAddress());
+			for (UINT i = 0; i < 6; i++)
+				setTable(list, 2 + i, t[i]);
+			dispatch(list, (x + 1) / 2, (y + 1) / 2, z);
+			r.watch |= Agree | Ran;
+			return true;
+		}
+
+		// 7296B (x x y groups) with the luma measurement around it (DeltaWatch.comp, WATCH 1): before it, the B luma its
+		// outputs still hold from the pair before goes into the snapshot; after it, the A luma it wrote is compared with
+		// that
+		void LumaAround(ID3D12GraphicsCommandList* list, Recording& r, UINT x, UINT y, UINT z)
+		{
+			const Capture c{ r.shader, r.rootSignature, r.pso, r.args, { x, y, z } };
+			const auto* k = Constants(c);
+			const auto u0 = Descriptor(c, Uav, 0), u1 = Descriptor(c, Uav, 1);
+			const uint32_t w1 = x * 8, h1 = y * 8, w0 = x * 2, h0 = y * 2;
+			auto& w = port.watch;
+			const bool on = k && k->size() >= 10 && u0.ptr && u1.ptr && z == 1 && Usable(list, { B(DeltaWatchLuma) }, 2) &&
+				Ensure(w.luma, w.lumaBytes, (uint64_t(w1) * h1 + uint64_t(w0) * h0) * sizeof(uint32_t));
+			const auto measure = [&](uint32_t mode)
+				{
+					Profile::Part profilePart("watch");
+					const uint32_t kl[7] = { mode, (*k)[2], (*k)[3], w1, h1, w0, h0 };
+					Use(list, K(DeltaWatchLuma));
+					setConstants(list, 0, 7, kl, 0);
+					setUav(list, 1, w.counters->GetGPUVirtualAddress());
+					setUav(list, 2, w.luma->GetGPUVirtualAddress());
+					setTable(list, 3, u0);
+					setTable(list, 4, u1);
+					dispatch(list, x, y, 1);
+					UavBarrier(list);
+				};
+
+			if (on)
+			{
+				measure(0);
+				Apply(list, r.rootSignature, r.pso, r.args);
+			}
+			dispatch(list, x, y, z);
+			if (!on)
+				return;
+			UavBarrier(list);
+			measure(1);
+			Apply(list, r.rootSignature, r.pso, r.args);
+			r.watch |= Luma | Ran;
+
+			// A's rect (root constants 0 .. 3) and descriptor (t0) against B's (4 .. 7, t1) of the pair before
+			const uint64_t a = Descriptor(c, Srv, 0).ptr, b = Descriptor(c, Srv, 1).ptr;
+			if (lumaSeen.valid)
+			{
+				sums.rectMoved += !std::equal(k->begin(), k->begin() + 4, lumaSeen.rectB);
+				sums.swapped += a == lumaSeen.b;
+				sums.kept += a == lumaSeen.a && b == lumaSeen.b;
+			}
+			lumaSeen.valid = true;
+			std::copy_n(k->begin() + 4, 4, lumaSeen.rectB);
+			lumaSeen.a = a, lumaSeen.b = b;
+		}
+
+		// Before the U-Net (from RecordUNet, lock held): its input texture (W x H, 16 bytes a texel) against the last
+		// one of the same generated frame position (of slots), per 8x8 tile, and that tile's neighbours (WATCH 2, 3)
+		void UNetInput(ID3D12GraphicsCommandList* list, Recording& r, D3D12_GPU_DESCRIPTOR_HANDLE input, uint32_t W,
+			uint32_t H, uint32_t slot, uint32_t slots, bool reused)
+		{
+			if (!Usable(list, { B(DeltaWatchUNet), B(DeltaWatchUNetNear) }, 4 | 8))
+				return;
+			auto& w = port.watch;
+			const uint32_t tilesX = (W + 7) / 8, tilesY = (H + 7) / 8;
+			const uint64_t bytes = uint64_t(W) * H * 16;
+			// Another size or multiplier: the positions' snapshots are of other frames
+			if (w.unetBytes != bytes || w.unetSlots != slots)
+			{
+				for (auto& b : w.unet)
+					if (b)
+						port.retired.push_back(std::move(b));
+				std::fill(std::begin(w.primed), std::end(w.primed), false);
+				w.unetBytes = bytes, w.unetSlots = slots;
+			}
+			if ((!w.unet[slot] && !(w.unet[slot] = CreateBuffer(bytes))) ||
+				!Ensure(w.flags, w.flagBytes, uint64_t(tilesX) * tilesY * sizeof(uint32_t)))
+				return;
+
+			Profile::Part profilePart("watch");
+			const uint32_t kw[4] = { W, H, tilesX, tilesY };
+			for (const uint8_t* kernel : { DeltaWatchUNet, DeltaWatchUNetNear })
+			{
+				Use(list, K(kernel));
+				setConstants(list, 0, 4, kw, 0);
+				setUav(list, 1, w.counters->GetGPUVirtualAddress());
+				setUav(list, 2, w.unet[slot]->GetGPUVirtualAddress());
+				setUav(list, 3, w.flags->GetGPUVirtualAddress());
+				setTable(list, 4, input);
+				if (kernel == DeltaWatchUNet)
+					dispatch(list, tilesX, tilesY, 1);
+				else
+					dispatch(list, (tilesX * tilesY + 63) / 64, 1, 1);
+				UavBarrier(list);
+			}
+			// A position's first measurement only fills its snapshot
+			r.watch |= Ran | (w.primed[slot] ? UNet | (reused ? UNetReused : 0) : 0);
+			w.primed[slot] = true;
+		}
+
+		// XeFG's dispatch of 6108B or 7296B, with the measurement of it that is on
+		void Around(ID3D12GraphicsCommandList* list, Recording& r, UINT x, UINT y, UINT z)
+		{
+			const bool compose = r.shader->layer == Layer::Compose;
+			if (!(compose ? Plugin::options.watchAgree : Plugin::options.watchLuma))
+				return dispatch(list, x, y, z);
+
+			std::scoped_lock guard(lock);
+			if (!compose)
+				return LumaAround(list, r, x, y, z);
+			if (Sources(list, r, x, y, z))
+				Apply(list, r.rootSignature, r.pso, r.args);
+			dispatch(list, x, y, z);
+		}
+
+		// After an evaluation that measured: the counters into the next slot of the readback ring
+		void End(Recording& r)
+		{
+			auto& w = port.watch;
+			if (!(r.watch & Ran) || !w.counters)
+				return;
+			Collect(w, w.next);
+			D3D12_RESOURCE_BARRIER b{ D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
+			b.Transition = { w.counters.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+				D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE };
+			barrier(r.list, 1, &b);
+			constexpr uint32_t Bytes = WatchState::Counters * sizeof(uint32_t);
+			r.list->CopyBufferRegion(w.readback.Get(), w.next * Bytes, w.counters.Get(), 0, Bytes);
+			std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+			barrier(r.list, 1, &b);
+			w.slots[w.next] = { true, r.watch };
+			w.next = (w.next + 1) % WatchState::Slots;
+		}
+	} // namespace Watch
+
 	enum class UNetKind : uint8_t { Pool, Conv, Up };
 
 	struct UNetLayer
@@ -1902,6 +2343,9 @@ namespace
 			return Result::Failed;
 		ApplyReuseReset();
 		const bool reuse = deepReuse[slot].Due(Mix(Mix(Mix(Mix(W, H), uint64_t(dot)), slots), TimeKey(r, false)));
+		// Delta FG: the Debug section's measurement of how much of the input repeats (XeFG's own texture, at its size)
+		if (Plugin::options.watchUNet)
+			Watch::UNetInput(list, r, input, XW, XH, slot, slots, reuse);
 		const auto tensorAt = [&](uint32_t i) -> const Tensor* { return i == DeepLast ? &deep : &t[i]; };
 
 		// Delta FG: XeFG's input -> layer 0's input (as layer 0 reads the texture) and the last up layer's skip (as it
@@ -2369,13 +2813,18 @@ namespace
 			return;
 		Retime(*r);
 
-		if (r->path == Path::None)
+		// Delta FG: XeFG's composition and luma, with the Debug section's measurements around them on any path
+		const bool watched = r->shader && (r->shader->layer == Layer::Compose || r->shader->layer == Layer::Luma);
+		if (r->path == Path::None && !watched)
 			return dispatch(list, x, y, z);
 
 		// A dispatch that isn't of the part being captured: the part is incomplete and must run before it
 		if (!r->captured.empty() &&
-			(!r->shader || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
+			(!r->shader || watched || PartOf(r->shader->layer) != PartOf(r->captured.front().shader->layer)))
 			Fail(*r, PartOf(r->captured.front().shader->layer));
+
+		if (watched)
+			return Watch::Around(list, *r, x, y, z);
 
 		if (!r->shader || r->shader->layer == Layer::FlowUp || partOff[PartOf(r->shader->layer)] ||
 			!Ports(r->path, PartOf(r->shader->layer)))
@@ -2777,6 +3226,13 @@ void NetworkPort::End()
 			pairFlows = { r.pair, r.span };
 		else if (!r.left)
 			pairFlows = {};
+	}
+
+	if (recording && recording->watch)
+	{
+		// Delta FG: the Debug section's measurements of this evaluation, read back later
+		std::scoped_lock guard(lock);
+		Watch::End(*recording);
 	}
 
 	if (recording && !recording->captured.empty())

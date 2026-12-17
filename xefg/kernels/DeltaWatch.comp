@@ -1,0 +1,257 @@
+// Delta FG: the Debug section's measurements for the ideas of xefg/XEFG_A_FONDO.md. They only count, into the port's
+// counter buffer (binding 1, uint N[64], never cleared: the dll reads it back and takes differences), and change
+// nothing XeFG reads. Bindings: root parameters (D3D12OnVk), see NetworkPort's WatchSignature. One kernel per WATCH:
+//
+// 0 Sources agree (before 6108B, with its descriptors and root constants): per full resolution pixel inside 6108B's
+//   bounds (C12, C13), how far apart its 6 blended sources are: the 4 warps (t1 .. t4) at the pixel and A and B unwarped
+//   (t11, t12) at (C6, C7) + the pixel, as the most any of R, G, B differs, in steps of 10 bits (round(d * 1023),
+//   1 at least when they differ at all). Where they agree 6108B's output is that color whatever the U-Net's weights.
+//   N[0] pixels, N[1 + k] pixels at <= Steps[k]; N[6] 8x8 tiles, N[7 + k] 8x8 tiles whose worst pixel is <= Steps[k];
+//   N[12] 16x16 tiles, N[13 + k] the same for those. Groups of 8x8 threads, 2x2 pixels each: one group per 16x16 tile.
+//
+// 1 Luma reuse (around 7296B, with its descriptors and root constants' bounds): mode 0, just before 7296B, saves the
+//   B luma the previous pair left in its two outputs (.y of u1, 4x4 boxes, and of u0, 16x16 boxes) into the snapshot;
+//   mode 1, just after it, compares the A luma it wrote (.x) with that, texel by texel, where 7296B wrote. N[20] u1
+//   texels compared, N[21] of those different; N[22], N[23] the same for u0; N[24] u1 texels whose A and B luma differ
+//   (identical real frames), N[25] the same for u0. Same groups as 7296B's dispatch.
+//
+// 2 U-Net input identical (before the U-Net, XeFG's input texture of 16 bytes per texel): per 8x8 tile, whether every
+//   texel is the same as in the last evaluation of the same generated frame position (that position's snapshot, which
+//   it then updates), its flag into F. N[30] tiles, N[31] identical tiles.
+// 3 After 2: N[32] tiles whose 3x3 tiles around them (inside the texture) are all identical.
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_shader_image_load_formatted : require
+
+layout(set = 0, binding = 1) buffer CounterBuffer { uint N[64]; };
+
+#if WATCH == 0
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant) uniform Constants { uint C[18]; }; // 6108B's
+layout(set = 0, binding = 2) uniform texture2D T1;
+layout(set = 0, binding = 3) uniform texture2D T2;
+layout(set = 0, binding = 4) uniform texture2D T3;
+layout(set = 0, binding = 5) uniform texture2D T4;
+layout(set = 0, binding = 6) uniform texture2D T11;
+layout(set = 0, binding = 7) uniform texture2D T12;
+
+const uint Thresholds = 5;
+const uint Steps[Thresholds] = uint[](0u, 1u, 2u, 4u, 8u);
+
+shared uint pixels[1 + Thresholds]; // inside, then at each threshold
+shared uint worst[4];               // per 8x8 quadrant
+shared uint quadrants;              // with a pixel inside
+
+uint Apart(ivec2 p)
+{
+	const vec3 a = texelFetch(T1, p, 0).rgb, b = texelFetch(T2, p, 0).rgb, c = texelFetch(T3, p, 0).rgb,
+		d = texelFetch(T4, p, 0).rgb;
+	const ivec2 q = p + ivec2(C[6], C[7]);
+	const vec3 e = texelFetch(T11, q, 0).rgb, f = texelFetch(T12, q, 0).rgb;
+	const vec3 lo = min(min(min(a, b), min(c, d)), min(e, f)), hi = max(max(max(a, b), max(c, d)), max(e, f));
+	const float m = max(max(hi.r - lo.r, hi.g - lo.g), hi.b - lo.b);
+	if (m <= 0.0)
+		return 0u;
+	return m < 1.0 ? max(1u, uint(m * 1023.0 + 0.5)) : 1023u;
+}
+
+void main()
+{
+	const uint l = gl_LocalInvocationIndex;
+	if (l <= Thresholds)
+		pixels[l] = 0u;
+	if (l < 4)
+		worst[l] = 0u;
+	if (l == 0)
+		quadrants = 0u;
+	barrier();
+
+	const uvec2 base = gl_WorkGroupID.xy * 16u + gl_LocalInvocationID.xy * 2u;
+	uint inside = 0, most = 0;
+	uint at[Thresholds] = uint[](0u, 0u, 0u, 0u, 0u);
+	for (uint i = 0; i < 4; i++)
+	{
+		const uvec2 p = base + uvec2(i & 1u, i >> 1);
+		if (p.x >= C[12] || p.y >= C[13])
+			continue;
+		const uint s = Apart(ivec2(p));
+		inside++;
+		most = max(most, s);
+		for (uint k = 0; k < Thresholds; k++)
+			at[k] += s <= Steps[k] ? 1u : 0u;
+	}
+	if (inside > 0)
+	{
+		const uint q = (gl_LocalInvocationID.x >> 2) | ((gl_LocalInvocationID.y >> 2) << 1);
+		atomicAdd(pixels[0], inside);
+		for (uint k = 0; k < Thresholds; k++)
+			if (at[k] > 0)
+				atomicAdd(pixels[1 + k], at[k]);
+		atomicMax(worst[q], most);
+		atomicOr(quadrants, 1u << q);
+	}
+	barrier();
+
+	// One counter per invocation
+	if (quadrants == 0)
+		return;
+	if (l <= Thresholds)
+	{
+		if (pixels[l] > 0)
+			atomicAdd(N[l], pixels[l]);
+	}
+	else if (l == 6)
+		atomicAdd(N[6], bitCount(quadrants));
+	else if (l >= 7 && l < 7 + Thresholds)
+	{
+		uint n = 0;
+		for (uint q = 0; q < 4; q++)
+			n += ((quadrants >> q) & 1u) != 0 && worst[q] <= Steps[l - 7] ? 1u : 0u;
+		if (n > 0)
+			atomicAdd(N[l], n);
+	}
+	else if (l == 12)
+		atomicAdd(N[12], 1u);
+	else if (l >= 13 && l < 13 + Thresholds)
+	{
+		if (max(max(worst[0], worst[1]), max(worst[2], worst[3])) <= Steps[l - 13])
+			atomicAdd(N[l], 1u);
+	}
+}
+
+#elif WATCH == 1
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// mode 0 save, 1 compare; 7296B's bounds (its root constants 2 and 3); u1's size (its dispatch x 8) and u0's (x 2)
+layout(push_constant) uniform Constants { uint mode, boundX, boundY, w1, h1, w0, h0; };
+layout(set = 0, binding = 2) buffer SnapshotBuffer { int S[]; }; // u1's texels, then u0's
+layout(set = 0, binding = 3) uniform iimage2D U0;                 // 7296B's u0 and u1, as it writes them
+layout(set = 0, binding = 4) uniform iimage2D U1;
+
+shared uint counts[6];
+
+void main()
+{
+	const uint l = gl_LocalInvocationIndex;
+	if (mode != 0)
+	{
+		if (l < 6)
+			counts[l] = 0u;
+		barrier();
+	}
+
+	// 7296B: invocation g writes u1 at g, and the first 2 x 2 of its group u0 at group x 2 + its local position, where g
+	// is inside the bounds
+	const uvec2 g = gl_GlobalInvocationID.xy, local = gl_LocalInvocationID.xy;
+	const bool written = g.x < boundX && g.y < boundY && g.x < w1 && g.y < h1;
+	const uvec2 g0 = gl_WorkGroupID.xy * 2u + local;
+	const bool small = written && local.x < 2 && local.y < 2 && g0.x < w0 && g0.y < h0;
+	const uint i1 = g.y * w1 + g.x, i0 = w1 * h1 + g0.y * w0 + g0.x;
+
+	if (mode == 0)
+	{
+		if (written)
+			S[i1] = imageLoad(U1, ivec2(g)).y;
+		if (small)
+			S[i0] = imageLoad(U0, ivec2(g0)).y;
+		return;
+	}
+
+	if (written)
+	{
+		const ivec4 t = imageLoad(U1, ivec2(g));
+		atomicAdd(counts[0], 1u);
+		if (t.x != S[i1])
+			atomicAdd(counts[1], 1u);
+		if (t.x != t.y)
+			atomicAdd(counts[4], 1u);
+	}
+	if (small)
+	{
+		const ivec4 t = imageLoad(U0, ivec2(g0));
+		atomicAdd(counts[2], 1u);
+		if (t.x != S[i0])
+			atomicAdd(counts[3], 1u);
+		if (t.x != t.y)
+			atomicAdd(counts[5], 1u);
+	}
+	barrier();
+	if (l < 6 && counts[l] > 0)
+		atomicAdd(N[20 + l], counts[l]);
+}
+
+#elif WATCH == 2
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant) uniform Constants { uint W, H, tilesX, tilesY; };
+layout(set = 0, binding = 2) buffer SnapshotBuffer { uvec4 S[]; }; // the position's last input, W x H
+layout(set = 0, binding = 3) buffer FlagBuffer { uint F[]; };      // per 8x8 tile: 1 differs
+layout(set = 0, binding = 4) uniform utexture2D In;                // XeFG's U-Net input
+
+shared uint differs;
+
+void main()
+{
+	if (gl_LocalInvocationIndex == 0)
+		differs = 0u;
+	barrier();
+	const uvec2 p = gl_GlobalInvocationID.xy;
+	if (p.x < W && p.y < H)
+	{
+		const uvec4 v = texelFetch(In, ivec2(p), 0);
+		const uint i = p.y * W + p.x;
+		if (any(notEqual(v, S[i])))
+		{
+			atomicOr(differs, 1u);
+			S[i] = v;
+		}
+	}
+	barrier();
+	if (gl_LocalInvocationIndex == 0)
+	{
+		F[gl_WorkGroupID.y * tilesX + gl_WorkGroupID.x] = differs;
+		atomicAdd(N[30], 1u);
+		if (differs == 0)
+			atomicAdd(N[31], 1u);
+	}
+}
+
+#elif WATCH == 3
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Constants { uint W, H, tilesX, tilesY; };
+layout(set = 0, binding = 3) buffer FlagBuffer { uint F[]; };
+
+shared uint quiet;
+
+void main()
+{
+	if (gl_LocalInvocationIndex == 0)
+		quiet = 0u;
+	barrier();
+	const uint t = gl_GlobalInvocationID.x;
+	if (t < tilesX * tilesY)
+	{
+		const int x = int(t % tilesX), y = int(t / tilesX);
+		uint differs = 0;
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dx = -1; dx <= 1; dx++)
+			{
+				const int nx = x + dx, ny = y + dy;
+				if (nx >= 0 && ny >= 0 && nx < int(tilesX) && ny < int(tilesY))
+					differs |= F[ny * tilesX + nx];
+			}
+		if (differs == 0)
+			atomicAdd(quiet, 1u);
+	}
+	barrier();
+	if (gl_LocalInvocationIndex == 0 && quiet > 0)
+		atomicAdd(N[32], quiet);
+}
+
+#endif

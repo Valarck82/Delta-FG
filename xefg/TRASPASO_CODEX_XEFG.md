@@ -37,6 +37,7 @@ La persona escribe en español: contéstale en español.
   - `diff-vs-upstream`: el diff completo frente a upstream, para revisar.
 - Para compilar en local: Windows + Visual Studio 2022, clonar upstream en `cd12f3a` con `--recursive`, `git -C third_party/dxil-spirv submodule update --init third_party/spirv-headers subprojects/dxbc-spirv`, copiar `xefg/src/*` a `src/` y `msbuild dlssg-to-xefg.sln -p:Configuration=Release -p:Platform=x64`.
 - `xefg/kernels/` (Delta FG, build 16): `DeltaUNetDown.comp` y `DeltaUNetUpscale.comp` (GLSL propios) y `build_unet_scale.py`, que genera `xefg/src/DeltaUNetScale.h` (SPIR-V ya compilado, no se edita a mano). Para regenerarlo: `python3 xefg/kernels/build_unet_scale.py <upstream cd12f3a>/src/shaders <glslang 16+>` (también usa `spirv-opt`). glslang 15 no vale (le falta `GL_EXT_integer_dot_product`). Compila además el `PortUNetConvDot.comp` de upstream con otros defines para las capas 0 y 11.
+- `xefg/kernels/DeltaWatch.comp` + `build_watch.py` (build 24) generan `xefg/src/DeltaWatch.h`: los kernels de las mediciones de Debug, uno por `WATCH` (0 fuentes de 6108B, 1 luminancia de 7296B, 2–3 entrada de la U-Net). `python3 xefg/kernels/build_watch.py <glslang 16+>` (usa `spirv-opt` y `spirv-val`). Sus root signatures las crea la dll (`CreateWatchKernel`, binding N = parámetro N).
 - `xefg/LEEME.md` es la guía para la persona (opciones del menú y resultados). Actualízala cuando añadas o quites opciones.
 
 ## 5. Mapa del código (lo que hemos añadido)
@@ -56,6 +57,7 @@ La persona escribe en español: contéstale en español.
 - `RecordUNet()`: capas 2 a 6 de la U-Net una vez cada N evaluaciones de cada posición. Las demás evaluaciones reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
 - `RecordUNet()`, resolución reducida (build 16, opción "U-Net resolution"): con 3/4 o 1/2 toda la U-Net va a `W x H` reducidos (pares). `DeltaUNetDown` pasa la textura de entrada de XeFG a `part.reduced[0]` (como la lee la capa 0: cada dword + 0x80808080, halo 0x80808080) y `part.reduced[1]` (skip de la capa 11, tal cual). Las capas 0 y 11 usan `DeltaUNetScaleLayers` (los mismos kernels de upstream con `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0`, misma configuración de grupos). `DeltaUNetUpscale` interpola bilinealmente `part.reduced[2]` a la textura de salida de XeFG, que 6108B lee igual que siempre. Solo en la ruta de productos punto SPIR-V. La clave de reuso lleva el tamaño reducido, así que cambiar la opción fuerza una ejecución completa.
 - Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
+- `namespace Watch` (build 24): las mediciones de Debug. 6108B y 7296B son ahora shaders conocidos (`Layer::Compose`, `Layer::Luma`; sus etiquetas del perfil no cambian) para que `DispatchSeen` grabe la medición alrededor de su dispatch (`Watch::Around`) y restaure el estado de XeFG con `Apply`; la de la U-Net va en `RecordUNet` (`Watch::UNetInput`). Los kernels suman en `port.watch.counters` (nunca se borran); `Watch::End` los copia tras cada evaluación medida a un anillo de 8 slots de readback, que se lee 8 evaluaciones después, y las diferencias van a medias de 10 s en el log (`Watch: ...`). Si un kernel de medición no se crea, solo esa medición se apaga (`watchFailed`), no el port. `Profile::Part` ahora restaura el contador de dispatches de la parte de fuera (las mediciones dentro de la U-Net no renumeran `port unet #NN`).
 - La prueba "42068B test" (builds 20–23) ya no existe: se quitó del código tras la última medida (`D3D12OnVk.cpp` vuelve a ser el de upstream; no hay copia en `xefg/src`).
 - `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
 
@@ -91,7 +93,9 @@ La persona escribe en español: contéstale en español.
 
 | 23 | 87b77e9 (Claude, run 49987712770) | "42068B test" con un 5.º modo, **"Without buffer reads"** (`test & 4`: los 44 `OpAccessChain` sobre los SSBO del flujo y de los candidatos del splat leen el elemento 0; comprobado con dxil-spirv local sobre el DXIL real, mismas cuentas que en el juego: 16 / 52 / 44). Para decidir si compensa reescribir 42068B leyendo una sola vez lo que comparten los 4 píxeles de cada hilo. La persona pidió borrar la prueba en cuanto responda. Tooltip de U-Net resolution sin arquitecturas | — |
 
-- La siguiente build libre es la **24**.
+| 24 | (este commit, Claude) | Mediciones en Debug para las ideas de `XEFG_A_FONDO.md` (todas apagadas, solo leen, no se guardan): **"Measure: blended images that agree"** (antes de 6108B, cuánto coinciden sus 6 fuentes), **"Measure: luma of the previous frame"** (alrededor de 7296B, si la luminancia de A es la de B del par anterior bit a bit), **"Measure: U-Net input that repeats"** (antes de la U-Net, bloques idénticos a la última evaluación de la misma posición). Lleva también la retirada de la prueba 42068B test (dd56e98) | — |
+
+- La siguiente build libre es la **25**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -200,6 +204,7 @@ Informe completo: [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md) (copia en el repo; la de 
 | 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
 | 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | **Descartado** (builds 18–19, código en 8f75be9): en el mismo sitio de NTE 4x, 485 µs frente a 462 del 6108B de Intel. 6108B está limitado por el ancho de banda (~32 B por píxel, ~80 % del pico del 6700M), el cálculo más barato no cuenta y los pesos casi nunca se saturan, así que no se ahorran lecturas. Quitado. Ver §7 |
 | 8 | U-Net resolution en DXIL (D3D12: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: `DeltaUNetDown`/`DeltaUNetUpscale` en HLSL y variantes DXIL `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0` de `PortUNetConvDot.hlsl`, compiladas con el dxc del CI | Claude | Aplazado por la persona (17 dic: "vemos eso luego"). Se puede probar en Linux apagando esa casilla |
+| 9 | Mediciones de las ideas exóticas (6 fuentes de 6108B, luminancia de 7296B, entrada de la U-Net) | Claude | Build 24, esperando el log de la persona. Con sus números se decide qué se construye |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 
