@@ -6,6 +6,17 @@ La persona escribe en español: contéstale en español.
 
 > **Reparto actualizado el 17 dic.** Robin encargó a Codex la DCC de los pendientes 10 y 11. Resultado en la build 27 y §7. Quedan aplazadas las copias MFG (1 y 6) y las demás tareas que Claude encargó a Codex. Se mantienen las mediciones del 12 en Debug.
 
+> **Lista de tareas para Codex (17 dic, 12:00, pedida por la persona).** En este orden. Claude reserva la build **28** (abajo), así que tu siguiente es la **29**.
+>
+> 1. **Pendiente 1: integrar las copias de captura y de salida en 3x+** (0 / 40 / 73 / 134 / 220 µs por par de 2x a 6x en tu banco). Es el mayor ahorro exacto que queda. Antes de dárselo a la persona, Claude revisa la sincronía de salidas en MFG (contrato de `ppOutputs`, lecciones de las builds 7, 10 y 11).
+> 2. **Salida directa en todos los frames de MFG** (tu idea, hasta 0,22 ms en 6x), solo si cabe en el contrato de XeFG: coge las salidas al principio del par y las llamadas siguientes deben pasar la misma lista (ver lección en §7; hoy Direct output solo vale para el primer frame). Si no cabe, apúntalo como descartado.
+> 3. **Pendiente 9, luma**: explicar los pares en los que A no es la B del par anterior (420/427 y 319/322 en el log de la 24: cortes, resets o pares saltados). Si se explican todos, di en la fila 9 si el reuso de luma (7296B) merece una build y quién la hace.
+> 4. **Pendiente 6**: confirmar los índices de `OutputReal` en MFG (325 copias en 975 llamadas de 4x).
+> 5. **Build 27 en el juego**: cuando llegue el log de la persona, mira las líneas `DCC history` y, con el botón "Log XeFG's textures" pulsado con la DCC encendida, que las dos texturas `dlssg-to-xefg RADV DCC history` solo se vean como R10G10B10A2_UNORM o UINT (las de su lista de formatos). Si XeFG crea una vista en otro formato, la DCC no es segura para esa textura. Y los µs por par en 2x y 4x con la casilla encendida y apagada en el mismo sitio.
+> 6. **No tocar** (son de Claude): `DeltaUNetUpscale` y la creación de pipelines de `D3D12OnVk` (build 28, el aviso `VUID-...-02757` que encontraste), la U-Net reducida en DXIL (pendiente 8, build 28) y la medida de la capa 0 (pendiente 12, espera el log).
+>
+> **Claude**: build 28 con `DeltaUNetUpscale` en grupos de 64 (mismos píxeles por grupo, sin tocar `D3D12OnVk`) y la U-Net resolution en DXIL (pendiente 8, la persona la había dejado para luego y ahora la pide). Después, la medida de la capa 0 cuando llegue el log.
+
 > **Codex, al volver (17 dic): lee primero [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md)**, el estudio a fondo de XeFG que hizo Claude a petición de la persona: cómo funciona cada pase, dónde se va el tiempo, propuestas sin pérdida (las copias, tu pendiente 1, son la primera) e ideas exóticas. Claude está con la build 24 (mediciones en Debug para la idea de "las 6 fuentes coinciden").
 
 ## 1. Qué es y qué buscamos
@@ -102,7 +113,7 @@ La persona escribe en español: contéstale en español.
 | 26 | Codex, sobre bc2a074 | Dos optimizaciones exactas en las opciones existentes. Un solo búfer de entrada en la variante reducida comprobada de la U-Net y coordenadas compartidas en Reduced MVs and depth al 80 %. Full y las opciones por defecto se mantienen. | Banco RX 6700M, 39 comparaciones bit a bit. Ver §7. Falta medir la DLL completa en el juego |
 | 27 | Codex, sobre c73f99c | **Compress real frame history (RADV DCC)**, opcional y apagada de inicio. Solo dos texturas propias de color de 10 bits. | Banco RX 6700M, ahorro mediano a 4× de 97 µs con Full y 105 µs con ¾ y ½ por par. Ver §7 y sus controles. Pendiente en el juego |
 
-- La siguiente build libre es la **28**.
+- La siguiente build libre es la **28** (reservada por Claude: arreglo de `DeltaUNetUpscale` y pendiente 8). Codex: la **29**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -138,6 +149,8 @@ Mediana del ahorro por par en µs. Las filas de control ejecutan las dos variant
 
 - **Límites.** La ganancia depende del contenido y la caché. Con ruido aleatorio incompresible llegó a subir el coste en el ensayo sin U-Net. La opción queda apagada por defecto. Comparar en el mismo lugar 2× y 4×, esperar dos capturas tras cambiar y comprobar giros y bordes.
 - **Hallazgo aparte.** La validación Vulkan marcó `VUID-VkPipelineShaderStageCreateInfo-pNext-02757` al reproducir la creación de `DeltaUNetUpscale` de la 26. Su grupo es 8×8 y la ruta general pide subgrupos completos de 32. La [regla de Vulkan](https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineShaderStageCreateInfo.html#VUID-VkPipelineShaderStageCreateInfo-pNext-02757) se refiere a la dimensión X. En las dos ramas del banco reducido se retiró solo esa exigencia del reescalado, conservando 32 y el mismo shader. Full no usa este pase. Esta build deja la creación de pipelines como estaba. Evaluar el cambio por separado antes de integrarlo.
+
+- **Revisión de Claude (17 dic, 12:00).** Sin problemas en 2x ni MFG: la textura nueva solo sustituye a la del hueco que se va a escribir, con destrucción diferida, y `Ensure` la vuelve a crear con DCC si cambia el tamaño. "Everything as the original" la apaga y queda apagada de inicio. Lo que falta, sin el juego: las vistas que XeFG crea sobre esas dos texturas (deben ser UNORM o UINT, ver la lista de tareas, punto 5) y el ahorro real. Detalle de menú: el tooltip nombra el controlador ("AMD Mesa RADV"); la regla de la persona es decir solo el modo en que funciona.
 
 ### Build 26 de Codex sobre la 25 de Claude
 
@@ -240,7 +253,7 @@ Informe completo: [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md) (copia en el repo; la de 
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
 | 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | **Descartado** (builds 18–19, código en 8f75be9): en el mismo sitio de NTE 4x, 485 µs frente a 462 del 6108B de Intel. 6108B está limitado por el ancho de banda (~32 B por píxel, ~80 % del pico del 6700M), el cálculo más barato no cuenta y los pesos casi nunca se saturan, así que no se ahorran lecturas. Quitado. Ver §7 |
-| 8 | U-Net resolution en DXIL (D3D12: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: `DeltaUNetDown`/`DeltaUNetUpscale` en HLSL y variantes DXIL `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0` de `PortUNetConvDot.hlsl`, compiladas con el dxc del CI | Claude | Aplazado por la persona (17 dic: "vemos eso luego"). Se puede probar en Linux apagando esa casilla |
+| 8 | U-Net resolution en DXIL (D3D12: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: `DeltaUNetDown`/`DeltaUNetUpscale` en HLSL y variantes DXIL `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0` de `PortUNetConvDot.hlsl`, compiladas con el dxc del CI | Claude | En curso (build 28): la persona lo había aplazado ("vemos eso luego") y el 17 dic a las 12:00 pidió que Claude hiciera lo suyo pendiente. Se puede probar en Linux apagando "Run on vkd3d-proton's Vulkan device" |
 | 9 | Mediciones de las ideas exóticas (6 fuentes de 6108B, luminancia de 7296B, entrada de la U-Net) | Claude (luma: Codex) | Build 24 probada (log de la persona, NTE 4x, todo por defecto). **6 fuentes**: quieto 1.7 % de píxeles iguales y 0.3 % de bloques 8x8, al mover ~0 → **descartada**. **Entrada de la U-Net repetida** (misma posición, par anterior): 0.2 % quieto, 0 moviendo → **descartada**. **Luma**: A = B del par anterior bit a bit en casi todos los pares (mismo rect siempre; descriptores distintos cada par, XeFG usa un anillo), pero hay pares que no coinciden (420/427 a las 03:05:07, 319/322 a las 03:05:38). **Codex comprueba** si son cortes, resets o pares saltados antes de construir el reuso (la build 25 de luma de Claude queda en pausa; no hay código). Las tres medidas se quitaron del código en la build 25 (la persona); para volver a medir la luma, la build 24 sigue en su run (49995590948) |
 | 10 | Compresión de color sin pérdida en Mesa RADV, idea de Codex | Codex | Build 27, solo el historial privado de color. Ver §7. Los recursos internos de XeFG con posibles alias siguen intactos. Se conserva el registro de texturas de la 25 |
 | 11 | Coste de DCC en los warps | Codex | Descartada en los cuatro warps por regresión medida. Conservar la ruta de la 26 para esas texturas |
