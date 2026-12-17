@@ -239,8 +239,8 @@ namespace
 	{
 		ComPtr<ID3D12PipelineState> xefg;
 		std::vector<uint8_t> blob;
-		ComPtr<ID3D12PipelineState> test[3];
-		bool tried[3] = {};
+		ComPtr<ID3D12PipelineState> test[4];
+		bool tried[4] = {};
 	};
 	auto& warpTests = *new std::vector<WarpTests>;
 	thread_local uint32_t warpTestCreating = 0;
@@ -2284,8 +2284,9 @@ namespace
 	// splatLock: D3D12OnVk calls OnPipeline
 	ID3D12PipelineState* WarpTestPipeline(ID3D12PipelineState* pso)
 	{
-		static const char* const Names[] = { "without warp writes", "without reads", "without both" };
-		const int32_t test = std::clamp(Plugin::options.warpTest.load(), 0, 3);
+		static const char* const Names[] = { "without warp writes", "without reads", "without both",
+			"without buffer reads" };
+		const int32_t test = std::clamp(Plugin::options.warpTest.load(), 0, 4);
 		if (!test)
 			return pso;
 

@@ -2168,11 +2168,14 @@ namespace
 	// image, only to measure what part of its time its memory traffic takes. test & 1: its writes to non-arrayed float
 	// storage images (the 4 warps) are left out, the U-Net input it writes keeps the rest of the work alive. test & 2:
 	// every texel it reads (fetch, sample, gather) is read at coordinate 0, the same texel for all, so nearly nothing
-	// comes from memory and the math stays. Returns how many instructions it changed
+	// comes from memory and the math stays. test & 4: the same for its storage buffer reads (the flow and the splat's
+	// candidates), every load at element 0. Returns how many instructions it changed
 	uint32_t WarpTestSurgery(std::vector<uint32_t>& spirv, uint32_t test)
 	{
 		constexpr uint32_t OpTypeFloat = 22, OpTypeImage = 25, OpConstantNull = 46, OpFunction = 54, OpFunctionEnd = 56,
-			OpLoad = 61, OpImageSampleExplicitLod = 88, OpImageFetch = 95, OpImageGather = 96, OpImageWrite = 99;
+			OpVariable = 59, OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpInBoundsAccessChain = 66,
+			OpImageSampleExplicitLod = 88, OpImageFetch = 95, OpImageGather = 96, OpImageWrite = 99,
+			OpAtomicStore = 228, OpAtomicFirst = 227, OpAtomicLast = 242, StorageBuffer = 12;
 		if (spirv.size() < 5)
 			return 0;
 
@@ -2183,6 +2186,7 @@ namespace
 		constexpr uint32_t GlobalValues[] = { 1, 41, 42, 43, 44, 46, 48, 49, 50, 51, 59 };
 		std::map<uint32_t, uint32_t> typeOf;
 		std::set<uint32_t> floats, images, loads;
+		std::set<uint32_t> buffers, constants, written; // storage buffer variables, constant ids, pointers written through
 		bool inFunction = false;
 		size_t firstFunction = 0;
 		for (size_t i = 5; i < spirv.size() && spirv[i] >> 16; i += spirv[i] >> 16)
@@ -2204,6 +2208,14 @@ namespace
 				images.insert(spirv[i + 1]);
 			else if (op == OpLoad && words >= 4 && images.contains(spirv[i + 1]))
 				loads.insert(spirv[i + 2]);
+			if (op == OpVariable && words >= 4 && spirv[i + 3] == StorageBuffer)
+				buffers.insert(spirv[i + 2]);
+			else if (!inFunction && value && op != OpVariable && words >= 3)
+				constants.insert(spirv[i + 2]);
+			if ((op == OpStore || op == OpAtomicStore) && words >= 2)
+				written.insert(spirv[i + 1]);
+			else if (op >= OpAtomicFirst && op <= OpAtomicLast && words >= 4)
+				written.insert(spirv[i + 3]);
 		}
 		if (!firstFunction)
 			return 0;
@@ -2223,6 +2235,24 @@ namespace
 			}
 			const size_t start = body.size();
 			body.insert(body.end(), spirv.begin() + i, spirv.begin() + i + words);
+			if ((test & 4) && (op == OpAccessChain || op == OpInBoundsAccessChain) && words >= 5 &&
+				buffers.contains(spirv[i + 3]) && !written.contains(spirv[i + 2]))
+			{
+				bool moved = false;
+				for (uint32_t w = 4; w < words; w++)
+				{
+					const auto type = typeOf.find(spirv[i + w]);
+					if (constants.contains(spirv[i + w]) || type == typeOf.end())
+						continue;
+					auto [null, added] = nulls.try_emplace(type->second, bound);
+					if (added)
+						bound++;
+					body[start + w] = null->second;
+					moved = true;
+				}
+				changed += moved;
+				continue;
+			}
 			if ((test & 2) && (op == OpImageFetch || op == OpImageSampleExplicitLod || op == OpImageGather) && words >= 5)
 			{
 				const auto type = typeOf.find(spirv[i + 4]);

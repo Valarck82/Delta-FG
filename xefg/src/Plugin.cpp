@@ -441,14 +441,16 @@ namespace
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
 
 		// The 42068B test (Plugin::Options::warpTest): its pipelines are created the first time each is picked
-		const char* const warpItems[] = { "Off", "Without warp writes", "Without reads", "Without both" };
-		int32_t warpTest = std::clamp(Plugin::options.warpTest.load(), 0, 3);
-		const bool warpDisabled[] = { false, false, false, false };
-		if (api->Combo("42068B test", &warpTest, warpItems, 4, warpDisabled))
+		const char* const warpItems[] = { "Off", "Without warp writes", "Without reads", "Without both",
+			"Without buffer reads" };
+		int32_t warpTest = std::clamp(Plugin::options.warpTest.load(), 0, 4);
+		const bool warpDisabled[] = { false, false, false, false, false };
+		if (api->Combo("42068B test", &warpTest, warpItems, 5, warpDisabled))
 			Plugin::options.warpTest = warpTest;
 		api->ItemTooltip("Measurement only, the image breaks while it's on. Runs XeFG's biggest shader (42068B, the\n"
-						 "warp) without its 4 warp writes, without reading memory, or without both, to see how much of\n"
-						 "its time is memory. Turn on Per-dispatch profile, then ~15 s per option at the same spot:\n"
+						 "warp) without its 4 warp writes, without reading textures, without both, or without reading its\n"
+						 "buffers (flow and splat candidates), to see how much of its time is memory. Turn on\n"
+						 "Per-dispatch profile, then ~15 s per option at the same spot:\n"
 						 "its line in the log is then \"XeFG 42068B test ...\" instead of \"XeFG 42068B\". Needs \"Run on\n"
 						 "vkd3d-proton's Vulkan device\".\n"
 						 "Not saved.");

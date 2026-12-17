@@ -87,7 +87,9 @@ La persona escribe en español: contéstale en español.
 
 | 22 | f4d5f5e (Claude, run 49983410012) | La persona (17 dic): los duplicados en giros también salen con el de Michau (son de XeFG); que el anti-ghosting no quite los reusos de golpe sino **gradualmente** y con pasos largos ("si lo tengo en 3, para que baje a 2 tiene que ser justificable el ghosting"). Quita las dos casillas de la 21. `Reuse::TurnSteps()`: pasos = cambio del giro (media de 3 frames reales, `CameraMotion::smooth`) frente a la última ejecución completa / `reuseMotion`; `DueInner()` ejecuta completo cuando `calls >= every - pasos` (mínimo 1). Valor por defecto 0.01 (~16 px por frame a 1440p), clave nueva `ReuseTurnStep`; los botones ponen 0.01 | — |
 
-- La siguiente build libre es la **23**.
+| 23 | (Claude) | "42068B test" con un 5.º modo, **"Without buffer reads"** (`test & 4`: los 44 `OpAccessChain` sobre los SSBO del flujo y de los candidatos del splat leen el elemento 0; comprobado con dxil-spirv local sobre el DXIL real, mismas cuentas que en el juego: 16 / 52 / 44). Para decidir si compensa reescribir 42068B leyendo una sola vez lo que comparten los 4 píxeles de cada hilo. La persona pidió borrar la prueba en cuanto responda. Tooltip de U-Net resolution sin arquitecturas | — |
+
+- La siguiente build libre es la **24**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
