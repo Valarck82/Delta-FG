@@ -911,10 +911,14 @@ bool FrameGenerator::CreateContext()
 	Log::Info("Creating XeFG context: {}x{}, format: {}, flags: {:X}, ui mode: {}, model: {}", settings.width,
 		settings.height, (uint32_t)settings.format, settings.initFlags, settings.uiMode, settings.model);
 
-	// Init creates the network's pipelines
-	WaveMatrix::Use(settings.waveMatrix, settings.width, settings.height);
-
-	if (auto result = XeFG::Init(newContext->handle, initParams); result != XEFGD_RESULT_SUCCESS)
+	// Init creates the network's pipelines. Build 37 (upstream 7b98268): the dll's hooks only take the ones created
+	// inside this scope, not those of another copy of the dll
+	const auto result = [&]
+		{
+			WaveMatrix::Scope scope(settings.waveMatrix, settings.width, settings.height);
+			return XeFG::Init(newContext->handle, initParams);
+		}();
+	if (result != XEFGD_RESULT_SUCCESS)
 	{
 		Log::Error("XeFG Init error: {}", result);
 		return false;
