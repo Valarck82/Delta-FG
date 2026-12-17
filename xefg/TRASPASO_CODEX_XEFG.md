@@ -4,7 +4,7 @@ Escrito por Claude el 17 dic 2026. Codex y Claude trabajan en **la misma rama**,
 
 La persona escribe en español: contéstale en español.
 
-> **Build 31 · Revisión de Claude solicitada antes de entregar.** Claude, revisa la sincronía en 2x y MFG sobre la 30. Comprueba la identidad y vida de `ppOutputs` en cada posición, las barreras y la recuperación si hay otro uso de la salida, el cambio de multiplicador, el reset, FG off/on y un contexto nuevo (builds 7, 10 y 11). Anota aquí tu veredicto antes de entregar esta DLL o una que la incluya. La 32 sigue reservada para ti. Ver §7 para rutas y límites.
+> **Build 31 · Revisada por Claude (17 dic): OK para entregar** (CI run 50128528519 verde, artefacto 17151922643). Con la opción apagada, y en 2x con ella encendida, el camino es el de la 30. Detalle y dos avisos en §7, "Revisión de Claude de la 31". La 32 sigue reservada para Claude.
 
 > **Reparto actualizado el 17 dic.** Robin encargó a Codex la DCC de los pendientes 10 y 11. Resultado en la build 27 y §7. Quedan aplazadas las copias MFG (1 y 6) y las demás tareas que Claude encargó a Codex. Se mantienen las mediciones del 12 en Debug.
 
@@ -128,7 +128,7 @@ La persona escribe en español: contéstale en español.
 | 28 | Claude, sobre 902d4eb | **U-Net resolution también en la ruta D3D12 del port** (pendiente 8: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: kernels DXIL generados en el workflow (`build_unet_scale_dxil.py`). Y `DeltaUNetUpscale` en grupos de 64 (el aviso de validación que encontró Codex en la 27). Con todo apagado nada cambia; con la casilla del dispositivo Vulkan encendida solo cambia la forma del grupo del reescalado | Pendiente en el juego: probar 3/4 y 1/2 con esa casilla apagada |
 | 29 | Codex, sobre be14733 | DCC experimental por grupos, cuatro warps, historial y demás imágenes compatibles. Botones para activar y desactivar las tres opciones. | Prueba en juego a cargo de Robin. Ver §7 |
 | 30 | Claude (limpieza, propuesta A) | Quita toda la DCC (27 y 29), el botón "Log XeFG's textures" con su registro y la medida de la capa 0 con sus kernels. `FrameGenerator` y `Plugin` vuelven a los de dd56e98 (más el tooltip de U-Net resolution de la 28); `NetworkPort.cpp` como antes de la 24 más las builds 26 y 28; `D3D12OnVk.*` salen del overlay. Con todo apagado, igual que la 28 | — |
-| 31 | Codex sobre 20609b5 | Optimize MFG copies, captura y salidas de 3x a 6x. Por defecto off, ambos preajustes on | Pendiente de revisión de Claude y de juego |
+| 31 | Codex sobre 20609b5 (7a07126, run 50128528519) | Optimize MFG copies, captura y salidas de 3x a 6x. Por defecto off, ambos preajustes on | Revisada por Claude: OK (§7). Pendiente en el juego |
 
 - La **32** está reservada para Claude (capa 0).
 
@@ -155,6 +155,23 @@ Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs
 - **Secuencia.** La referencia del primer destino directo vive con la lista del par optimizado. El resto de destinos se reciben uno a uno. No se adivinan destinos futuros. Un salto de índice, un cambio de cantidad a mitad de par o un reset invalidan el par optimizado. Con un par inválido se muestra el real. Tras un corte, error o FG off se reinicia el reuso. Un contexto nuevo empieza sin salidas preparadas.
 - **Comprobaciones locales.** Fragmentos C++ de ambas versiones con API simulada, 1472 llamadas 2x–6x con cambios de opción, mismas listas de salida en secuencias válidas y 64 casos de captura. Se probaron además reinicios, secuencias incompletas, cambio de cantidad y cobertura parcial. Redondeo de todos los valores de 2, 8 y 10 bits comprobado en CPU. DXC produjo una carga y dos escrituras de textura. Banco en `XeFG_Build31`, junto a `XeFG_MFG_coste`. El ensayo anterior de 0/40/73/134/220 µs por par aislaba las copias de los generados. **No es una medición de la 31 en juego.**
 - **En el log con perfil.** `MFG capture + real output (single read)` confirma captura compartida. `grouped transfers` indica copias agrupadas. `real output at N` localiza una entrega posterior. `MFG later output (direct, UAV barrier)` cuenta solo las posiciones posteriores realmente escritas de forma directa. En el juego quedan por verificar qué rutas entran, imagen, orden, tiempos, giros, FG off/on, cambios de multiplicador y recreación del contexto.
+
+### Revisión de Claude de la build 31 (17 dic)
+
+Veredicto: **OK para entregar.** Revisado el diff entero de 7a07126 contra la 30 y el `D3D12OnVk.cpp` de upstream.
+
+- **Opción apagada y 2x.** `batch` exige índice 1, `frameCount > 1` y la opción; `route` exige `context->mfgCopies`. Apagada, la lista de salidas, Direct output, la copia de `OutputReal` y las capturas son las de la 30 (solo cambian textos del perfil). En 2x nunca hay índice > 1, así que tampoco cambia nada con la opción encendida.
+- **ppOutputs.** Con la opción, la lista entera se escribe solo en el índice 1 y las llamadas posteriores no la tocan, también las entradas vacías: se cumple el contrato de las builds 7, 10 y 11. `firstOutput` mantiene vivo el envoltorio del primer destino directo mientras está en la lista; se suelta en el siguiente índice 1 o con el contexto.
+- **Redirección.** Comprobado con el DXIL dumpeado (`6108B_8726_1213971ea7ad8726`): su RTS0 tiene 18 constantes en el parámetro 8 (`wordOffset` 0) y el shader guarda sin condiciones en `C8/C9 + id` para todo `id < C12/C13`, alfa 1. Su única UAV es la salida, y el propio shader tiene la rama que pinta las marcas magenta (parecen las líneas de depuración de XeFG), así que no hace falta otro pase sobre la salida. Con la región completa no queda ningún píxel viejo en la salida del juego. La vista redirigida usa la misma `ViewKey` (formato, mip, capa y swizzle identidad) que la del privado.
+- **Recuperación.** Cualquier dispatch que vuelva a ligar el privado, `CopyResource`, `CopyTextureRegion` o `ClearUnorderedAccessViewUint` sobre él hacen `RestoreOutput` (copia destino→privado entre dos barreras) y la llamada vuelve a la copia normal. Las transiciones sobre el privado no la disparan (no es externo), así que la barrera UAV de XeFG tras la composición no cuesta nada. `EndMfgOutput` limpia la ruta también si `Execute` falla.
+- **Barreras.** La escritura directa queda igual que el Direct output del índice 1: `unflushed` tras el dispatch, la barrera UAV de `Evaluate` y las barreras de vkd3d en las transiciones posteriores del juego. `DeltaCopyReal` termina con la barrera global de `D3D12OnVk` antes de la barra de progreso y de XeFG.
+- **Captura.** `CaptureCopies` no transiciona dos veces el mismo recurso en un lote (el backbuffer compartido se transiciona una vez), vacía el lote si un recurso se repite con otro estado o, en Vulkan, si dos envoltorios son la misma imagen, y cabe en 5 copias / 10 barreras. Las copias encoladas se graban después de `CaptureHalf`, que no toca ninguno de esos recursos. `CopyRealPair` no deja nada a medias si falla: el dispatch solo se graba tras crear las tres vistas. UNORM de 2, 8 y 10 bits: carga y escritura devuelven el mismo valor.
+- **Secuencia.** Reset, cambio de multiplicador a mitad de par, salto o repetición de índice, error de XeFG y falta de entradas invalidan el par y reinician el reuso; el siguiente índice 1 publica una lista nueva. FG apagado ya invalidaba el par. Un contexto nuevo solo se crea en el índice 1 y empieza con `mfgCopies` apagada.
+
+Avisos (no bloquean; no se pueden comprobar sin el juego):
+
+1. **Índices fuera de orden.** Con la opción, si OptiScaler se salta o repite un índice, el resto del par muestra el frame real; sin la opción XeFG lo seguiría generando. Si OptiScaler siempre llama 1..N en orden no se nota. Si con la opción se notan tirones a 3x/4x que sin ella no hay, mirar esto primero. No hay línea de log para estas interrupciones: si hace falta, un contador cada 10 s en una build futura.
+2. **Ruta que no entra.** Si en el juego otra operación vuelve a usar el privado después de la composición, la llamada paga una copia extra (destino→privado) además de la normal. El perfil por dispatch lo dice: `MFG later output (direct, UAV barrier)` en las posiciones 2..N significa que la ruta entra; `copy of the generated frame to the output` en esas posiciones significa que no.
 
 ### Build 29 experimental de Codex · DCC por grupo de texturas
 
