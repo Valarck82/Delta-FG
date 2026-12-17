@@ -47,6 +47,7 @@ private:
 		ComPtr<ID3D12Resource> mvecs;
 		xefgd_frame_t data{};
 		bool valid = false;
+		bool dccRequested = false; // Delta FG: this slot was created with the history option requested
 		bool halved = false;    // depth and mvecs are reduced ones CaptureHalf wrote (half, or 80 % of an upscaler's)
 		bool padSplat = false;  // XeFG's motion vector splat is recorded as the dll's padded one
 	};

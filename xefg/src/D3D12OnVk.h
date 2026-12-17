@@ -37,6 +37,10 @@ namespace D3D12OnVk
 
 	bool IsDevice(ID3D12Device* device);
 
+	// Delta FG: optional private back-buffer history. Returns a creation reference, or
+	// nullptr to use the ordinary input texture (including when RADV DCC is disabled).
+	ID3D12Resource* TryCreateDccHistory(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc);
+
 	// The PCI vendor of the device's GPU, as Vulkan reports it
 	uint32_t VendorId(ID3D12Device* device);
 

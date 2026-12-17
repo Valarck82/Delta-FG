@@ -776,7 +776,8 @@ namespace
 	}
 
 	// Creates the buffer or image of desc, without memory
-	Resource* CreateResource(Device* device, const D3D12_RESOURCE_DESC& desc, VkMemoryRequirements& reqs)
+	Resource* CreateResource(Device* device, const D3D12_RESOURCE_DESC& desc, VkMemoryRequirements& reqs,
+		const VkImageCreateInfo* history = nullptr)
 	{
 		auto& vk = device->vk;
 		auto resource = New<Resource>(device);
@@ -809,7 +810,7 @@ namespace
 			return nullptr;
 		}
 
-		auto info = ImageCreateInfo(desc, resource->format);
+		auto info = history ? *history : ImageCreateInfo(desc, resource->format);
 		resource->mips = info.mipLevels;
 		resource->layers = info.arrayLayers;
 		resource->desc.MipLevels = (UINT16)info.mipLevels;
@@ -836,6 +837,14 @@ namespace
 		VkDevice handle = resource->device->handle;
 		return (resource->buffer ? vk.vkBindBufferMemory(handle, resource->buffer, memory, offset)
 			: vk.vkBindImageMemory(handle, resource->image, memory, offset)) == VK_SUCCESS;
+	}
+
+	// Delta FG: regular committed resources and the private history use their actual
+	// Vulkan allocation requirements. Placed resources still follow their heap's rules.
+	bool AllocateCommitted(Resource* resource, const VkMemoryRequirements& reqs, D3D12_HEAP_TYPE type)
+	{
+		resource->memory = resource->device->Allocate(reqs.size, type, reqs.memoryTypeBits, &resource->mapped);
+		return resource->memory && BindMemory(resource, resource->memory, 0);
 	}
 
 	// Descriptors, the CPU and GPU handles both point at them
@@ -2739,8 +2748,7 @@ namespace
 			if (!resource)
 				return E_INVALIDARG;
 
-			resource->memory = self->Allocate(reqs.size, type, reqs.memoryTypeBits, &resource->mapped);
-			if (!resource->memory || !BindMemory(resource, resource->memory, 0))
+			if (!AllocateCommitted(resource, reqs, type))
 			{
 				Object::Release(resource);
 				return E_OUTOFMEMORY;
@@ -3082,6 +3090,55 @@ ID3D12GraphicsCommandList* D3D12OnVk::WrapCommandBuffer(ID3D12Device* device, Vk
 }
 
 bool D3D12OnVk::IsDevice(ID3D12Device* device) { return *reinterpret_cast<void***>(device) == Device::VTable(); }
+
+// Delta FG: the two real color frames are private committed images. Unlike XeFG's placed
+// scratch images they have no aliases, and the typed R10 back buffer has a known view family.
+ID3D12Resource* D3D12OnVk::TryCreateDccHistory(ID3D12Device* d, const D3D12_RESOURCE_DESC& desc)
+{
+	if (!IsDevice(d) || desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+		desc.Format != DXGI_FORMAT_R10G10B10A2_UNORM || desc.DepthOrArraySize != 1 ||
+		desc.MipLevels != 1 || desc.SampleDesc.Count != 1 || (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+		return nullptr;
+
+	auto device = As<Device>(d);
+	auto& vk = device->vk;
+	if (device->properties.vendorID != 0x1002 || !vk.vkGetDeviceImageMemoryRequirements)
+		return nullptr;
+	VkPhysicalDeviceDriverProperties driver{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+	VkPhysicalDeviceProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver };
+	vk.vkGetPhysicalDeviceProperties2(device->physicalDevice, &properties);
+	if (driver.driverID != VK_DRIVER_ID_MESA_RADV)
+		return nullptr;
+
+	// On RDNA2 RADV needs both color usage and a complete list of compatible views. Compare
+	// against the same usage without the list, once at creation. No device extension needed.
+	auto info = ImageCreateInfo(desc, ResourceFormat(desc));
+	info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	VkDeviceImageMemoryRequirements query{ VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS, nullptr, &info };
+	VkMemoryRequirements2 plain{ VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+	vk.vkGetDeviceImageMemoryRequirements(device->handle, &query, &plain);
+	const VkFormat views[] = { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_A2B10G10R10_UINT_PACK32 };
+	VkImageFormatListCreateInfo formats{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, nullptr, 2, views };
+	info.pNext = &formats;
+
+	VkMemoryRequirements reqs{};
+	auto resource = CreateResource(device, desc, reqs, &info);
+	if (!resource)
+		return nullptr;
+
+	// Extra allocation is evidence of RADV metadata, not a compression ratio. With nodcc
+	// the sizes match. Fall back to the original path without changing the other frame.
+	const auto base = plain.memoryRequirements.size;
+	if (!base || reqs.size <= base || !AllocateCommitted(resource, reqs, D3D12_HEAP_TYPE_DEFAULT))
+	{
+		Object::Release(resource);
+		return nullptr;
+	}
+
+	Log::Info("DCC history: RADV {}x{}, {} extra bytes ({} vs {})", desc.Width, desc.Height,
+		reqs.size - base, reqs.size, base);
+	return reinterpret_cast<ID3D12Resource*>(resource);
+}
 
 uint32_t D3D12OnVk::VendorId(ID3D12Device* device) { return IsDevice(device) ? As<Device>(device)->properties.vendorID : 0; }
 

@@ -232,7 +232,8 @@ constexpr D3D12_RESOURCE_FLAGS CopyFlags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARG
 	D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
 // A texture of desc in XeFGInputState: texture when it is one, else a fresh one
-static bool Ensure(ID3D12Device* device, ComPtr<ID3D12Resource>& texture, const D3D12_RESOURCE_DESC& desc)
+static bool Ensure(ID3D12Device* device, ComPtr<ID3D12Resource>& texture, const D3D12_RESOURCE_DESC& desc,
+	bool dccHistory = false)
 {
 	if (texture)
 	{
@@ -246,6 +247,14 @@ static bool Ensure(ID3D12Device* device, ComPtr<ID3D12Resource>& texture, const 
 		}
 	}
 
+	if (!texture && dccHistory)
+	{
+		texture.Attach(D3D12OnVk::TryCreateDccHistory(device, desc));
+		if (texture)
+			texture->SetName(L"dlssg-to-xefg RADV DCC history");
+		else
+			Log::Info("DCC history: using original input (format {}, check RADV support and metadata)", (int)desc.Format);
+	}
 	if (!texture)
 		texture = CreateTexture(device, desc, XeFGInputState, L"dlssg-to-xefg input copy");
 
@@ -269,9 +278,11 @@ static DXGI_FORMAT StoredFormat(DXGI_FORMAT format)
 	}
 }
 
+enum class InputCopy { Color, Depth, DccHistory };
+
 // Copies source into copy, (re)created when the source changes, the copy is left in XeFGInputState
 static bool Capture(ID3D12Device* device, ID3D12GraphicsCommandList* cmdList, ID3D12Resource* source,
-	D3D12_RESOURCE_STATES sourceState, ComPtr<ID3D12Resource>& copy, bool isDepth = false)
+	D3D12_RESOURCE_STATES sourceState, ComPtr<ID3D12Resource>& copy, InputCopy kind = InputCopy::Color)
 {
 	if (!source)
 	{
@@ -282,12 +293,12 @@ static bool Capture(ID3D12Device* device, ID3D12GraphicsCommandList* cmdList, ID
 	auto desc = source->GetDesc();
 	desc.Flags &= CopyFlags;
 
-	if (isDepth)
+	if (kind == InputCopy::Depth)
 		MakeReadableDepth(desc);
 	else
 		desc.Format = StoredFormat(desc.Format);
 
-	if (!Ensure(device, copy, desc))
+	if (!Ensure(device, copy, desc, kind == InputCopy::DccHistory))
 		return false;
 
 	Copy(cmdList, copy.Get(), XeFGInputState, source, sourceState);
@@ -919,7 +930,14 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const 
 	if (data.motionVectorScale[0] == 0.0f || data.motionVectorScale[1] == 0.0f)
 		data.motionVectorScale[0] = data.motionVectorScale[1] = 1.0f;
 
-	bool captured = Capture(device.Get(), cmdList, backbuffer, BackbufferState, frame.backbuffer);
+	// Delta FG: sample the option only when capturing a real frame. Replace this slot
+	// when we are about to overwrite it, so the previous frame remains valid throughout
+	// a toggle. Remember requests even on fallback to avoid retrying every frame.
+	const bool dcc = Plugin::options.dccHistory && D3D12OnVk::IsDevice(device.Get());
+	if (std::exchange(frame.dccRequested, dcc) != dcc && frame.backbuffer)
+		DeferredDestroy::Add(std::make_shared<ComPtr<ID3D12Resource>>(std::move(frame.backbuffer)));
+	bool captured = Capture(device.Get(), cmdList, backbuffer, BackbufferState, frame.backbuffer,
+		dcc ? InputCopy::DccHistory : InputCopy::Color);
 
 	const Reduce reduce = HalfUsable(depth, mvecs, data);
 	const bool halfUsable = reduce != Reduce::None;
@@ -950,7 +968,7 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const 
 
 	if (!frame.halved)
 	{
-		captured &= Capture(device.Get(), cmdList, depth, InputState, frame.depth, true);
+		captured &= Capture(device.Get(), cmdList, depth, InputState, frame.depth, InputCopy::Depth);
 		captured &= Capture(device.Get(), cmdList, mvecs, InputState, frame.mvecs);
 	}
 

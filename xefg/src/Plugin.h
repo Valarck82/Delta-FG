@@ -79,6 +79,8 @@ namespace Plugin
 		// Vulkan device's images, for the color compression (DCC) work (FrameGenerator::Evaluate)
 		std::atomic_bool watchLayer0 = false;
 		std::atomic_bool logTextures = false;
+		// Delta FG: lossless hardware compression of the two real color frames on RADV.
+		std::atomic_bool dccHistory = false;
 	};
 
 	inline Options options;

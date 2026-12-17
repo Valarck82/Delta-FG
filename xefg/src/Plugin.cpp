@@ -317,7 +317,7 @@ namespace
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 		}
-		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
+		api->ItemTooltip("Maximum reuse preset: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
 						 "and reduced MVs and depth. The most speed and the most risk of softer edges and ghosting on moving things.\n"
 						 "Anti-ghosting on camera turns stays at its default, 0.010.");
 		api->SameLine();
@@ -332,6 +332,8 @@ namespace
 			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
+			Plugin::options.dccHistory = false;
+			api->SetBool(self, "DccHistory", false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -414,6 +416,19 @@ namespace
 						 "Native resolution or native AA: half size per axis (the original's \"Half-res MVs and depth\").\n"
 						 "With an upscaler: 80 % of its render size per axis.\n"
 						 "Edges of moving objects become less defined.");
+		api->Disabled(false);
+
+		const bool vulkan = Plugin::vulkan;
+		bool history = vulkan && Plugin::options.dccHistory;
+		api->Disabled(!vulkan);
+		if (api->Checkbox("Compress real frame history (RADV DCC)", &history))
+		{
+			Plugin::options.dccHistory = history;
+			api->SetBool(self, "DccHistory", history);
+		}
+		api->ItemTooltip("Requests lossless color compression for the two real frames read by XeFG.\n"
+			"AMD Mesa RADV, 10-bit back buffer, Vulkan device only. Check the DCC history lines in the log.\n"
+			"Changes over two real frames. Unsupported configurations keep the original textures.");
 		api->Disabled(false);
 	}
 
@@ -501,6 +516,8 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);
 	if (waveMatrices >= (int32_t)Plugin::WaveMatrices::Off && waveMatrices <= (int32_t)Plugin::WaveMatrices::DotProduct)
 		Plugin::options.waveMatrices = static_cast<Plugin::WaveMatrices>(waveMatrices);
+
+	Plugin::options.dccHistory = api->GetBool(self, "DccHistory", false);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }
