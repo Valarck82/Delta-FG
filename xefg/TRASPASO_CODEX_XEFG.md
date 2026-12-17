@@ -186,6 +186,7 @@ La persona midió en NTE ~0.12 ms con 3/4 y ~0.6 con 1/2. Perfil de una evaluaci
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
 | 7 | Composición final (6108B) propia: convs 1x1 con productos punto int8, pesos en memoria compartida y sin leer las fuentes cuyo peso no cambia el píxel | Claude | **Descartado** (builds 18–19, código en 8f75be9): en el mismo sitio de NTE 4x, 485 µs frente a 462 del 6108B de Intel. 6108B está limitado por el ancho de banda (~32 B por píxel, ~80 % del pico del 6700M), el cálculo más barato no cuenta y los pesos casi nunca se saturan, así que no se ahorran lecturas. Quitado. Ver §7 |
+| 8 | U-Net resolution en DXIL (D3D12: Windows, o vkd3d-proton con "Run on vkd3d-proton's Vulkan device" apagado), modo Int8 dot products: `DeltaUNetDown`/`DeltaUNetUpscale` en HLSL y variantes DXIL `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0` de `PortUNetConvDot.hlsl`, compiladas con el dxc del CI | Claude | Aplazado por la persona (17 dic: "vemos eso luego"). Se puede probar en Linux apagando esa casilla |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 
