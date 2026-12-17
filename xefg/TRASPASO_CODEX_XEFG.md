@@ -124,12 +124,12 @@ Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las 
 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
-| 1 | Copias de captura | Codex | Propuesta en §7. Pendiente de decidir con Robin |
+| 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Estudiando viabilidad, pendiente de que Robin confirme. Codex: no tocar 6108B ni la capa 11 de la U-Net mientras tanto |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
-| 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | libre (propuesto para Codex) | Verificado por Claude, sin pérdida |
-| 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | libre | — |
+| 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Verificar y quitar solo trabajo sin consumidor en reuso. La capa 11 queda para Claude |
+| 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | Codex | Diagnóstico por par sin suprimir escrituras |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 
