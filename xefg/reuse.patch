@@ -1,8 +1,54 @@
 diff --git a/src/D3D12OnVk.cpp b/src/D3D12OnVk.cpp
-index 592d447..5599c89 100644
+index 592d447..bd0ea64 100644
 --- a/src/D3D12OnVk.cpp
 +++ b/src/D3D12OnVk.cpp
-@@ -2399,7 +2399,7 @@ namespace
+@@ -11,6 +11,7 @@
+ #include <cstring>
+ #include <deque>
+ #include <map>
++#include <set>
+ #include <mutex>
+ #include <span>
+ #include <vector>
+@@ -2163,6 +2164,37 @@ namespace
+ 	constexpr uint32_t SpirvMagic = 0x07230203;
+ 	constexpr uint32_t MatrixSubgroupSize = 32;
+ 
++	// Removes every OpImageWrite to a non-arrayed float storage image (measurement of what those writes cost)
++	uint32_t StripFloatImageWrites(std::vector<uint32_t>& spirv)
++	{
++		constexpr uint32_t OpTypeFloat = 22, OpTypeImage = 25, OpLoad = 61, OpImageWrite = 99;
++		std::set<uint32_t> floats, images, loads;
++		for (size_t i = 5; i < spirv.size() && spirv[i] >> 16; i += spirv[i] >> 16)
++		{
++			const uint32_t op = spirv[i] & 0xFFFF, words = spirv[i] >> 16;
++			if (op == OpTypeFloat)
++				floats.insert(spirv[i + 1]);
++			else if (op == OpTypeImage && words >= 9 && floats.contains(spirv[i + 2]) && spirv[i + 5] == 0 && spirv[i + 7] == 2)
++				images.insert(spirv[i + 1]);
++			else if (op == OpLoad && words >= 4 && images.contains(spirv[i + 1]))
++				loads.insert(spirv[i + 2]);
++		}
++		std::vector<uint32_t> out(spirv.begin(), spirv.begin() + 5);
++		uint32_t removed = 0;
++		for (size_t i = 5; i < spirv.size() && spirv[i] >> 16; i += spirv[i] >> 16)
++		{
++			const uint32_t op = spirv[i] & 0xFFFF, words = spirv[i] >> 16;
++			if (op == OpImageWrite && loads.contains(spirv[i + 1]))
++			{
++				removed++;
++				continue;
++			}
++			out.insert(out.end(), spirv.begin() + i, spirv.begin() + i + words);
++		}
++		spirv = std::move(out);
++		return removed;
++	}
++
+ 	bool IsSpirv(const D3D12_SHADER_BYTECODE& bytecode)
+ 	{
+ 		return bytecode.BytecodeLength >= 20 && bytecode.BytecodeLength % 4 == 0 &&
+@@ -2399,11 +2431,13 @@ namespace
  				if (!replacement.empty() && !replaced)
  				{
  					Log::Warn("Flow upsample: the replacement can't be translated, using XeFG's shader");
@@ -11,6 +57,12 @@ index 592d447..5599c89 100644
  				}
  
  				if (!replaced && !Translate(self, desc->CS, translation, spirv))
+ 					return E_INVALIDARG;
++				if (!replaced && NetworkPort::StripWarpWrites(desc->CS.pShaderBytecode, desc->CS.BytecodeLength))
++					Log::Info("Warp 42068B: {} image writes left out", StripFloatImageWrites(spirv));
+ 			}
+ 
+ 			auto pso = New<PipelineState>(self);
 diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
 index 86697c3..2decba2 100644
 --- a/src/FrameGenerator.cpp
@@ -208,19 +260,10 @@ index 86697c3..2decba2 100644
  	if (outputReal)
  		DrawProgressBar(cmdList, output, progress.done, progress.total);
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..6c7e3e6 100644
+index 9e55ef5..0b5da71 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
-@@ -35,6 +35,8 @@
- #endif
- #include "shaders/PortUNetUp.h"
- #include "shaders/XeFGFlowUp.h"
-+#include "shaders/XeFGWarp42068.h"
-+#include "shaders/XeFGWarp42068NoStore.h"
- #include "shaders/XeFGSplatPadded.h"
- 
- #include <Windows.h>
-@@ -45,8 +47,12 @@
+@@ -45,8 +45,12 @@
  #include <atomic>
  #include <chrono>
  #include <condition_variable>
@@ -233,7 +276,7 @@ index 9e55ef5..6c7e3e6 100644
  #include <format>
  #include <initializer_list>
  #include <map>
-@@ -278,7 +284,7 @@ namespace
+@@ -278,7 +282,7 @@ namespace
  	constexpr Original<SetViewFn, SetCbv> setCbv;
  	constexpr Original<SetViewFn, SetSrv> setSrv;
  	constexpr Original<SetViewFn, SetUav> setUav;
@@ -242,7 +285,7 @@ index 9e55ef5..6c7e3e6 100644
  	constexpr Original<BarrierFn, Barrier> barrier;
  
  	// What XeFG set on the list it records into, from Begin to End
-@@ -311,6 +317,217 @@ namespace
+@@ -311,6 +315,217 @@ namespace
  		return recording && recording->list == list ? recording : nullptr;
  	}
  
@@ -460,7 +503,7 @@ index 9e55ef5..6c7e3e6 100644
  	// The port's kernels, buffers and repacked weights on one device
  	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
  	constexpr uint32_t UNetLayers = 12; // and of the U-Net
-@@ -1068,6 +1285,7 @@ namespace
+@@ -1068,6 +1283,7 @@ namespace
  	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
  	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -468,7 +511,7 @@ index 9e55ef5..6c7e3e6 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1324,139 @@ namespace
+@@ -1106,9 +1322,139 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -608,7 +651,7 @@ index 9e55ef5..6c7e3e6 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1471,10 @@ namespace
+@@ -1123,6 +1469,10 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -619,7 +662,7 @@ index 9e55ef5..6c7e3e6 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1505,8 @@ namespace
+@@ -1153,6 +1503,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -628,7 +671,7 @@ index 9e55ef5..6c7e3e6 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1524,7 @@ namespace
+@@ -1170,6 +1522,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -636,7 +679,7 @@ index 9e55ef5..6c7e3e6 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1545,7 @@ namespace
+@@ -1190,6 +1543,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -644,7 +687,7 @@ index 9e55ef5..6c7e3e6 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1573,7 @@ namespace
+@@ -1217,6 +1571,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -652,7 +695,7 @@ index 9e55ef5..6c7e3e6 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1332,6 +1689,7 @@ namespace
+@@ -1332,6 +1687,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -660,7 +703,7 @@ index 9e55ef5..6c7e3e6 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1714,7 @@ namespace
+@@ -1356,6 +1712,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -668,7 +711,7 @@ index 9e55ef5..6c7e3e6 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,8 +1791,14 @@ namespace
+@@ -1432,8 +1789,14 @@ namespace
  
  		UavBarrier(list);
  
@@ -683,7 +726,7 @@ index 9e55ef5..6c7e3e6 100644
  			const auto& d = UNetDefs[i];
  			const auto& v = variants[i];
  			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
-@@ -1522,6 +1887,8 @@ namespace
+@@ -1522,6 +1885,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -692,7 +735,7 @@ index 9e55ef5..6c7e3e6 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +1994,8 @@ namespace
+@@ -1627,6 +1992,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -701,7 +744,7 @@ index 9e55ef5..6c7e3e6 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2217,8 @@ namespace
+@@ -1848,6 +2215,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -710,7 +753,7 @@ index 9e55ef5..6c7e3e6 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2333,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2331,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
@@ -739,30 +782,28 @@ index 9e55ef5..6c7e3e6 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2106,9 +2499,41 @@ NetworkPort::KernelProgress NetworkPort::Progress()
+@@ -2106,9 +2497,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
  	return { done, total };
  }
  
-+// XeFG 1.3.1's warp of both frames and the U-Net's input (42068 bytes), rebuilt from its DXIL (shaders/XeFGWarp42068.hlsl):
-+// DLSSG_TO_XEFG_WARP=replica runs the rebuilt shader as it is, =nostore without writing its 4 full resolution warps
-+// (a broken image, only to measure what those writes cost). Off by default
++// XeFG 1.3.1's warp of both frames and the U-Net's input (42068 bytes). DLSSG_TO_XEFG_WARP=nostore leaves its 4 full
++// resolution warps unwritten (a broken image, only to measure what those writes cost): D3D12OnVk drops their image
++// writes from its translation. Off by default
 +constexpr size_t WarpSize = 42068;
 +constexpr uint64_t WarpHash = 0x650b97d5a03a5927;
-+std::atomic<bool> warpFailed = false;
 +
-+static int WarpMode()
++bool NetworkPort::StripWarpWrites(const void* blob, size_t size)
 +{
-+	static const int mode = []
++	static const bool on = []
 +		{
 +			char setting[16]{};
-+			if (!GetEnvironmentVariableA("DLSSG_TO_XEFG_WARP", setting, sizeof(setting)))
-+				return 0;
-+			const int m = !strcmp(setting, "replica") ? 1 : !strcmp(setting, "nostore") ? 2 : 0;
-+			Log::Info("Warp 42068B: {}", m == 1 ? "rebuilt shader, same output" : m == 2 ?
-+				"rebuilt shader without its 4 warp writes (image broken, measurement only)" : "XeFG's own");
-+			return m;
++			const bool nostore = GetEnvironmentVariableA("DLSSG_TO_XEFG_WARP", setting, sizeof(setting)) &&
++				!strcmp(setting, "nostore");
++			if (nostore)
++				Log::Info("Warp 42068B: its 4 warp writes are left out (image broken, measurement only)");
++			return nostore;
 +		}();
-+	return mode;
++	return on && blob && size == WarpSize && Fnv(blob, size) == WarpHash;
 +}
 +
  std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
@@ -771,34 +812,20 @@ index 9e55ef5..6c7e3e6 100644
 +	if (!blob)
 +		return {};
 +
-+	if (size == WarpSize && !warpFailed && WarpMode() && Fnv(blob, size) == WarpHash)
-+	{
-+		Log::Info("Warp 42068B: XeFG's shader replaced ({})", WarpMode() == 1 ? "replica" : "no warp writes");
-+		return WarpMode() == 1 ? std::span<const uint8_t>(XeFGWarp42068, sizeof(XeFGWarp42068)) :
-+			std::span<const uint8_t>(XeFGWarp42068NoStore, sizeof(XeFGWarp42068NoStore));
-+	}
-+
 +	if (flowUnscaled)
  		return {};
  
  	for (const auto& k : KnownShaders)
-@@ -2118,8 +2543,14 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
+@@ -2118,7 +2532,7 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
  	return {};
  }
  
 -void NetworkPort::ReplacementFailed()
 +void NetworkPort::ReplacementFailed(const void* blob, size_t size)
  {
-+	if (size == WarpSize && blob && Fnv(blob, size) == WarpHash)
-+	{
-+		Log::Warn("Warp 42068B: the rebuilt shader failed, XeFG's runs");
-+		warpFailed = true;
-+		return;
-+	}
  	flowUnscaled = true;
  }
- 
-@@ -2194,6 +2625,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2194,6 +2608,7 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
  	recording = &r;
@@ -806,7 +833,7 @@ index 9e55ef5..6c7e3e6 100644
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2672,29 @@ void NetworkPort::End()
+@@ -2240,5 +2655,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
@@ -837,19 +864,22 @@ index 9e55ef5..6c7e3e6 100644
 +	std::copy(right, right + 3, c.right);
 +}
 diff --git a/src/NetworkPort.h b/src/NetworkPort.h
-index c303885..dea282d 100644
+index c303885..a5ae67b 100644
 --- a/src/NetworkPort.h
 +++ b/src/NetworkPort.h
-@@ -28,7 +28,7 @@ namespace NetworkPort
+@@ -28,7 +28,10 @@ namespace NetworkPort
  	std::span<const uint8_t> Replacement(const void* blob, size_t size);
  
  	// The replacement's pipeline couldn't be created, XeFG's shader runs: flows aren't scaled from now on
 -	void ReplacementFailed();
 +	void ReplacementFailed(const void* blob, size_t size);
++
++	// Whether D3D12OnVk leaves the full resolution warp writes out of this XeFG shader (DLSSG_TO_XEFG_WARP=nostore)
++	bool StripWarpWrites(const void* blob, size_t size);
  
  	// XeFG records into list between Begin and End on this thread; path: the wave matrices or dot products the port's
  	// kernels use, None records XeFG's own dispatches. time: the generated frame's interpolation time when it isn't one of those
-@@ -76,4 +76,8 @@ namespace NetworkPort
+@@ -76,4 +79,8 @@ namespace NetworkPort
  	};
  
  	KernelProgress Progress();
