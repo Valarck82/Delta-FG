@@ -29,6 +29,23 @@ jobs:
         working-directory: up
         run: git apply --whitespace=nowarn ../delta/xefg/reuse.patch
 
+      # The dll's rebuilt XeFG shaders (xefg/shaders/*.hlsl) -> headers, with the Windows SDK's dxc
+      - name: Compile rebuilt XeFG shaders
+        shell: pwsh
+        run: |
+          $dxc = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $dxc --version
+          Copy-Item delta\xefg\shaders\*.hlsl up\src\shaders\
+          function Build($name, $defines) {
+            $out = "up\src\shaders\$name.h"
+            & $dxc -T cs_6_6 -E main -HV 2018 -O3 @defines -Fh $out -Vn $name up\src\shaders\XeFGWarp42068.hlsl
+            if ($LASTEXITCODE) { exit 1 }
+            (Get-Content $out) -replace '\bBYTE\b', 'unsigned char' | Set-Content $out
+          }
+          Build "XeFGWarp42068" @()
+          Build "XeFGWarp42068NoStore" @("-D", "XEFG_NO_WARP_STORES")
+          Get-Content up\src\shaders\XeFGWarp42068.h -TotalCount 12
+
       - uses: microsoft/setup-msbuild@v2
 
       - name: Build
