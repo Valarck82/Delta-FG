@@ -204,7 +204,7 @@ index da0d7cb..afd8398 100644
  	uint32_t VendorId(ID3D12Device* device);
  
 diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
-index 86697c3..db8404e 100644
+index 86697c3..02aa260 100644
 --- a/src/FrameGenerator.cpp
 +++ b/src/FrameGenerator.cpp
 @@ -10,7 +10,11 @@
@@ -372,7 +372,7 @@ index 86697c3..db8404e 100644
  	// Init creates the network's pipelines
  	WaveMatrix::Use(settings.waveMatrix, settings.width, settings.height);
  
-@@ -820,12 +963,52 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const
+@@ -820,12 +963,53 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const
  	frame.valid = captured;
  }
  
@@ -381,7 +381,8 @@ index 86697c3..db8404e 100644
 +// Whether XeFG can write the generated frame straight into the game's output instead of its own texture, saving the
 +// copy between them: a 2D UAV of the format XeFG writes and of the outputs' size, filled by the back buffer (with
 +// letterboxing the dll's outputs keep black around XeFG's region, the game's would keep a stale one).
-+// DLSSG_TO_XEFG_DIRECT_OUTPUT: 0 off, 1 only with one generated frame per pair (2X), 2 (default) at every multiplier
++// DLSSG_TO_XEFG_DIRECT_OUTPUT: 0 off, 1 only with one generated frame per pair (2X), 2 (default) also the first
++// generated frame of a pair at 3X and up
 +bool FrameGenerator::DirectOutputUsable(ID3D12Resource* output, uint32_t frameCount) const
  {
 +	static const uint32_t mode = []
@@ -427,25 +428,26 @@ index 86697c3..db8404e 100644
  	outputDesc.Format = settings.format;
  	outputDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
  
-@@ -851,9 +1034,14 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
+@@ -851,9 +1035,15 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
  	fill(context->frames[context->current ^ 1], params.prev);
  	fill(context->frames[context->current], params.next);
  
 -	// XeFG wants the same array for every frame of a pair
 -	static_assert(sizeof(ComPtr<ID3D12Resource>) == sizeof(ID3D12Resource*));
 -	params.ppOutputs = reinterpret_cast<ID3D12Resource* const*>(context->outputs);
-+	// XeFG wants the same array for every frame of a pair: the frame being generated is written into the game's output
-+	// when it can be, the other entries stay the dll's
-+	direct = DirectOutputUsable(output, frameCount);
++	// XeFG wants the same array for every frame of a pair, and takes it at the pair's first frame: an entry changed
++	// later in the pair isn't written (3X and up showed old frames). So only a pair's first generated frame goes
++	// straight into the game's output, the later ones into the dll's outputs and are copied
++	direct = frameIndex == 1 && DirectOutputUsable(output, frameCount);
 +	for (uint32_t i = 0; i < MaxFrames; i++)
 +		context->outputPtrs[i] = context->outputs[i].Get();
 +	if (direct)
-+		context->outputPtrs[frameIndex - 1] = output;
++		context->outputPtrs[0] = output;
 +	params.ppOutputs = context->outputPtrs;
  	params.pOutputBases = context->outputBases;
  	params.numInterpolatedFrames = (uint8_t)frameCount;
  	params.uiCompositionEnabled = settings.uiMode != XEFGD_UI_MODE_AUTO;
-@@ -875,7 +1063,7 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
+@@ -875,7 +1065,7 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
  	const float flowTime = !middle ? 0.0f : time > 0.0f ? time : (float)frameIndex * (1.0f / (float)(frameCount + 1));
  
  	NetworkPort::Begin(cmdList, Plugin::options.networkPort ? settings.waveMatrix : WaveMatrix::Path::None,
@@ -454,7 +456,7 @@ index 86697c3..db8404e 100644
  		context->frames[context->current].padSplat);
  	auto result = XeFG::Execute(context->handle, cmdList, params, time);
  	NetworkPort::End();
-@@ -937,9 +1125,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -937,9 +1127,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		GpuTimer& timer;
  		ID3D12GraphicsCommandList* list;
@@ -466,7 +468,7 @@ index 86697c3..db8404e 100644
  
  	// While the network port's kernels are being created: a bar in the real and the generated frames, only where the
  	// game gets both, else it would blink with every other frame. Never in the back buffer
-@@ -949,6 +1138,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -949,6 +1140,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		Copy(cmdList, outputReal, OutputState, backbuffer, BackbufferState);
  		DrawProgressBar(cmdList, outputReal, progress.done, progress.total);
@@ -474,7 +476,7 @@ index 86697c3..db8404e 100644
  	}
  
  	if (!params.GetOr<uint32_t>("DLSSG.EnableInterp", 1))
-@@ -972,20 +1162,36 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -972,20 +1164,36 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  
  	if (frameIndex == 1)
  	{
