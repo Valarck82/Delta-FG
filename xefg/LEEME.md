@@ -9,6 +9,7 @@ Variables de entorno (opciones de lanzamiento de Steam, antes de `%command%`):
 - `DLSSG_TO_XEFG_COARSE_REUSE=2..6`: red de flujo gruesa (1/64): la entrada y las 7 convoluciones de 224 canales solo 1 de cada N; su cabeza y la red de refinado corren en cada frame.
 
 Solo actúa con el "network port" activo (productos punto INT8 en RDNA2). Si XeFG cambia de textura de salida cada frame, la reutilización de la red gruesa se desactiva sola (lo dice el log).
+- Protecciones del reuse (build 11): todo lo reutilizado se recalcula entero tras un reset, un corte de cámara, un par que no se pudo interpolar, apagar y encender el FG, un contexto nuevo de XeFG o un cambio de multiplicador. Tampoco se reutiliza entre frames con distinto tiempo de interpolación (tiempo elegido por el juego, o 3x/4x con "Share flow nets" desactivado).
 - `DLSSG_TO_XEFG_PROFILE=1`: mide con timestamps de GPU cada dispatch de cada evaluación de XeFG (los de Intel por tamaño y hash del shader o por capa de la red, y los del port por parte y orden) y escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada uno, en orden. Cada intervalo incluye las barreras y copias justo antes del dispatch.
 - Con `DLSSG_TO_XEFG_PROFILE=1` también sale "Profile (dll's evaluation)": el tiempo de las copias y capturas de dlssg-to-xefg alrededor de XeFG, que suman con XeFG lo que marca OptiScaler.
 - `DLSSG_TO_XEFG_DUMP=1`: guarda cada shader que XeFG crea en la carpeta `xefg_shaders` junto al DLL, con el mismo nombre que en el perfil (p. ej. `42068B_5927_....dxil`).
