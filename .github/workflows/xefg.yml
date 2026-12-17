@@ -47,6 +47,9 @@ jobs:
             (Get-Content $out) -replace '\bBYTE\b', 'unsigned char' | Set-Content $out
             Get-Item $out | Select-Object Name, Length
           }
+          # Build 28: the reduced resolution U-Net's DXIL kernels (U-Net resolution on the network port's D3D12 path)
+          python delta\xefg\kernels\build_unet_scale_dxil.py up\src\shaders $dxc up\src\DeltaUNetScaleDxil.h
+          if ($LASTEXITCODE) { exit 1 }
 
       - uses: microsoft/setup-msbuild@v2
 

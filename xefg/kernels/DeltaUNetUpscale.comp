@@ -3,10 +3,13 @@
 // bilinear, edges clamped. XeFG's composition (6108B) then reads it as it reads the U-Net's own: its 1x1 conv is linear,
 // so this interpolates the logits of each subpixel between neighbouring texels. Root signature of a U-Net conv writing
 // XeFG's texture (binding N: root parameter N, 2 .. 5 unused). Dispatch: (ceil(W / 8), ceil(H / 8), 1).
+// Build 28: a group is 64 invocations in one row that cover an 8 x 8 tile, the same pixels and lanes as the 8 x 8 group
+// of before. The dll's own kernels require full subgroups of 32, and Vulkan wants a group's X to be a multiple of that
+// (VUID-VkPipelineShaderStageCreateInfo-pNext-02757, found by Codex).
 #version 460
 #extension GL_EXT_control_flow_attributes : require
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 64) in;
 
 layout(push_constant) uniform Constants { uint W, H, srcW, srcH, srcWP, srcHB; };
 layout(set = 0, binding = 1) readonly buffer SrcBuffer { uvec4 Src[]; };
@@ -16,7 +19,7 @@ uvec4 At(ivec2 p) { return Src[uint(p.y + 1) * srcWP + uint(p.x + 1)]; }
 
 void main()
 {
-	const uvec2 p = gl_GlobalInvocationID.xy;
+	const uvec2 p = gl_WorkGroupID.xy * 8u + uvec2(gl_LocalInvocationIndex & 7u, gl_LocalInvocationIndex >> 3u);
 	if (p.x >= W || p.y >= H)
 		return;
 	const vec2 f = (vec2(p) + 0.5) * vec2(srcW, srcH) / vec2(W, H) - 0.5;

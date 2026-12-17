@@ -399,8 +399,8 @@ namespace
 		api->ItemTooltip("Runs XeFG's blending network (the U-Net, the biggest cost of each generated frame) at 3/4 or\n"
 						 "1/2 of its size per axis: its input is shrunk and its output stretched back. Faster, slightly\n"
 						 "softer blending at the edges of moving things: compare with Full.\n"
-						 "Only works in Int8 dot products mode (the Status line shows \"int8 dot products\") with\n"
-						 "\"Run on vkd3d-proton's Vulkan device\" on. In any other mode it stays at Full.");
+						 "Only works in Int8 dot products mode (the Status line shows \"int8 dot products\").\n"
+						 "In any other mode it stays at Full.");
 
 		// The original's "Half-res MVs and depth" (key HalfInputs), moved here, and with an upscaler 80 % instead of
 		// nothing (FrameGenerator::CaptureHalf). Where it can't apply nothing is reduced whatever the setting says
