@@ -64,8 +64,8 @@ namespace Plugin
 		// full (0: off)
 		std::atomic<float> reuseMotion = 0.004f;
 		// XeFG writes the generated frame straight into the game's output: 0 off, 1 at 2X, 2 at 2X and a pair's first
-		// generated frame at 3X and up
-		std::atomic<int32_t> directOutput = 2;
+		// generated frame at 3X and up. Off by default like every speed-up: by default this build is the original
+		std::atomic<int32_t> directOutput = 0;
 		// Not saved: GPU time of every dispatch in the log (costs ~40 us per dispatch), XeFG's shaders to files
 		std::atomic_bool profile = false;
 		std::atomic_bool dumpShaders = false;

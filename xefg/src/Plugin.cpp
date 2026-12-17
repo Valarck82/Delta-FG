@@ -303,8 +303,8 @@ namespace
 		api->Section("Speed-ups");
 		api->TextColored(1.0f, 0.85f, 0.2f, 1.0f, "Possible image quality loss, use at your own risk");
 
-		// Defaults: what the original dlssg-to-xefg does (the lossless Direct output aside). Recommended: a balance of
-		// speed and image quality the person picked (17 dic): reuses 1 of every 3, U-Net at 3/4
+		// Defaults: every speed-up off, what the original dlssg-to-xefg does. Recommended: a balance of speed and image
+		// quality the person picked (17 dic): reuses 1 of every 3, U-Net at 3/4, and Direct output (same image)
 		static constexpr int32_t RecommendedReuse = 3, RecommendedScale = 1;
 		const auto setInt = [](const char* key, std::atomic<int32_t>& option, int32_t value)
 			{
@@ -317,9 +317,10 @@ namespace
 			setInt("CoarseReuse", Plugin::options.coarseReuse, RecommendedReuse);
 			setInt("RefineReuse", Plugin::options.refineReuse, RecommendedReuse);
 			setInt("UNetScale", Plugin::options.unetScale, RecommendedScale);
+			setInt("DirectOutput", Plugin::options.directOutput, 2);
 		}
-		api->ItemTooltip("Reuses at 1 of every 3 and U-Net resolution 3/4: a good balance of speed and image quality.\n"
-						 "Not the default: by default everything runs like the original dlssg-to-xefg.");
+		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4 and Direct output: a good balance of speed and\n"
+						 "image quality. Not the default: by default everything runs like the original dlssg-to-xefg.");
 		api->SameLine();
 		if (api->Button("Defaults (original)"))
 		{
@@ -327,12 +328,11 @@ namespace
 			setInt("CoarseReuse", Plugin::options.coarseReuse, 1);
 			setInt("RefineReuse", Plugin::options.refineReuse, 1);
 			setInt("UNetScale", Plugin::options.unetScale, 0);
-			setInt("DirectOutput", Plugin::options.directOutput, 2);
+			setInt("DirectOutput", Plugin::options.directOutput, 0);
 			Plugin::options.reuseMotion = 0.004f;
 			api->SetFloat(self, "ReuseMotion", 0.004f);
 		}
-		api->ItemTooltip("Everything as the original dlssg-to-xefg: no reuse, U-Net at full resolution. Direct output\n"
-						 "stays on (same image, only skips a copy).");
+		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
 		const auto every = [](const char* label, const char* key, std::atomic<int32_t>& option, const char* tooltip)
 			{
@@ -376,7 +376,7 @@ namespace
 			api->SetInt(self, "DirectOutput", Plugin::options.directOutput);
 		}
 		api->ItemTooltip("XeFG writes the generated frame straight into the game's output instead of copying it.\n"
-						 "Same image, on by default. Off copies like the original dlssg-to-xefg.");
+						 "Same image. Off (the default) copies like the original dlssg-to-xefg.");
 
 		bool profile = Plugin::options.profile;
 		if (api->Checkbox("Per-dispatch profile (log)", &profile))
