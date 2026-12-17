@@ -322,6 +322,8 @@ namespace
 		VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 		VkDevice handle = VK_NULL_HANDLE;
 		VkPhysicalDeviceProperties properties{};
+		PFN_vkGetPhysicalDeviceImageFormatProperties dccSupport = nullptr;
+		std::atomic<uint32_t> dccTargets{ 0 };
 		VkPhysicalDeviceMemoryProperties memoryProperties{};
 		LUID luid{};
 		bool integerDotProduct = false;
@@ -503,6 +505,7 @@ namespace
 		static void** VTable();
 
 		D3D12_HEAP_DESC desc{};
+		uint32_t dccTargets = 0;
 		VkDeviceMemory memory = VK_NULL_HANDLE;
 		uint8_t* mapped = nullptr;
 
@@ -564,6 +567,7 @@ namespace
 		uint64_t offset = 0, size = 0;
 		std::vector<DXGI_FORMAT> otherViews;
 		uint32_t aliasedTo = 0;
+		bool dcc = false;
 		void ViewedAs(DXGI_FORMAT format);
 		uint8_t* mapped = nullptr;
 		uint64_t address = 0;
@@ -775,9 +779,78 @@ namespace
 		return info;
 	}
 
+	// Delta FG: classify the typed UAVs XeFG places in its heaps. The full-size color
+	// surfaces connect the warp and composition passes. Other data has its own switch.
+	constexpr uint32_t DccWarps = 1, DccOther = 2;
+	bool ColorSurface(DXGI_FORMAT format)
+	{
+		return format == DXGI_FORMAT_R10G10B10A2_UNORM || format == DXGI_FORMAT_R8G8B8A8_UNORM ||
+			format == DXGI_FORMAT_B8G8R8A8_UNORM || format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+	}
+
+	struct DccPlan
+	{
+		VkFormat views[2]{};
+		VkImageFormatListCreateInfo list{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO };
+		VkImageCreateInfo image{};
+		VkDeviceSize plainSize = 0;
+		VkMemoryRequirements requirements{};
+		bool warp = false;
+
+		// Keep the view list and the create info alive together for both the sizing
+		// query and vkCreateImage. Never change the format, precision or copy commands.
+		bool Prepare(Device* d, const D3D12_RESOURCE_DESC& desc)
+		{
+			if (!d->dccSupport || desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+				desc.SampleDesc.Count != 1 || desc.MipLevels != 1 || !desc.DepthOrArraySize ||
+				(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+				return false;
+
+			// Only typed views. Omit typeless, depth/stencil, and formats without a
+			// matching color view. Float depth copies are ordinary R32_FLOAT images.
+			const auto f = ResourceFormat(desc);
+			if (!f || IsDepth(f->vk) || FindFormat(f->vk) != f)
+				return false;
+
+			image = ImageCreateInfo(desc, f);
+			image.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+			VkImageFormatProperties support{};
+			if (d->dccSupport(d->physicalDevice, image.format, image.imageType, image.tiling, image.usage,
+					image.flags, &support) != VK_SUCCESS || image.extent.width > support.maxExtent.width ||
+				image.extent.height > support.maxExtent.height || image.arrayLayers > support.maxArrayLayers)
+				return false;
+
+			auto& vk = d->vk;
+			VkDeviceImageMemoryRequirements query{ VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS, nullptr, &image };
+			VkMemoryRequirements2 result{ VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+			vk.vkGetDeviceImageMemoryRequirements(d->handle, &query, &result);
+			plainSize = result.memoryRequirements.size;
+			views[0] = image.format;
+			list.pViewFormats = views;
+			list.viewFormatCount = 1;
+			if (desc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
+				views[list.viewFormatCount++] = VK_FORMAT_A2B10G10R10_UINT_PACK32;
+			image.pNext = &list;
+			vk.vkGetDeviceImageMemoryRequirements(d->handle, &query, &result);
+			requirements = result.memoryRequirements;
+			// RADV on RDNA2 adds metadata only with a compatible list. With nodcc
+			// the sizes match, so the original image and heap layout are retained.
+			return plainSize && requirements.size > plainSize;
+		}
+
+		bool Placed(Device* d, const D3D12_RESOURCE_DESC& desc, uint32_t targets)
+		{
+			if (!targets || desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D)
+				return false;
+			warp = ColorSurface(desc.Format) && desc.DepthOrArraySize == 1 &&
+				(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+			return (targets & (warp ? DccWarps : DccOther)) && Prepare(d, desc);
+		}
+	};
+
 	// Creates the buffer or image of desc, without memory
 	Resource* CreateResource(Device* device, const D3D12_RESOURCE_DESC& desc, VkMemoryRequirements& reqs,
-		const VkImageCreateInfo* history = nullptr)
+		const VkImageCreateInfo* overrideInfo = nullptr)
 	{
 		auto& vk = device->vk;
 		auto resource = New<Resource>(device);
@@ -810,7 +883,7 @@ namespace
 			return nullptr;
 		}
 
-		auto info = history ? *history : ImageCreateInfo(desc, resource->format);
+		auto info = overrideInfo ? *overrideInfo : ImageCreateInfo(desc, resource->format);
 		resource->mips = info.mipLevels;
 		resource->layers = info.arrayLayers;
 		resource->desc.MipLevels = (UINT16)info.mipLevels;
@@ -2711,10 +2784,15 @@ namespace
 						return info;
 					}
 
+					// Query the exact same image that CreatePlacedResource will bind. A
+					// compressed 1440p warp needs another 64 KiB of aligned heap space.
+					DccPlan plan;
 					auto create = ImageCreateInfo(descs[i], format);
 					VkDeviceImageMemoryRequirements query{ VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS, nullptr, &create };
 					VkImage image;
-					if (vk.vkGetDeviceImageMemoryRequirements)
+					if (plan.Placed(self, descs[i], self->dccTargets.load()))
+						reqs.memoryRequirements = plan.requirements;
+					else if (vk.vkGetDeviceImageMemoryRequirements)
 						vk.vkGetDeviceImageMemoryRequirements(self->handle, &query, &reqs);
 					else if ((result = vk.vkCreateImage(self->handle, &create, nullptr, &image)) == VK_SUCCESS)
 					{
@@ -2772,6 +2850,7 @@ namespace
 		{
 			auto heap = New<Heap>(self);
 			heap->desc = *desc;
+			heap->dccTargets = self->dccTargets.load();
 			heap->memory = self->Allocate(desc->SizeInBytes, HeapType(desc->Properties), ~0u, &heap->mapped);
 			if (!heap->memory)
 			{
@@ -2786,23 +2865,49 @@ namespace
 			const D3D12_RESOURCE_DESC* desc, D3D12_RESOURCE_STATES, const D3D12_CLEAR_VALUE*, REFIID riid, void** out)
 		{
 			auto h = As<Heap>(heap);
-			VkMemoryRequirements reqs;
-			auto resource = CreateResource(self, *desc, reqs);
+			const auto heapType = HeapType(h->desc.Properties);
+			DccPlan plan;
+			const bool dcc = heapType == D3D12_HEAP_TYPE_DEFAULT && plan.Placed(self, *desc, h->dccTargets);
+			VkMemoryRequirements reqs{};
+			auto resource = CreateResource(self, *desc, reqs, dcc ? &plan.image : nullptr);
 			if (!resource)
 				return E_INVALIDARG;
 
-			Object::AddRef(h);
-			resource->heap = h;
-			resource->offset = offset; // Delta FG
-			resource->mapped = h->mapped ? h->mapped + offset : nullptr;
-
-			uint32_t type = self->MemoryType(HeapType(h->desc.Properties), ~0u);
-			if (!(reqs.memoryTypeBits & (1u << type)) || offset % reqs.alignment || !BindMemory(resource, h->memory, offset))
+			// Metadata must fit inside the requested heap, never inside a neighbour.
+			// Reject an alias involving DCC in either creation order. The caller can
+			// then rebuild the context with ordinary images and the original offsets.
+			bool fits = offset <= h->desc.SizeInBytes && reqs.size <= h->desc.SizeInBytes - offset;
 			{
-				Log::Error("D3D12OnVk: can't place a resource at {} of a heap", offset);
+				std::scoped_lock guard(self->mutex);
+				if (fits && h->dccTargets)
+					for (const auto* old : self->created)
+						if (old->heap == h && (old->dcc || dcc) && old->offset < offset + reqs.size &&
+							offset < old->offset + old->size)
+						{
+							fits = false;
+							break;
+						}
+				if (fits)
+				{
+					Object::AddRef(h);
+					resource->heap = h;
+					resource->offset = offset;
+					resource->dcc = dcc;
+					resource->mapped = h->mapped ? h->mapped + offset : nullptr;
+				}
+			}
+			uint32_t type = self->MemoryType(heapType, ~0u);
+			if (!fits || type >= 32 || !(reqs.memoryTypeBits & (1u << type)) || offset % reqs.alignment ||
+				!BindMemory(resource, h->memory, offset))
+			{
+				Log::Error("D3D12OnVk: can't place a resource at {} of a heap (DCC {}, fits {})", offset, dcc, fits);
 				Object::Release(resource);
 				return E_INVALIDARG;
 			}
+			if (dcc)
+				Log::Info("DCC {}: RADV {}x{}x{}, format {}, heap offset {}, {} extra bytes",
+					plan.warp ? "warp" : "internal", desc->Width, desc->Height, desc->DepthOrArraySize, (int)desc->Format,
+					offset, reqs.size - plan.plainSize);
 
 			return Return(resource, riid, out);
 		}
@@ -3044,6 +3149,18 @@ ID3D12Device* D3D12OnVk::CreateDevice(const DeviceInfo& info)
 	VkPhysicalDeviceProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id };
 	vk.vkGetPhysicalDeviceProperties2(info.physicalDevice, &properties);
 	device->properties = properties.properties;
+	// Delta FG: only RADV on a device with the Vulkan 1.3 allocation query. Get
+	// format support through the game's Vulkan instance, never enable extensions here.
+	if (device->properties.vendorID == 0x1002 && vk.vkGetDeviceImageMemoryRequirements)
+	{
+		VkPhysicalDeviceDriverProperties driver{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+		VkPhysicalDeviceProperties2 props{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver };
+		vk.vkGetPhysicalDeviceProperties2(info.physicalDevice, &props);
+		if (driver.driverID == VK_DRIVER_ID_MESA_RADV)
+			device->dccSupport = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+				info.getInstanceProcAddr(info.instance, "vkGetPhysicalDeviceImageFormatProperties"));
+	}
+
 	device->storageBuffers = device->properties.limits.minStorageBufferOffsetAlignment <= 4;
 	device->fuseDots = device->properties.vendorID == 0x1002;
 	device->depthColorCopies = info.depthColorCopies;
@@ -3091,52 +3208,41 @@ ID3D12GraphicsCommandList* D3D12OnVk::WrapCommandBuffer(ID3D12Device* device, Vk
 
 bool D3D12OnVk::IsDevice(ID3D12Device* device) { return *reinterpret_cast<void***>(device) == Device::VTable(); }
 
-// Delta FG: the two real color frames are private committed images. Unlike XeFG's placed
-// scratch images they have no aliases, and the typed R10 back buffer has a known view family.
-ID3D12Resource* D3D12OnVk::TryCreateDccHistory(ID3D12Device* d, const D3D12_RESOURCE_DESC& desc)
+// Delta FG: FrameGenerator takes one snapshot before creating the context. Heap
+// creation remembers that snapshot even if the menu changes during an MFG pair.
+void D3D12OnVk::SetDccTargets(ID3D12Device* d, bool warps, bool other)
 {
-	if (!IsDevice(d) || desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-		desc.Format != DXGI_FORMAT_R10G10B10A2_UNORM || desc.DepthOrArraySize != 1 ||
-		desc.MipLevels != 1 || desc.SampleDesc.Count != 1 || (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
-		return nullptr;
-
+	if (!IsDevice(d))
+		return;
 	auto device = As<Device>(d);
-	auto& vk = device->vk;
-	if (device->properties.vendorID != 0x1002 || !vk.vkGetDeviceImageMemoryRequirements)
+	device->dccTargets = device->dccSupport ? (warps ? DccWarps : 0u) | (other ? DccOther : 0u) : 0u;
+	if (warps || other)
+		Log::Info("DCC targets: warps {}, other {}, RADV support {}", warps, other, device->dccSupport != nullptr);
+}
+
+ID3D12Resource* D3D12OnVk::TryCreateDccImage(ID3D12Device* d, const D3D12_RESOURCE_DESC& desc, bool history)
+{
+	if (!IsDevice(d))
 		return nullptr;
-	VkPhysicalDeviceDriverProperties driver{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
-	VkPhysicalDeviceProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver };
-	vk.vkGetPhysicalDeviceProperties2(device->physicalDevice, &properties);
-	if (driver.driverID != VK_DRIVER_ID_MESA_RADV)
+	auto device = As<Device>(d);
+	if (history ? !ColorSurface(desc.Format) : !(device->dccTargets.load() & DccOther))
 		return nullptr;
 
-	// On RDNA2 RADV needs both color usage and a complete list of compatible views. Compare
-	// against the same usage without the list, once at creation. No device extension needed.
-	auto info = ImageCreateInfo(desc, ResourceFormat(desc));
-	info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-	VkDeviceImageMemoryRequirements query{ VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS, nullptr, &info };
-	VkMemoryRequirements2 plain{ VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
-	vk.vkGetDeviceImageMemoryRequirements(device->handle, &query, &plain);
-	const VkFormat views[] = { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_A2B10G10R10_UINT_PACK32 };
-	VkImageFormatListCreateInfo formats{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, nullptr, 2, views };
-	info.pNext = &formats;
-
+	DccPlan plan;
+	if (!plan.Prepare(device, desc))
+		return nullptr;
 	VkMemoryRequirements reqs{};
-	auto resource = CreateResource(device, desc, reqs, &info);
+	auto resource = CreateResource(device, desc, reqs, &plan.image);
 	if (!resource)
 		return nullptr;
-
-	// Extra allocation is evidence of RADV metadata, not a compression ratio. With nodcc
-	// the sizes match. Fall back to the original path without changing the other frame.
-	const auto base = plain.memoryRequirements.size;
-	if (!base || reqs.size <= base || !AllocateCommitted(resource, reqs, D3D12_HEAP_TYPE_DEFAULT))
+	if (reqs.size <= plan.plainSize || !AllocateCommitted(resource, reqs, D3D12_HEAP_TYPE_DEFAULT))
 	{
 		Object::Release(resource);
 		return nullptr;
 	}
-
-	Log::Info("DCC history: RADV {}x{}, {} extra bytes ({} vs {})", desc.Width, desc.Height,
-		reqs.size - base, reqs.size, base);
+	resource->dcc = true;
+	Log::Info("DCC {}: RADV {}x{}, {} extra bytes ({} vs {}), format {}", history ? "history" : "aux",
+		desc.Width, desc.Height, reqs.size - plan.plainSize, reqs.size, plan.plainSize, (int)desc.Format);
 	return reinterpret_cast<ID3D12Resource*>(resource);
 }
 
@@ -3279,7 +3385,9 @@ void D3D12OnVk::LogImages(ID3D12Device* d)
 		std::string views;
 		for (DXGI_FORMAT f : r->otherViews)
 			views += std::format(" {}", (int)f);
-		const std::string where = r->heap ? std::format("heap {} at {}", heapIndex(r->heap), r->offset) : "committed";
+		std::string where = r->heap ? std::format("heap {} at {}", heapIndex(r->heap), r->offset) : "committed";
+		if (r->dcc)
+			where += " DCC";
 		if (r->image)
 			Log::Info("Textures: #{} \"{}\" {}x{}x{} mips {} format {} flags{}{}{}{}, {}, {} bytes{}{}{}", i, r->name,
 				desc.Width, desc.Height, desc.DepthOrArraySize, r->mips, (int)desc.Format,

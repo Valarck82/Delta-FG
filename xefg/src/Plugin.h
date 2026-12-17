@@ -81,6 +81,9 @@ namespace Plugin
 		std::atomic_bool logTextures = false;
 		// Delta FG: lossless hardware compression of the two real color frames on RADV.
 		std::atomic_bool dccHistory = false;
+		// Build 29: the four placed color surfaces and other eligible private images.
+		std::atomic_bool dccWarps = false;
+		std::atomic_bool dccOther = false;
 	};
 
 	inline Options options;

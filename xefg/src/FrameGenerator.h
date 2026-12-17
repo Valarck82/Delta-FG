@@ -35,6 +35,9 @@ private:
 		int32_t model = 0;
 		WaveMatrix::Path waveMatrix = WaveMatrix::Path::None; // int8 wave matrices for the default network
 
+		bool dccWarps = false;
+		bool dccOther = false;
+
 		bool operator==(const Settings&) const = default;
 	};
 

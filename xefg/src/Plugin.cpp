@@ -334,6 +334,10 @@ namespace
 			api->SetBool(self, "HalfInputs", false);
 			Plugin::options.dccHistory = false;
 			api->SetBool(self, "DccHistory", false);
+			Plugin::options.dccWarps = false;
+			Plugin::options.dccOther = false;
+			api->SetBool(self, "DccWarps", false);
+			api->SetBool(self, "DccOther", false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -419,16 +423,41 @@ namespace
 		api->Disabled(false);
 
 		const bool vulkan = Plugin::vulkan;
-		bool history = vulkan && Plugin::options.dccHistory;
 		api->Disabled(!vulkan);
-		if (api->Checkbox("Compress real frame history (RADV DCC)", &history))
+		const auto saveDcc = [](const char* key, std::atomic_bool& option, bool on)
 		{
-			Plugin::options.dccHistory = history;
-			api->SetBool(self, "DccHistory", history);
-		}
-		api->ItemTooltip("Requests lossless color compression for the two real frames read by XeFG.\n"
-			"AMD Mesa RADV, 10-bit back buffer, Vulkan device only. Check the DCC history lines in the log.\n"
-			"Changes over two real frames. Unsupported configurations keep the original textures.");
+			option = on;
+			api->SetBool(self, key, on);
+		};
+		const auto allDcc = [&](bool on)
+		{
+			saveDcc("DccWarps", Plugin::options.dccWarps, on);
+			saveDcc("DccOther", Plugin::options.dccOther, on);
+			saveDcc("DccHistory", Plugin::options.dccHistory, on);
+		};
+		if (api->Button("Compress all eligible textures"))
+			allDcc(true);
+		api->SameLine();
+		if (api->Button("Disable compression"))
+			allDcc(false);
+		api->ItemTooltip("Turns off just the three DCC options. All other speed-ups keep their settings.");
+
+		bool warps = vulkan && Plugin::options.dccWarps;
+		if (api->Checkbox("Compress warp textures (DCC)", &warps))
+			saveDcc("DccWarps", Plugin::options.dccWarps, warps);
+		api->ItemTooltip("Lossless compression of the four color images written by the warp pass and read by composition.\n"
+			"Vulkan device only. Recreates the context. May cost more on writes than it saves on reads.");
+
+		bool history = vulkan && Plugin::options.dccHistory;
+		if (api->Checkbox("Compress real frame history (DCC)", &history))
+			saveDcc("DccHistory", Plugin::options.dccHistory, history);
+		api->ItemTooltip("Lossless compression of the two private real color frames. Changes over two real frames.");
+
+		bool other = vulkan && Plugin::options.dccOther;
+		if (api->Checkbox("Compress other textures (DCC)", &other))
+			saveDcc("DccOther", Plugin::options.dccOther, other);
+		api->ItemTooltip("Other supported XeFG images, input copies and private generated outputs. Recreates the context.\n"
+			"External game images and buffers are unchanged. Use Log XeFG's textures to check actual allocations.");
 		api->Disabled(false);
 	}
 
@@ -518,6 +547,8 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 		Plugin::options.waveMatrices = static_cast<Plugin::WaveMatrices>(waveMatrices);
 
 	Plugin::options.dccHistory = api->GetBool(self, "DccHistory", false);
+	Plugin::options.dccWarps = api->GetBool(self, "DccWarps", false);
+	Plugin::options.dccOther = api->GetBool(self, "DccOther", false);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }

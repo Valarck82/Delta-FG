@@ -185,7 +185,7 @@ static void XeFGLogCallback(const char* message, xefgd_logging_level_t level, vo
 }
 
 static ComPtr<ID3D12Resource> CreateTexture(ID3D12Device* device, D3D12_RESOURCE_DESC desc,
-	D3D12_RESOURCE_STATES state, const wchar_t* name)
+	D3D12_RESOURCE_STATES state, const wchar_t* name, bool auxiliary = false)
 {
 	ComPtr<ID3D12Resource> texture;
 	D3D12_HEAP_PROPERTIES heap{ D3D12_HEAP_TYPE_DEFAULT };
@@ -194,6 +194,17 @@ static ComPtr<ID3D12Resource> CreateTexture(ID3D12Device* device, D3D12_RESOURCE
 	// a committed texture can be refused them
 	desc.Alignment = 0;
 	desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+	// Only the dll's own images. A wrapped game image always keeps its original storage.
+	if (auxiliary)
+	{
+		texture.Attach(D3D12OnVk::TryCreateDccImage(device, desc, false));
+		if (texture)
+		{
+			texture->SetName(name);
+			return texture;
+		}
+	}
 
 	if (HRESULT hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr,
 		IID_PPV_ARGS(&texture));
@@ -231,9 +242,11 @@ static void MakeReadableDepth(D3D12_RESOURCE_DESC& desc)
 constexpr D3D12_RESOURCE_FLAGS CopyFlags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
 	D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
+enum class InputCopy { Color, Depth, History, DccHistory };
+
 // A texture of desc in XeFGInputState: texture when it is one, else a fresh one
 static bool Ensure(ID3D12Device* device, ComPtr<ID3D12Resource>& texture, const D3D12_RESOURCE_DESC& desc,
-	bool dccHistory = false)
+	InputCopy kind = InputCopy::Color)
 {
 	if (texture)
 	{
@@ -247,16 +260,17 @@ static bool Ensure(ID3D12Device* device, ComPtr<ID3D12Resource>& texture, const 
 		}
 	}
 
-	if (!texture && dccHistory)
+	if (!texture && kind == InputCopy::DccHistory)
 	{
-		texture.Attach(D3D12OnVk::TryCreateDccHistory(device, desc));
+		texture.Attach(D3D12OnVk::TryCreateDccImage(device, desc, true));
 		if (texture)
 			texture->SetName(L"dlssg-to-xefg RADV DCC history");
 		else
 			Log::Info("DCC history: using original input (format {}, check RADV support and metadata)", (int)desc.Format);
 	}
 	if (!texture)
-		texture = CreateTexture(device, desc, XeFGInputState, L"dlssg-to-xefg input copy");
+		texture = CreateTexture(device, desc, XeFGInputState, L"dlssg-to-xefg input copy",
+			kind != InputCopy::History && kind != InputCopy::DccHistory);
 
 	return texture != nullptr;
 }
@@ -278,8 +292,6 @@ static DXGI_FORMAT StoredFormat(DXGI_FORMAT format)
 	}
 }
 
-enum class InputCopy { Color, Depth, DccHistory };
-
 // Copies source into copy, (re)created when the source changes, the copy is left in XeFGInputState
 static bool Capture(ID3D12Device* device, ID3D12GraphicsCommandList* cmdList, ID3D12Resource* source,
 	D3D12_RESOURCE_STATES sourceState, ComPtr<ID3D12Resource>& copy, InputCopy kind = InputCopy::Color)
@@ -298,7 +310,7 @@ static bool Capture(ID3D12Device* device, ID3D12GraphicsCommandList* cmdList, ID
 	else
 		desc.Format = StoredFormat(desc.Format);
 
-	if (!Ensure(device, copy, desc, kind == InputCopy::DccHistory))
+	if (!Ensure(device, copy, desc, kind))
 		return false;
 
 	Copy(cmdList, copy.Get(), XeFGInputState, source, sourceState);
@@ -895,6 +907,13 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const 
 	wanted.uiMode = hudless ? XEFGD_UI_MODE_BACKBUFFER_HUDLESS : XEFGD_UI_MODE_AUTO;
 	wanted.model = PickModel(device.Get());
 	wanted.waveMatrix = PickWaveMatrix(device.Get(), wanted.model);
+	// Only a real frame can change the image layout. Keep all output pointers
+	// and resources stable for subsequent calls of the same MFG pair.
+	if (D3D12OnVk::IsDevice(device.Get()))
+	{
+		wanted.dccWarps = Plugin::options.dccWarps;
+		wanted.dccOther = Plugin::options.dccOther;
+	}
 
 	if (wanted != settings)
 	{
@@ -906,7 +925,18 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const 
 	}
 
 	if (!context && !createFailed)
+	{
+		D3D12OnVk::SetDccTargets(device.Get(), settings.dccWarps, settings.dccOther);
 		createFailed = !CreateContext();
+		if (createFailed && (settings.dccWarps || settings.dccOther))
+		{
+			// If XeFG's heap plan cannot accommodate the metadata, retry once
+			// with the original layout. Keep the requested settings to avoid a loop.
+			Log::Warn("DCC: retrying XeFG initialization without compressed heaps");
+			D3D12OnVk::SetDccTargets(device.Get(), false, false);
+			createFailed = !CreateContext();
+		}
+	}
 
 	if (!context)
 		return;
@@ -937,7 +967,7 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const 
 	if (std::exchange(frame.dccRequested, dcc) != dcc && frame.backbuffer)
 		DeferredDestroy::Add(std::make_shared<ComPtr<ID3D12Resource>>(std::move(frame.backbuffer)));
 	bool captured = Capture(device.Get(), cmdList, backbuffer, BackbufferState, frame.backbuffer,
-		dcc ? InputCopy::DccHistory : InputCopy::Color);
+		dcc ? InputCopy::DccHistory : InputCopy::History);
 
 	const Reduce reduce = HalfUsable(depth, mvecs, data);
 	const bool halfUsable = reduce != Reduce::None;
@@ -1049,7 +1079,7 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
 	for (uint32_t i = 0; i < frameCount; i++)
 	{
 		if (!context->outputs[i])
-			context->outputs[i] = CreateTexture(device.Get(), outputDesc, OutputState, L"dlssg-to-xefg output");
+			context->outputs[i] = CreateTexture(device.Get(), outputDesc, OutputState, L"dlssg-to-xefg output", true);
 
 		if (!context->outputs[i])
 			return InterpolateResult::Failed;
