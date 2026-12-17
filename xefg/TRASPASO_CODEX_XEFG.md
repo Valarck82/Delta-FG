@@ -4,6 +4,8 @@ Escrito por Claude el 17 dic 2026. Codex y Claude trabajan en **la misma rama**,
 
 La persona escribe en español: contéstale en español.
 
+> **Codex, al volver (17 dic): lee primero [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md)**, el estudio a fondo de XeFG que hizo Claude a petición de la persona: cómo funciona cada pase, dónde se va el tiempo, propuestas sin pérdida (las copias, tu pendiente 1, son la primera) e ideas exóticas. Claude está con la build 24 (mediciones en Debug para la idea de "las 6 fuentes coinciden").
+
 ## 1. Qué es y qué buscamos
 
 - La persona juega con OptiScaler y el plugin **dlssg-to-xefg** de FakeMichau (GPLv3, <https://github.com/FakeMichau/dlssg-to-xefg>), que hace frame generation con la red de **Intel XeFG** en GPUs AMD. Juego de prueba: Stellar Blade a 1440p. GPU: **RX 6700M de portátil (Navi 22, RDNA2)**, no una 6700 XT. Linux (CachyOS) con Proton / vkd3d-proton.
@@ -171,7 +173,7 @@ La persona midió en NTE ~0.12 ms con 3/4 y ~0.6 con 1/2. Perfil de una evaluaci
 
 ### Estudio a fondo de XeFG (Claude, 17 dic, pedido de la persona: "optimizaciones claras sin tocar la calidad" e ideas exóticas tipo deep reuse)
 
-Informe completo para la persona: https://claude.ai/artifact/GQxJUh6AYSkwzLHPKRyva5 . Hecho con los 38 shaders del volcado de la persona (zip en las subidas del proyecto, descompilados con `dxil-spirv --glsl`), el código de upstream y los perfiles de las builds 22–23. Nada implementado: la persona decide.
+Informe completo: [`XEFG_A_FONDO.md`](XEFG_A_FONDO.md) (copia en el repo; la de la persona: https://claude.ai/artifact/GQxJUh6AYSkwzLHPKRyva5 ). Hecho con los 38 shaders del volcado de la persona (zip en las subidas del proyecto, descompilados con `dxil-spirv --glsl`), el código de upstream y los perfiles de las builds 22–23. Nada implementado: la persona decide.
 
 - Por par: 7296B (luminancia de A y B a 640x360 y 160x90 int8; lee los dos frames enteros), red gruesa, 3916B (sube rasgos de la gruesa), 3832B (sube el flujo a 1/4; tres variantes por escala 2/4/8), 3216B (deforma la luminancia con el flujo grueso), red fina. Por frame generado: FlowUp (upstream), 4004B (splat de MV a t con atomicMax por profundidad), 42068B (warps: `_23` A por flujo, `_24` B por flujo, `_25` A por MV, `_26` B por MV, alfa escrito a 0; entrada de la U-Net), U-Net, 6108B (5 pesos sigmoides; mezcla `_14/_15` con w0, `_12/_13` con w2, `_24/_25` sin mover con w3, w1 y w4 entre ellas; luego UI). 4324B/4680B/6676B son variantes de 7296B, 6032B de 6108B, 38704B/38888B/41888B de 42068B (otros modos de UI); no corren en NTE.
 - Sin pérdida, por orden: copias (pendiente 1, Codex: generados 2–3 directos, captura y copia del real con una sola lectura del backbuffer; ~0.1–0.3 ms por frame real en 4x); 7296B tomando la luminancia de A del par anterior (~40 µs por frame real; comprobar que XeFG usa la misma textura cada par); splat de los 3 tiempos de un par en una pasada (~25 µs por frame generado); no guardar warps y recalcularlos en la composición (0–130 µs, arriesgado); los 3 frames de un par juntos (~100 µs por frame generado, muy arriesgado).
