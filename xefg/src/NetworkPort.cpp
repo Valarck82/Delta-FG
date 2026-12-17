@@ -806,10 +806,10 @@ namespace
 				}
 			}
 
-			if (!ok && !stale)
-				Log::Error(IsFused(job.blob.data)
-					? "Network port: creating the U-Net's last layer fused with the composition failed, they stay apart"
-					: "Network port: creating a kernel failed, XeFG's shaders run");
+			if (!ok && !stale && IsFused(job.blob.data))
+				Log::Error("Network port: creating the U-Net's last layer fused with the composition failed, they stay apart");
+			else if (!ok && !stale)
+				Log::Error("Network port: creating a kernel failed, XeFG's shaders run");
 
 			// Nothing of the job's device is held once the worker is idle (Release waits for that)
 			job.device.Reset();
