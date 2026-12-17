@@ -232,6 +232,19 @@ namespace
 	std::mutex splatLock;
 	thread_local bool padSplat = false;
 
+	// Delta FG: XeFG's warp shader (42068 bytes, 42068B in the profile) and the pipelines of the Debug section's test
+	// (Plugin::Options::warpTest), created from its blob the first time each test is picked. Under splatLock
+	constexpr size_t WarpSize = 42068;
+	struct WarpTests
+	{
+		ComPtr<ID3D12PipelineState> xefg;
+		std::vector<uint8_t> blob;
+		ComPtr<ID3D12PipelineState> test[3];
+		bool tried[3] = {};
+	};
+	auto& warpTests = *new std::vector<WarpTests>;
+	thread_local uint32_t warpTestCreating = 0;
+
 	// A part that didn't match runs XeFG's shaders for good, its dispatches aren't captured any more
 	std::atomic_bool partOff[Parts];
 	// A part whose dispatches the port's kernels took when XeFG last recorded it
@@ -356,6 +369,7 @@ namespace
 		// XeFG's pipelines by blob size and hash, for the labels
 		std::unordered_map<ID3D12PipelineState*, std::pair<size_t, uint64_t>> blobs;
 		std::mutex blobLock;
+		std::unordered_map<ID3D12PipelineState*, std::string> names;
 		thread_local const char* part = nullptr; // the port's part being recorded
 		thread_local uint32_t partDispatch = 0;
 
@@ -377,6 +391,14 @@ namespace
 		{
 			std::scoped_lock guard(blobLock);
 			blobs[pso] = { size, hash };
+			names.erase(pso); // a pipeline of XeFG's where one of the dll's was
+		}
+
+		// Delta FG: a label of its own for a pipeline of the dll's that takes the place of one of XeFG's (the 42068B test)
+		void Name(ID3D12PipelineState* pso, std::string label)
+		{
+			std::scoped_lock guard(blobLock);
+			names[pso] = std::move(label);
 		}
 
 		std::string XeFGLabel(ID3D12PipelineState* pso, const Shader* shader)
@@ -384,6 +406,8 @@ namespace
 			if (shader)
 				return std::format("XeFG {}", LayerNames[int(shader->layer)]);
 			std::scoped_lock guard(blobLock);
+			if (const auto named = names.find(pso); named != names.end())
+				return named->second;
 			const auto it = blobs.find(pso);
 			return it == blobs.end() ? std::string("XeFG ?") : std::format("XeFG {}B {:04x}", it->second.first,
 				uint32_t(it->second.second & 0xffff));
@@ -2245,11 +2269,71 @@ namespace
 	// they only tail call the original, so hooks behind them see their caller's return address and no frame of the
 	// dll's. The recording's work is in functions of its own, which keep the hooks free of anything needing a frame
 
+	// Delta FG: the pipeline of the Debug section's 42068B test that takes the place of XeFG's warp shader pso, pso
+	// itself for any other or where it can't be created. Created here the first time each test is picked, outside
+	// splatLock: D3D12OnVk calls OnPipeline
+	ID3D12PipelineState* WarpTestPipeline(ID3D12PipelineState* pso)
+	{
+		static const char* const Names[] = { "without warp writes", "without reads", "without both" };
+		const int32_t test = std::clamp(Plugin::options.warpTest.load(), 0, 3);
+		if (!test)
+			return pso;
+
+		std::vector<uint8_t> blob;
+		{
+			std::scoped_lock guard(splatLock);
+			for (auto& w : warpTests)
+			{
+				if (w.xefg.Get() != pso)
+					continue;
+				if (w.test[test - 1] || w.tried[test - 1])
+					return w.test[test - 1] ? w.test[test - 1].Get() : pso;
+				w.tried[test - 1] = true;
+				blob = w.blob;
+			}
+		}
+		if (blob.empty())
+			return pso;
+
+		// XeFG's shaders carry their root signature
+		ComPtr<ID3D12Device> device;
+		ComPtr<ID3D12RootSignature> rootSignature;
+		ComPtr<ID3D12PipelineState> created;
+		D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+		desc.CS = { blob.data(), blob.size() };
+		creatingKernel = true;
+		warpTestCreating = uint32_t(test);
+		const bool ok = SUCCEEDED(pso->GetDevice(IID_PPV_ARGS(&device))) &&
+			SUCCEEDED(device->CreateRootSignature(0, blob.data(), blob.size(), IID_PPV_ARGS(&rootSignature))) &&
+			(desc.pRootSignature = rootSignature.Get(), true) &&
+			SUCCEEDED(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&created)));
+		warpTestCreating = 0;
+		creatingKernel = false;
+		if (!ok)
+		{
+			Log::Warn("42068B test {}: the pipeline couldn't be created, XeFG's own runs", Names[test - 1]);
+			return pso;
+		}
+		Profile::Name(created.Get(), std::format("XeFG 42068B test {}", Names[test - 1]));
+		Log::Info("42068B test {}: on (a broken image, only to measure)", Names[test - 1]);
+
+		std::scoped_lock guard(splatLock);
+		for (auto& w : warpTests)
+			if (w.xefg.Get() == pso)
+			{
+				w.test[test - 1] = created;
+				return created.Get();
+			}
+		return pso;
+	}
+
 	__declspec(noinline) ID3D12PipelineState* SetPipelineStateSeen(ID3D12GraphicsCommandList* list,
 		ID3D12PipelineState* pso)
 	{
 		if (auto r = On(list))
 		{
+			if (Plugin::options.warpTest)
+				pso = WarpTestPipeline(pso);
 			r->pso = pso;
 			std::scoped_lock guard(lock);
 			auto it = shaders.find(pso);
@@ -2487,6 +2571,20 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t 
 		}
 	}
 
+	// Delta FG: XeFG's warp shader, for the Debug section's 42068B test
+	if (size == WarpSize)
+	{
+		std::scoped_lock guard(splatLock);
+		// The ones of XeFG's previous contexts, which only this holds now, go with their test pipelines
+		std::erase_if(warpTests, [](const WarpTests& w)
+			{
+				w.xefg.Get()->AddRef();
+				return w.xefg.Get()->Release() == 1;
+			});
+		const auto bytes = static_cast<const uint8_t*>(blob);
+		warpTests.push_back({ pso, std::vector<uint8_t>(bytes, bytes + size) });
+	}
+
 	if (size == SplatSize && hash == SplatHash)
 	{
 		// XeFG's shaders carry their root signature
@@ -2575,6 +2673,11 @@ void NetworkPort::Release(ID3D12Device* device)
 				ComPtr<ID3D12Device> owner;
 				return SUCCEEDED(s.xefg->GetDevice(IID_PPV_ARGS(&owner))) && owner.Get() == device;
 			});
+		std::erase_if(warpTests, [device](const WarpTests& w)
+			{
+				ComPtr<ID3D12Device> owner;
+				return SUCCEEDED(w.xefg->GetDevice(IID_PPV_ARGS(&owner))) && owner.Get() == device;
+			});
 	}
 
 	{
@@ -2593,6 +2696,11 @@ void NetworkPort::Release(ID3D12Device* device)
 	queue.pending.clear();
 	queue.total = queue.done = 0;
 	queue.idle.wait(guard, [] { return !queue.busy; });
+}
+
+uint32_t NetworkPort::WarpTest()
+{
+	return warpTestCreating;
 }
 
 uint32_t NetworkPort::SubgroupSize(const void* blob)

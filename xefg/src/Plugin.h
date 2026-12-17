@@ -72,6 +72,10 @@ namespace Plugin
 		// Delta FG: the fusion U-Net runs at 0 full, 1 three quarters or 2 half of XeFG's input size per axis, its
 		// input resampled and its output interpolated back (NetworkPort's RecordUNet). Int8 dot products on Vulkan only
 		std::atomic<int32_t> unetScale = 0;
+		// Delta FG, not saved: the Debug section's 42068B test, XeFG's warp shader without part of its memory work to
+		// measure it (a broken image): 0 off, 1 without the warp writes, 2 without reads, 3 without both
+		// (NetworkPort::WarpTest)
+		std::atomic<int32_t> warpTest = 0;
 	};
 
 	inline Options options;

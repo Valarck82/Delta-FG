@@ -42,6 +42,7 @@ La persona escribe en español: contéstale en español.
 **`FrameGenerator.cpp`**
 - `Spans`: tiempos de las copias de la propia dll (captura, copia del frame generado, copia del real), solo con el perfil activo.
 - `DirectOutputUsable()` + `Interpolate()`: "Direct output". XeFG escribe el frame generado directamente en la salida de OptiScaler (sin copia) si el recurso es compatible (mismo formato, UAV, tamaño, 1 mip). En 3x/4x solo para el primer frame del par (ver contrato en la sección 7). `Context::outputPtrs` es la lista de salidas que se le da a XeFG; no cambia dentro de un par.
+- `HalfUsable()` / `CaptureHalf()` (build 20, "Reduced MVs and depth"): `Reduce::Half` (MV y profundidad del tamaño del backbuffer: el `HalfInputs.hlsl` de upstream) o `Reduce::Scaled` (de un upscaler: `DeltaScaledInputs`, al 80 % por eje, con su propio `scaledPass`). El escalado de los MV se ajusta igual que en upstream (`half / size`).
 - `Evaluate()`: con salida directa solo pone una barrera UAV; si no, copia como upstream. Llama a `NetworkPort::ResetReuse()` en un contexto nuevo, con FG apagado y tras un par que no se pudo interpolar.
 
 **`NetworkPort.cpp`**
@@ -53,6 +54,7 @@ La persona escribe en español: contéstale en español.
 - `RecordUNet()`: capas 2 a 6 de la U-Net una vez cada N evaluaciones de cada posición. Las demás evaluaciones reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
 - `RecordUNet()`, resolución reducida (build 16, opción "U-Net resolution"): con 3/4 o 1/2 toda la U-Net va a `W x H` reducidos (pares). `DeltaUNetDown` pasa la textura de entrada de XeFG a `part.reduced[0]` (como la lee la capa 0: cada dword + 0x80808080, halo 0x80808080) y `part.reduced[1]` (skip de la capa 11, tal cual). Las capas 0 y 11 usan `DeltaUNetScaleLayers` (los mismos kernels de upstream con `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0`, misma configuración de grupos). `DeltaUNetUpscale` interpola bilinealmente `part.reduced[2]` a la textura de salida de XeFG, que 6108B lee igual que siempre. Solo en la ruta de productos punto SPIR-V. La clave de reuso lleva el tamaño reducido, así que cambiar la opción fuerza una ejecución completa.
 - Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
+- Prueba "42068B test" (build 20, Debug): `OnPipeline()` guarda el blob de 42068 bytes; `WarpTestPipeline()` (desde `SetPipelineStateSeen`) crea al elegir cada prueba un pipeline con `warpTestCreating` puesto, y `D3D12OnVk.cpp` (copia de upstream) aplica `WarpTestSurgery()` a su SPIR-V. Etiqueta propia en el perfil (`Profile::Name`).
 - `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
 
 **`Plugin.cpp / Plugin.h`**
@@ -79,9 +81,9 @@ La persona escribe en español: contéstale en español.
 | 18 | 3aea5b7 + 60c116a (run 49972263589) | Pendiente 7: **Own composition** (6108B propio, casilla apagada por defecto, no está en "Apply recommended" hasta probarla). Incluye la 17 (menú). "Camera turn protection" pasa a llamarse **"Anti-ghosting on camera turns"** con una explicación sencilla (pedido de la persona; la clave del ini sigue siendo `ReuseMotion`) | — |
 | 19 | 8f75be9 (run 49974594885) | Own composition corregida: en la 18 cada fuente se leía dentro de su rama de mezcla y esperaba a la anterior (lecturas en serie, +0.05 ms en NTE 4x según la persona; el kernel sí corrió y la imagen estaba bien). Ahora se lanzan todas las lecturas necesarias juntas y luego se mezcla con selects, sin ramas; la textura de la U-Net se lee antes de la barrera. Sección nueva **Debug** debajo de *Speed-ups* con "Debug lines" (sacada de *Settings*), "Per-dispatch profile (log)" y "Dump XeFG shaders" (`DrawDebug()`; nada se guarda). Pedido de la persona: en la vista normal solo lo que da rendimiento | — |
 
-| 20 | (Claude, sin entregar: va con la siguiente mejora) | Quita "Own composition" (pendiente 7 descartado). Botón **"Apply maximum savings"** (pedido de la persona): reusos 6/6/6, U-Net 1/2, Direct output, Anti-ghosting se queda en 0.004 | — |
+| 20 | (Claude) | Quita "Own composition" (pendiente 7 descartado). Botón **"Apply maximum savings"** (pedido de la persona): reusos 6/6/6, U-Net 1/2, Direct output, Anti-ghosting se queda en 0.004. **"Reduced MVs and depth"** (pedido de la persona): la casilla "Half-res MVs and depth" de Michau pasa a *Speed-ups* (misma clave `HalfInputs`); en nativo/AA nativo sigue a la mitad, con upscaler ahora reduce al 80 % por eje (`FrameGenerator::HalfUsable` devuelve `Reduce::Half/Scaled`, `CaptureHalf(..., scaled)` con `scaledPass` y `xefg/kernels/DeltaScaledInputs.hlsl`, compilado por el workflow con el dxc del SDK de Windows); entra en "Apply maximum savings". Debug: **"42068B test"** (sin escrituras de warp / sin lecturas / sin ambas; `D3D12OnVk.cpp` copiado de upstream con `WarpTestSurgery()`, pipelines creados al elegir cada prueba en `NetworkPort::WarpTestPipeline()`). Tooltip de "U-Net resolution": solo en el modo Int8 dot products | — |
 
-- La siguiente build libre es la **20** (ya lleva lo de arriba).
+- La siguiente build libre es la **21**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -157,6 +159,10 @@ Es un ensayo de escritura y copia, sin ejecutar XeFG. La ruta en el juego sigue 
 
 Se amplió además el banco de dependencias de la build 14 a cinco posiciones. Coincidieron los historiales y la salida simbólica en 22.208 evaluaciones de 2x a 6x, con cambios de multiplicador. Referencia local del banco y resultados en `~/.codex/visualizations/2026/12/12/01a2687c-fd46-77a3-bfa0-90412c922b67/XeFG_MFG_coste`.
 
+### U-Net a 3/4 ahorra poco (Claude, 17 dic, build 20)
+
+La persona midió en NTE ~0.12 ms con 3/4 y ~0.6 con 1/2. Perfil de una evaluación tras cambiar a 3/4 (log de las 23:51): `DeltaUNetDown` ~184 µs y `DeltaUNetUpscale` ~61 µs ya descontado el perfil. Los dos leen o escriben las texturas de 1280x720 enteras, así que su coste casi no baja con la escala; en 3/4 la red solo ahorra ~0.35 ms y se lo comen. Mejora posible, no hecha (la persona pide ahorros grandes): leer la textura con el reescalado dentro de la capa 0 y de la última capa up y quitar `DeltaUNetDown` y sus tensores (~0.1 ms más en 3/4). Para confirmarlo falta un perfil estable a 3/4 con los reusos en off.
+
 ## 8. Shaders de XeFG: volcado y descompilación
 
 - Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
@@ -214,6 +220,7 @@ Prueba de la build 18 en NTE 4x (log con perfil de la persona, 17 dic): "port co
 - Todo depende del tiempo de interpolación (flujo escalado por FlowUp, splat de 4004B al tiempo t): **nada se puede compartir entre los frames falsos de un par**.
 - No guardar los warps y recalcularlos en la composición: 42068B ahorra sus 16 B/px de escrituras (~120 µs), pero la composición tendría que leer para recalcularlos ~15 B/px (frames, splat, `_15`/`_17`) en lugar de los 16 B/px de los warps, con cadenas de lecturas dependientes (flujo → posición → muestra). Ganancia neta estimada 0.05–0.1 ms por frame falso, con mucho riesgo. **No recomendado.**
 - Nota: el GLSL descompilado se puede recompilar con glslang (es la salida de SPIRV-Cross del SPIR-V de dxil-spirv), así que una versión propia partiría del rendimiento de la de Intel, no del 14x más lento de la reconstrucción en HLSL.
+- La persona preguntó si es seguro que está limitado por memoria: no lo es al 100 %. La build 20 trae la prueba "42068B test" (sección Debug) para medirlo. Comprobado con el GLSL descompilado recompilado (glslang + `spirv-val`): sin escrituras quita 16 `OpImageWrite` y deja vivas las 112 lecturas (la entrada de la U-Net las usa), así que mide solo el coste de escribir los warps; sin lecturas cambia las 112 coordenadas por 0 (tras optimizar quedan ~36 lecturas idénticas), así que mide lecturas frente a cálculo.
 - Conclusión: sin cambiar la imagen, lo que queda son las copias de la dll (pendiente 1 de Codex, ~0.1–0.4 ms por frame real en 4x). El resto del coste es tráfico de memoria propio del algoritmo de Intel a 1440p.
 
 ### Más ideas revisadas por Claude (17 dic, tras la build 15)

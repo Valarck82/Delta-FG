@@ -256,20 +256,7 @@ namespace
 		api->ItemTooltip("Improves performance at 3x and 4x but may introduce artifacting with objects that left\n"
 						 "the screen between the two frames. Always active in 5x, 6x and constant fps mode.");
 
-		// Where it can't apply nothing is halved whatever the setting says
-		const bool halfUsable = Plugin::halfInputsUsable;
-		bool halfInputs = halfUsable && Plugin::options.halfInputs;
-		api->Disabled(!halfUsable);
-
-		if (api->Checkbox("Half-res MVs and depth", &halfInputs))
-		{
-			Plugin::options.halfInputs = halfInputs;
-			api->SetBool(self, "HalfInputs", halfInputs);
-		}
-
-		api->ItemTooltip("Only takes effect without upscaling or with native AA.\n"
-						 "Edges of moving objects become less defined.");
-		api->Disabled(false);
+		// Delta FG: "Half-res MVs and depth" is in the Speed-ups section (the person, 17 dic)
 
 		// Without a HUDless image the UI is interpolated whatever the setting says
 		const bool hudlessProvided = Plugin::hudlessProvided;
@@ -327,9 +314,11 @@ namespace
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
 			Plugin::options.reuseMotion = 0.004f;
 			api->SetFloat(self, "ReuseMotion", 0.004f);
+			Plugin::options.halfInputs = true;
+			api->SetBool(self, "HalfInputs", true);
 		}
-		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2 and Direct\n"
-						 "output. The most speed and the most risk of softer edges and ghosting on moving things.\n"
+		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
+						 "and reduced MVs and depth. The most speed and the most risk of softer edges and ghosting on moving things.\n"
 						 "Anti-ghosting on camera turns stays at 0.004 (raising it saves a bit more, with more risk).");
 		api->SameLine();
 		if (api->Button("Defaults (original)"))
@@ -341,6 +330,8 @@ namespace
 			setInt("DirectOutput", Plugin::options.directOutput, 0);
 			Plugin::options.reuseMotion = 0.004f;
 			api->SetFloat(self, "ReuseMotion", 0.004f);
+			Plugin::options.halfInputs = false;
+			api->SetBool(self, "HalfInputs", false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -403,8 +394,25 @@ namespace
 		}
 		api->ItemTooltip("Runs XeFG's blending network (the U-Net, the biggest cost of each generated frame) at 3/4 or\n"
 						 "1/2 of its size per axis: its input is shrunk and its output stretched back. Faster, slightly\n"
-						 "softer blending at the edges of moving things: compare with Full. Int8 dot products path only\n"
-						 "(RDNA2/3 on vkd3d-proton), elsewhere it stays at full.");
+						 "softer blending at the edges of moving things: compare with Full.\n"
+						 "Only works in Int8 dot products mode (Wave matrices: Int8 dot products, or Auto on RDNA2) with\n"
+						 "\"Run on vkd3d-proton's Vulkan device\" on. In any other mode it stays at Full.");
+
+		// The original's "Half-res MVs and depth" (key HalfInputs), moved here, and with an upscaler 80 % instead of
+		// nothing (FrameGenerator::CaptureHalf). Where it can't apply nothing is reduced whatever the setting says
+		const bool halfUsable = Plugin::halfInputsUsable;
+		bool halfInputs = halfUsable && Plugin::options.halfInputs;
+		api->Disabled(!halfUsable);
+		if (api->Checkbox("Reduced MVs and depth", &halfInputs))
+		{
+			Plugin::options.halfInputs = halfInputs;
+			api->SetBool(self, "HalfInputs", halfInputs);
+		}
+		api->ItemTooltip("XeFG gets smaller motion vectors and depth, so its motion vector splat has fewer pixels.\n"
+						 "Native resolution or native AA: half size per axis (the original's \"Half-res MVs and depth\").\n"
+						 "With an upscaler: 80 % of its render size per axis.\n"
+						 "Edges of moving objects become less defined.");
+		api->Disabled(false);
 	}
 
 	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
@@ -429,6 +437,19 @@ namespace
 			Plugin::options.dumpShaders = dump;
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
+
+		// The 42068B test (Plugin::Options::warpTest): its pipelines are created the first time each is picked
+		const char* const warpItems[] = { "Off", "Without warp writes", "Without reads", "Without both" };
+		int32_t warpTest = std::clamp(Plugin::options.warpTest.load(), 0, 3);
+		const bool warpDisabled[] = { false, false, false, false };
+		if (api->Combo("42068B test", &warpTest, warpItems, 4, warpDisabled))
+			Plugin::options.warpTest = warpTest;
+		api->ItemTooltip("Measurement only, the image breaks while it's on. Runs XeFG's biggest shader (42068B, the\n"
+						 "warp) without its 4 warp writes, without reading memory, or without both, to see how much of\n"
+						 "its time is memory. Turn on Per-dispatch profile, then ~15 s per option at the same spot:\n"
+						 "its line in the log is then \"XeFG 42068B test ...\" instead of \"XeFG 42068B\". Needs \"Run on\n"
+						 "vkd3d-proton's Vulkan device\".\n"
+						 "Not saved.");
 	}
 
 	void DrawTab(void*)

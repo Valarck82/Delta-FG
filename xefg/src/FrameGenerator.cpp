@@ -7,6 +7,8 @@
 #include "Plugin.h"
 #include "Util.h"
 #include "shaders/HalfInputs.h"
+// Delta FG: compiled by the workflow from xefg/kernels/DeltaScaledInputs.hlsl
+#include "shaders/DeltaScaledInputs.h"
 
 #include <DirectXMath.h>
 
@@ -332,18 +334,24 @@ static DXGI_FORMAT VectorViewFormat(DXGI_FORMAT format)
 }
 
 // Whether CaptureHalf can halve this depth and these motion vectors, their regions in data: plain 2D textures of the
-// back buffer's size that a shader can read as they are.
+// back buffer's size that a shader can read as they are. Delta FG: or take them down to 80 % per axis where they are an
+// upscaler's, of the same size, smaller than the back buffer.
 // ponytail: on Vulkan the game's images are taken to allow sampling, a Vulkan image can't be asked for its usage
-bool FrameGenerator::HalfUsable(ID3D12Resource* depth, ID3D12Resource* mvecs, const xefgd_frame_t& data) const
+FrameGenerator::Reduce FrameGenerator::HalfUsable(ID3D12Resource* depth, ID3D12Resource* mvecs,
+	const xefgd_frame_t& data) const
 {
 	const auto size = data.backBuffer.size;
 	const auto same = [](xefgd_2d_t a, xefgd_2d_t b) { return a.x == b.x && a.y == b.y; };
+	const auto vectors = data.motionVectors.size;
 
-	if (halfPass.failed || !same(data.depth.size, size) || !same(data.motionVectors.size, size) || size.x < 2 ||
-		size.y < 2)
-	{
-		return false;
-	}
+	Reduce reduce = Reduce::None;
+	if (!halfPass.failed && same(data.depth.size, size) && same(vectors, size) && size.x >= 2 && size.y >= 2)
+		reduce = Reduce::Half;
+	else if (!scaledPass.failed && same(data.depth.size, vectors) && vectors.x <= size.x && vectors.y <= size.y &&
+		!same(vectors, size) && vectors.x >= 5 && vectors.y >= 5)
+		reduce = Reduce::Scaled;
+	if (reduce == Reduce::None)
+		return Reduce::None;
 
 	const auto depthDesc = depth->GetDesc(), vectorDesc = mvecs->GetDesc();
 	const auto readable = [](const D3D12_RESOURCE_DESC& desc)
@@ -353,7 +361,7 @@ bool FrameGenerator::HalfUsable(ID3D12Resource* depth, ID3D12Resource* mvecs, co
 		};
 
 	return readable(depthDesc) && readable(vectorDesc) && DepthViewFormat(depthDesc.Format) != DXGI_FORMAT_UNKNOWN &&
-		VectorViewFormat(vectorDesc.Format) != DXGI_FORMAT_UNKNOWN;
+		VectorViewFormat(vectorDesc.Format) != DXGI_FORMAT_UNKNOWN ? reduce : Reduce::None;
 }
 
 // Gives frame depth and motion vectors of half the size per axis, written by a pass that reads the game's own
@@ -361,22 +369,29 @@ bool FrameGenerator::HalfUsable(ID3D12Resource* depth, ID3D12Resource* mvecs, co
 // passes at the output's size, and it runs over the motion vectors' pixels.
 //
 // For inputs HalfUsable accepts. False when the pass or its textures can't be created: the caller copies them
+//
+// Delta FG, scaled: an upscaler's depth and motion vectors (at its render size) taken down to 80 % per axis by
+// DeltaScaledInputs, the same choice of pixel for footprints of 1 or 2 pixels per axis
 bool FrameGenerator::CaptureHalf(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* depth, ID3D12Resource* mvecs,
-	bool depthInverted, Frame& frame)
+	bool depthInverted, Frame& frame, bool scaled)
 {
 	auto& data = frame.data;
-	const auto size = data.backBuffer.size;
+	auto& halfPass = scaled ? scaledPass : this->halfPass;
+	const auto size = scaled ? data.motionVectors.size : data.backBuffer.size;
 	const DXGI_FORMAT depthFormat = DepthViewFormat(depth->GetDesc().Format);
 	const DXGI_FORMAT vectorFormat = VectorViewFormat(mvecs->GetDesc().Format);
 
 	if (!halfPass.pipeline)
 	{
 		D3D12_COMPUTE_PIPELINE_STATE_DESC pipelineDesc{};
-		pipelineDesc.CS = { HalfInputs, sizeof(HalfInputs) };
+		const D3D12_SHADER_BYTECODE blob = scaled ? D3D12_SHADER_BYTECODE{ DeltaScaledInputs, sizeof(DeltaScaledInputs) } :
+			D3D12_SHADER_BYTECODE{ HalfInputs, sizeof(HalfInputs) };
+		pipelineDesc.CS = blob;
 		const D3D12_DESCRIPTOR_HEAP_DESC heapDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, HalfPass::Sets * 4,
 			D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
 
-		HRESULT hr = device->CreateRootSignature(0, HalfInputs, sizeof(HalfInputs), IID_PPV_ARGS(&halfPass.rootSignature));
+		HRESULT hr = device->CreateRootSignature(0, blob.pShaderBytecode, blob.BytecodeLength,
+			IID_PPV_ARGS(&halfPass.rootSignature));
 		pipelineDesc.pRootSignature = halfPass.rootSignature.Get();
 
 		if (SUCCEEDED(hr))
@@ -387,13 +402,16 @@ bool FrameGenerator::CaptureHalf(ID3D12GraphicsCommandList* cmdList, ID3D12Resou
 
 		if (FAILED(hr))
 		{
-			Log::Warn("Half-size depth and motion vectors: the pass couldn't be created ({:X}), copying them", (uint32_t)hr);
+			Log::Warn("{} depth and motion vectors: the pass couldn't be created ({:X}), copying them",
+				scaled ? "80 %" : "Half-size", (uint32_t)hr);
 			halfPass.failed = true;
 			return false;
 		}
 	}
 
-	const xefgd_2d_t half{ (size.x + 1) / 2, (size.y + 1) / 2 };
+	// Scaled: 80 % rounded, more than half of the size (footprints of at most 2 pixels per axis)
+	const xefgd_2d_t half = scaled ? xefgd_2d_t{ (size.x * 4 + 2) / 5, (size.y * 4 + 2) / 5 } :
+		xefgd_2d_t{ (size.x + 1) / 2, (size.y + 1) / 2 };
 	D3D12_RESOURCE_DESC halfDesc{ D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, half.x, half.y, 1, 1, DXGI_FORMAT_R32_FLOAT, { 1, 0 },
 		D3D12_TEXTURE_LAYOUT_UNKNOWN, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS };
 
@@ -436,8 +454,8 @@ bool FrameGenerator::CaptureHalf(ID3D12GraphicsCommandList* cmdList, ID3D12Resou
 	view(frame.depth.Get(), DXGI_FORMAT_R32_FLOAT, true);
 	view(frame.mvecs.Get(), DXGI_FORMAT_R16G16_FLOAT, true);
 
-	const uint32_t constants[7] = { data.depth.base.x, data.depth.base.y, data.motionVectors.base.x,
-		data.motionVectors.base.y, size.x, size.y, depthInverted };
+	const uint32_t constants[9] = { data.depth.base.x, data.depth.base.y, data.motionVectors.base.x,
+		data.motionVectors.base.y, size.x, size.y, scaled ? half.x : depthInverted, half.y, depthInverted };
 	ID3D12DescriptorHeap* heaps[] = { halfPass.heap.Get() };
 
 	Barrier(cmdList, depth, InputState, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -447,7 +465,7 @@ bool FrameGenerator::CaptureHalf(ID3D12GraphicsCommandList* cmdList, ID3D12Resou
 	cmdList->SetDescriptorHeaps(1, heaps);
 	cmdList->SetComputeRootSignature(halfPass.rootSignature.Get());
 	cmdList->SetPipelineState(halfPass.pipeline.Get());
-	cmdList->SetComputeRoot32BitConstants(0, 7, constants, 0);
+	cmdList->SetComputeRoot32BitConstants(0, scaled ? 9 : 7, constants, 0);
 	cmdList->SetComputeRootDescriptorTable(1, gpu);
 	cmdList->Dispatch((half.x + 7) / 8, (half.y + 7) / 8, 1);
 	Barrier(cmdList, depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, InputState);
@@ -903,14 +921,31 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const 
 
 	bool captured = Capture(device.Get(), cmdList, backbuffer, BackbufferState, frame.backbuffer);
 
-	const bool halfUsable = HalfUsable(depth, mvecs, data);
+	const Reduce reduce = HalfUsable(depth, mvecs, data);
+	const bool halfUsable = reduce != Reduce::None;
 	Plugin::halfInputsUsable = halfUsable;
 
 	// XeFG splats at the motion vectors' size where they are smaller than the output, an upscaler's as much as halved
 	// ones, and its own splat loses edges there (shaders/XeFGSplatPadded.hlsl)
 	const bool smallInputs = data.motionVectors.size.x < data.backBuffer.size.x &&
 		data.motionVectors.size.y < data.backBuffer.size.y;
-	frame.halved = halfUsable && Plugin::options.halfInputs && CaptureHalf(cmdList, depth, mvecs, depthInverted, frame);
+	const xefgd_2d_t sourceVectors = data.motionVectors.size; // CaptureHalf puts the reduced size in data
+	frame.halved = halfUsable && Plugin::options.halfInputs &&
+		CaptureHalf(cmdList, depth, mvecs, depthInverted, frame, reduce == Reduce::Scaled);
+
+	// Delta FG: once each time the reduction starts or changes
+	static Reduce logged = Reduce::None;
+	const Reduce now = frame.halved ? reduce : Reduce::None;
+
+	if (now != logged)
+	{
+		logged = now;
+
+		if (now != Reduce::None)
+			Log::Info("Depth and motion vectors: {}x{} -> {}x{} ({})", sourceVectors.x, sourceVectors.y,
+				data.motionVectors.size.x, data.motionVectors.size.y,
+				now == Reduce::Scaled ? "80 % of the upscaler's" : "half");
+	}
 	frame.padSplat = frame.halved || smallInputs;
 
 	if (!frame.halved)

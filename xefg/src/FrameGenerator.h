@@ -47,7 +47,7 @@ private:
 		ComPtr<ID3D12Resource> mvecs;
 		xefgd_frame_t data{};
 		bool valid = false;
-		bool halved = false;    // depth and mvecs are half-size ones CaptureHalf wrote
+		bool halved = false;    // depth and mvecs are reduced ones CaptureHalf wrote (half, or 80 % of an upscaler's)
 		bool padSplat = false;  // XeFG's motion vector splat is recorded as the dll's padded one
 	};
 
@@ -102,9 +102,12 @@ private:
 	bool CreateContext();
 	void DrawProgressBar(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* target, uint32_t done, uint32_t total);
 	void CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const NGXParameter& params);
-	bool HalfUsable(ID3D12Resource* depth, ID3D12Resource* mvecs, const xefgd_frame_t& data) const;
+	// Delta FG: how CaptureHalf can reduce depth and motion vectors: not at all, to half (back buffer sized, upstream's
+	// HalfInputs) or to 80 % per axis (an upscaler's, at its render size: DeltaScaledInputs)
+	enum class Reduce { None, Half, Scaled };
+	Reduce HalfUsable(ID3D12Resource* depth, ID3D12Resource* mvecs, const xefgd_frame_t& data) const;
 	bool CaptureHalf(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* depth, ID3D12Resource* mvecs, bool depthInverted,
-		Frame& frame);
+		Frame& frame, bool scaled);
 	InterpolateResult Interpolate(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* output,
 		uint32_t frameIndex, uint32_t frameCount, float time, bool& direct);
 	bool DirectOutputUsable(ID3D12Resource* output, uint32_t frameCount) const;
@@ -114,6 +117,7 @@ private:
 	std::shared_ptr<Context> context;
 	Bar bar;
 	HalfPass halfPass;
+	HalfPass scaledPass; // Delta FG: the 80 % one
 	GpuTimer timer;
 	bool createFailed = false; // retried when the settings change
 };

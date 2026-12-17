@@ -33,6 +33,21 @@ jobs:
           Copy-Item delta\xefg\src\* up\src\ -Force
           git -C up diff --output=..\delta-fg.diff
 
+      # Delta FG's own DXIL passes (xefg/kernels/*.hlsl) -> up\src\shaders\<name>.h, with the Windows SDK's dxc and
+      # upstream build.py's flags
+      - name: Delta FG DXIL passes
+        shell: pwsh
+        run: |
+          $dxc = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $dxc --version
+          foreach ($name in @("DeltaScaledInputs")) {
+            $out = "up\src\shaders\$name.h"
+            & $dxc -nologo -T cs_6_0 -E main -O3 -HV 2021 -Qstrip_debug -Qstrip_reflect -Fh $out -Vn $name "delta\xefg\kernels\$name.hlsl"
+            if ($LASTEXITCODE) { exit 1 }
+            (Get-Content $out) -replace '\bBYTE\b', 'unsigned char' | Set-Content $out
+            Get-Item $out | Select-Object Name, Length
+          }
+
       - uses: microsoft/setup-msbuild@v2
 
       - name: Build
