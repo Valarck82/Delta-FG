@@ -300,7 +300,8 @@ namespace
 	// The Delta FG patch's speed-ups, all of them changeable while the game runs
 	void DrawSpeedups()
 	{
-		api->Section("Speed-ups (Delta FG)");
+		api->Section("Speed-ups");
+		api->TextColored(1.0f, 0.85f, 0.2f, 1.0f, "Possible image quality loss, use at your own risk");
 
 		const auto every = [](const char* label, const char* key, std::atomic<int32_t>& option, const char* tooltip)
 			{
