@@ -305,8 +305,11 @@ namespace
 			setInt("UNetScale", Plugin::options.unetScale, RecommendedScale);
 			setMfgCopies(true);
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
+			// Build 32: the person, 17 dic ("tambien los motion vectors dejalo activo")
+			Plugin::options.halfInputs = true;
+			api->SetBool(self, "HalfInputs", true);
 		}
-		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4, Direct output and Optimize MFG copies.\n"
+		api->ItemTooltip("Reuses at 1 of every 3, U-Net resolution 3/4, Direct output, Optimize MFG copies and reduced MVs and depth.\n"
 						 "Balances speed and image quality. All speed-ups are off by default.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
