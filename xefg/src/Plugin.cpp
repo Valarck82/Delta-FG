@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <format>
+#include <string_view>
 #include <mutex>
 #include <string>
 
@@ -51,8 +52,12 @@ namespace
 				Plugin::options.profile = setting[0] == '1';
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DUMP", setting, sizeof(setting)))
 				Plugin::options.dumpShaders = setting[0] == '1';
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_FUSE_COMPOSE", setting, sizeof(setting)))
-				Plugin::options.fuseCompose = setting[0] == '1';
+			// 75 or 3/4, 50 or 1/2; anything else full
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_UNET_SCALE", setting, sizeof(setting)))
+			{
+				const std::string_view value = setting;
+				Plugin::options.unetScale = value == "75" || value == "3/4" ? 1 : value == "50" || value == "1/2" ? 2 : 0;
+			}
 			return true;
 		}();
 
@@ -353,14 +358,18 @@ namespace
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
 
-		bool fuse = Plugin::options.fuseCompose;
-		if (api->Checkbox("Fuse U-Net output with the composition", &fuse))
+		const char* const scaleItems[] = { "Full (as Intel's)", "3/4", "1/2" };
+		int32_t scale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
+		const bool scaleDisabled[] = { false, false, false };
+		if (api->Combo("U-Net resolution", &scale, scaleItems, 3, scaleDisabled))
 		{
-			Plugin::options.fuseCompose = fuse;
-			api->SetBool(self, "FuseCompose", fuse);
+			Plugin::options.unetScale = scale;
+			api->SetInt(self, "UNetScale", scale);
 		}
-		api->ItemTooltip("The U-Net's last layer does XeFG's final composition (6108B) itself: its output never goes\n"
-						 "to memory and back. Meant to give the same image. Int8 dot products path only (RDNA2/3).");
+		api->ItemTooltip("Runs XeFG's blending network (the U-Net, the biggest cost of each generated frame) at 3/4 or\n"
+						 "1/2 of its size per axis: its input is shrunk and its output stretched back. Faster, slightly\n"
+						 "softer blending at the edges of moving things: compare with Full. Int8 dot products path only\n"
+						 "(RDNA2/3 on vkd3d-proton), elsewhere it stays at full.");
 	}
 
 	void DrawTab(void*)
@@ -397,7 +406,7 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseMotion", Plugin::options.reuseMotion), 0.0f,
 		0.05f);
 	Plugin::options.directOutput = std::clamp(api->GetInt(self, "DirectOutput", Plugin::options.directOutput), 0, 2);
-	Plugin::options.fuseCompose = api->GetBool(self, "FuseCompose", Plugin::options.fuseCompose);
+	Plugin::options.unetScale = std::clamp(api->GetInt(self, "UNetScale", Plugin::options.unetScale), 0, 2);
 	// Wmma=false is the older AMD WMMA checkbox, off
 	const auto waveMatrices = api->GetInt(self, "WaveMatrices", api->GetBool(self, "Wmma", true)
 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);

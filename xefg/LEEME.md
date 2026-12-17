@@ -13,7 +13,7 @@ Pestaña **dlssg-to-xefg**, sección **Speed-ups (Delta FG)**. Todo se puede cam
 - **Direct output** (sin pérdida): XeFG escribe el frame generado directamente en la salida de OptiScaler y se ahorra la copia. Off / solo 2x / 2x y el primer frame del par en 3x/4x (por defecto). En 3x/4x XeFG toma la lista de salidas al principio de cada par, así que los frames 2 y 3 se copian siempre.
 - **Per-dispatch profile (log)**: escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada dispatch de XeFG y de las copias de la dll ("Profile (dll's evaluation)"). Cuesta ~40 µs por dispatch mientras está activo. No se guarda.
 - **Dump XeFG shaders**: guarda los shaders que XeFG crea a partir de ese momento en `xefg_shaders` junto al DLL. No se guarda.
-- **Fuse U-Net output with the composition** (build 15, apagada por defecto): la última capa de la U-Net hace también la composición final de XeFG (6108B), así su salida de 1280x720x16 bytes no se escribe en memoria ni se vuelve a leer en cada frame generado. Debe dar la misma imagen. Solo en la ruta de productos punto int8 (RDNA2/3). El log dice "the U-Net's last layer does XeFG's composition (6108B) too" la primera vez que actúa. Variable: `DLSSG_TO_XEFG_FUSE_COMPOSE=1`.
+- **U-Net resolution** (build 16, *Full* por defecto): calcula la U-Net de mezcla de XeFG (lo que más cuesta de cada frame generado) a *3/4* o *1/2* de su tamaño por eje. Su entrada se reduce y su salida se vuelve a estirar al tamaño de XeFG antes de la composición. Más rápida, con la mezcla algo más suave en los bordes de lo que se mueve; compárala con *Full*. Con 1440p la red pasa de 1280x720 a 960x540 (3/4) o 640x360 (1/2). Solo en la ruta de productos punto int8 sobre Vulkan (RDNA2/3 con vkd3d-proton); en las demás se queda en *Full*. El log dice "fusion U-Net at 960x540 of XeFG's 1280x720" al cambiarla. Variable: `DLSSG_TO_XEFG_UNET_SCALE=75` (3/4) o `50` (1/2).
 
 Protecciones del reuse, siempre activas: todo se recalcula entero tras un reset del juego, un corte de cámara, un par que no se pudo interpolar, apagar y encender el FG, un contexto nuevo de XeFG, un cambio de multiplicador o de cualquiera de estas opciones. Tampoco se reutiliza entre frames con distinto tiempo de interpolación (tiempo elegido por el juego, o 3x/4x con "Share flow nets" desactivado).
 
@@ -21,7 +21,7 @@ El reuse solo actúa con el "Network port" activo (productos punto INT8 en RDNA2
 
 ## Variables de entorno
 
-Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de lanzamiento de Steam, antes de `%command%`): `DLSSG_TO_XEFG_DEEP_REUSE`, `DLSSG_TO_XEFG_COARSE_REUSE`, `DLSSG_TO_XEFG_REFINE_REUSE`, `DLSSG_TO_XEFG_REUSE_MOTION`, `DLSSG_TO_XEFG_DIRECT_OUTPUT` (0, 1, 2), `DLSSG_TO_XEFG_PROFILE=1`, `DLSSG_TO_XEFG_DUMP=1`.
+Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de lanzamiento de Steam, antes de `%command%`): `DLSSG_TO_XEFG_DEEP_REUSE`, `DLSSG_TO_XEFG_COARSE_REUSE`, `DLSSG_TO_XEFG_REFINE_REUSE`, `DLSSG_TO_XEFG_REUSE_MOTION`, `DLSSG_TO_XEFG_DIRECT_OUTPUT` (0, 1, 2), `DLSSG_TO_XEFG_PROFILE=1`, `DLSSG_TO_XEFG_DUMP=1`, `DLSSG_TO_XEFG_UNET_SCALE` (75 o 50).
 
 ## Quitado
 
@@ -30,6 +30,7 @@ Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de la
 - `DEEP_REUSE_PAIR`: compartir la salida profunda dentro del mismo par parpadeaba (depende del tiempo de interpolación).
 - `COMPACT_WARPS`: XeFG ya guarda los warps en el formato del backbuffer (10 bits en Stellar Blade), no había nada que ahorrar.
 - `WARP=nostore`: era solo para medir (las escrituras de los warps cuestan ~0.12 ms).
+- **Fuse U-Net output with the composition** (`FuseCompose`, `DLSSG_TO_XEFG_FUSE_COMPOSE`), build 15: casi duplicaba el coste por frame generado (2.08 → 3.93 ms en 4x). Quitada en la build 16; el ajuste guardado se ignora.
 
 ## Resultados (Stellar Blade, 1440p, RX 6700M)
 

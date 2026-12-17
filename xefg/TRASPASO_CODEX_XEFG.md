@@ -34,6 +34,7 @@ La persona escribe en español: contéstale en español.
   - `dlssg-to-xefg-reuse`: la carpeta `custom\dlssg-to-xefg\dlssg\dlssg_to_xefg_intel_is_better.dll` + LICENSE, tal cual va en la carpeta de OptiScaler del juego.
   - `diff-vs-upstream`: el diff completo frente a upstream, para revisar.
 - Para compilar en local: Windows + Visual Studio 2022, clonar upstream en `cd12f3a` con `--recursive`, `git -C third_party/dxil-spirv submodule update --init third_party/spirv-headers subprojects/dxbc-spirv`, copiar `xefg/src/*` a `src/` y `msbuild dlssg-to-xefg.sln -p:Configuration=Release -p:Platform=x64`.
+- `xefg/kernels/` (Delta FG, build 16): `DeltaUNetDown.comp` y `DeltaUNetUpscale.comp` (GLSL propios) y `build_unet_scale.py`, que genera `xefg/src/DeltaUNetScale.h` (SPIR-V ya compilado, no se edita a mano). Para regenerarlo: `python3 xefg/kernels/build_unet_scale.py <upstream cd12f3a>/src/shaders <glslang 16+>` (también usa `spirv-opt`). glslang 15 no vale (le falta `GL_EXT_integer_dot_product`). Compila además el `PortUNetConvDot.comp` de upstream con otros defines para las capas 0 y 11.
 - `xefg/LEEME.md` es la guía para la persona (opciones del menú y resultados). Actualízala cuando añadas o quites opciones.
 
 ## 5. Mapa del código (lo que hemos añadido)
@@ -50,12 +51,13 @@ La persona escribe en español: contéstale en español.
 - `RecordCoarse()`: red gruesa entera 1 de cada N frames reales; la cabeza siempre.
 - `RecordRefine()`: convoluciones 2–7 de la red fina 1 de cada N; entrada, primera conv y cabeza siempre.
 - `RecordUNet()`: capas 2 a 6 de la U-Net una vez cada N evaluaciones de cada posición. Las demás evaluaciones reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
+- `RecordUNet()`, resolución reducida (build 16, opción "U-Net resolution"): con 3/4 o 1/2 toda la U-Net va a `W x H` reducidos (pares). `DeltaUNetDown` pasa la textura de entrada de XeFG a `part.reduced[0]` (como la lee la capa 0: cada dword + 0x80808080, halo 0x80808080) y `part.reduced[1]` (skip de la capa 11, tal cual). Las capas 0 y 11 usan `DeltaUNetScaleLayers` (los mismos kernels de upstream con `IN_TEX=0` / `OUT_TEX=0 SKIP_TEX=0`, misma configuración de grupos). `DeltaUNetUpscale` interpola bilinealmente `part.reduced[2]` a la textura de salida de XeFG, que 6108B lee igual que siempre. Solo en la ruta de productos punto SPIR-V. La clave de reuso lleva el tamaño reducido, así que cambiar la opción fuerza una ejecución completa.
 - Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
 - `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
 
 **`Plugin.cpp / Plugin.h`**
-- `Plugin::Options`: `deepReuse`, `coarseReuse`, `refineReuse`, `reuseMotion`, `directOutput`, `profile`, `dumpShaders` (atómicos, se leen en caliente).
-- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
+- `Plugin::Options`: `deepReuse`, `coarseReuse`, `refineReuse`, `reuseMotion`, `directOutput`, `profile`, `dumpShaders`, `unetScale` (atómicos, se leen en caliente).
+- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`, `UNetScale`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
 
 ## 6. Estado y mediciones
 
@@ -70,9 +72,10 @@ La persona escribe en español: contéstale en español.
 | 13 | 6e6b3ff | Todo en el menú de OptiScaler | Robin comprobó que pasar de 2 a 3–5 en el selector aumenta el coste. Reuso de la red fina sin verificar |
 | 14 | Build 14 (Codex) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
 | 15 | 3681cac (run 49961244443) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | **Fusión desastrosa**: 4x con reuso 3/3/3, 2.08 → 3.93 ms por frame falso (6.25 → 11.79 por real). Sin la opción, igual que la 14 |
+| 16 | (Claude, pendiente de CI) | Quita la fusión de la 15 (código de la 14). Pendiente 4: selector "U-Net resolution" Full / 3/4 / 1/2 (Full por defecto) | Sin probar |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
-- La siguiente build libre es la **16**.
+- La siguiente build libre es la **17**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -138,9 +141,9 @@ Comparación con el código anterior de `cd43636` en un banco C++ de dependencia
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
 | 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
-| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Probado en build 15: casi el doble de lento. Se retira la opción en la próxima build de Claude. Ver §7 |
+| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Descartado: casi el doble de lento en la build 15. Quitado en la build 16. Ver §7 |
 | 3 | U-Net dispersa | libre | — |
-| 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | En curso (build 16). Incluye retirar la fusión del punto 2 |
+| 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | Hecho en build 16, pendiente de prueba en el juego (calidad frente a Full y a Michau, ms en 2x y 4x) |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
 | 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | Codex | Diagnóstico por par sin suprimir escrituras |
 

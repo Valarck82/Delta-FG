@@ -69,9 +69,9 @@ namespace Plugin
 		// Not saved: GPU time of every dispatch in the log (costs ~40 us per dispatch), XeFG's shaders to files
 		std::atomic_bool profile = false;
 		std::atomic_bool dumpShaders = false;
-		// Delta FG: the fusion U-Net's last layer does XeFG's final composition (6108B) too, without writing its output
-		// to XeFG's texture and reading it back
-		std::atomic_bool fuseCompose = false;
+		// Delta FG: the fusion U-Net runs at 0 full, 1 three quarters or 2 half of XeFG's input size per axis, its
+		// input resampled and its output interpolated back (NetworkPort's RecordUNet). Int8 dot products on Vulkan only
+		std::atomic<int32_t> unetScale = 0;
 	};
 
 	inline Options options;

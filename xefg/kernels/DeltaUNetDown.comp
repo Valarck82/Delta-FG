@@ -1,0 +1,59 @@
+// Delta FG: the fusion U-Net at a reduced resolution, its input. XeFG's input texture (W x H, 16 channels, bytes
+// 0 .. 127 as 42068B writes them) -> two of the port's tensors of dstW x dstH (one 16-channel block, rows of WP pixels,
+// HB rows, a pixel at (y + 1) * WP + x + 1):
+//   In, read by layer 0 as XeFG's 47728 reads the texture: each dword + 0x80808080, the halo 0x80808080 (its out of
+//   bounds), so PortUNetConvDot.comp with IN_TEX 0 gives what IN_TEX 1 would on the smaller texture;
+//   Skip, read by the last up layer as it reads the texture (as it is, halo 0).
+// Each pixel is the area average of the texels it covers. Root signature of PortUNetUpTexCoop (binding N: root parameter
+// N, 3 unused). Dispatch: (ceil(WP * HB / 64), 1, 1).
+#version 460
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Constants { uint W, H, dstW, dstH, WP, HB; };
+layout(set = 0, binding = 1) writeonly buffer InBuffer { uvec4 In[]; };
+layout(set = 0, binding = 2) writeonly buffer SkipBuffer { uvec4 Skip[]; };
+layout(set = 0, binding = 4) uniform utexture2D Src; // XeFG's own view
+
+void main()
+{
+	const uint i = gl_GlobalInvocationID.x;
+	if (i >= WP * HB)
+		return;
+	const int x = int(i % WP) - 1, y = int(i / WP) - 1;
+	if (x < 0 || y < 0 || x >= int(dstW) || y >= int(dstH))
+	{
+		In[i] = uvec4(0x80808080u);
+		Skip[i] = uvec4(0u);
+		return;
+	}
+
+	// The texels under [a, b), at most 3 per axis (scale up to 2)
+	const vec2 scale = vec2(W, H) / vec2(dstW, dstH);
+	const vec2 a = vec2(x, y) * scale, b = a + scale;
+	const ivec2 first = ivec2(floor(a)), last = ivec2(W, H) - 1;
+	vec4 sum[4] = { vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0) };
+	float total = 0.0;
+	[[unroll]] for (int dy = 0; dy < 3; dy++)
+	{
+		const float wy = max(0.0, min(b.y, float(first.y + dy + 1)) - max(a.y, float(first.y + dy)));
+		[[unroll]] for (int dx = 0; dx < 3; dx++)
+		{
+			const float w = wy * max(0.0, min(b.x, float(first.x + dx + 1)) - max(a.x, float(first.x + dx)));
+			if (w <= 0.0)
+				continue;
+			const uvec4 t = texelFetch(Src, clamp(first + ivec2(dx, dy), ivec2(0), last), 0);
+			[[unroll]] for (uint k = 0; k < 4; k++)
+				sum[k] += w * unpackUnorm4x8(t[k]);
+			total += w;
+		}
+	}
+
+	uvec4 o;
+	[[unroll]] for (uint k = 0; k < 4; k++)
+		o[k] = packUnorm4x8(sum[k] / total);
+	Skip[i] = o;
+	In[i] = o + 0x80808080u;
+}
