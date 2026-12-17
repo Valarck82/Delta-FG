@@ -565,7 +565,7 @@ index e83ab73..591a1a4 100644
  	ComPtr<ID3D12Device> device;
  	Settings settings;
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..14ee707 100644
+index 9e55ef5..5fe5e64 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
 @@ -45,8 +45,12 @@
@@ -841,7 +841,7 @@ index 9e55ef5..14ee707 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1327,171 @@ namespace
+@@ -1106,9 +1327,175 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -977,6 +977,9 @@ index 9e55ef5..14ee707 100644
 +	}
 +	// DLSSG_TO_XEFG_COARSE_REUSE: the coarse flow net but its head (its 1/64 flows, which the refinement net corrects)
 +	Reuse coarseReuse{ "the coarse flow net", "DLSSG_TO_XEFG_COARSE_REUSE" };
++	// DLSSG_TO_XEFG_REFINE_REUSE: the refinement flow net's 3x3 convs at 1/8 but the first (stride 2) one; its input
++	// layer, that conv and its head (on the reused last output + the fresh first one) run every time
++	Reuse refineReuse{ "the refinement flow net's deep convs", "DLSSG_TO_XEFG_REFINE_REUSE" };
 +
 +	// Set by NetworkPort::ResetReuse (a reset, a skipped pair, a new XeFG context, another multiplier): every reused
 +	// part runs in full next, so nothing from before it is shown
@@ -989,6 +992,7 @@ index 9e55ef5..14ee707 100644
 +		for (auto& deep : deepReuse)
 +			deep.Reset();
 +		coarseReuse.Reset();
++		refineReuse.Reset();
 +	}
 +
 +	constexpr uint32_t DeepLast = 6;
@@ -1013,7 +1017,7 @@ index 9e55ef5..14ee707 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1506,11 @@ namespace
+@@ -1123,6 +1510,11 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -1025,7 +1029,7 @@ index 9e55ef5..14ee707 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1541,8 @@ namespace
+@@ -1153,6 +1545,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -1034,7 +1038,7 @@ index 9e55ef5..14ee707 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1560,7 @@ namespace
+@@ -1170,6 +1564,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -1042,7 +1046,7 @@ index 9e55ef5..14ee707 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1581,7 @@ namespace
+@@ -1190,6 +1585,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -1050,7 +1054,7 @@ index 9e55ef5..14ee707 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1609,7 @@ namespace
+@@ -1217,6 +1613,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -1058,7 +1062,34 @@ index 9e55ef5..14ee707 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1332,6 +1725,7 @@ namespace
+@@ -1255,9 +1652,16 @@ namespace
+ 				return Result::Failed;
+ 
+ 		auto list = r.list;
+-		if (!Repacked(part, r.path) && !RepackRefine(list, c, k32))
++		const bool wasRepacked = Repacked(part, r.path);
++		if (!wasRepacked && !RepackRefine(list, c, k32))
+ 			return Result::Failed;
+ 
++		// Reused: convs 2 to 7 are left out, the head takes their last output t[7] (the port's own buffer, written by
++		// nothing else) and this evaluation's t[1]. Same key and protections as the coarse net's
++		ApplyReuseReset();
++		const bool reuse = wasRepacked &&
++			refineReuse.Due(Mix(Mix(Mix(w0, h0), Mix(w1, h1)), TimeKey(r, !r.pair && r.slots > 1)));
++
+ 		if (!part.logged)
+ 		{
+ 			part.logged = true;
+@@ -1288,7 +1692,7 @@ namespace
+ 		UavBarrier(list);
+ 
+ 		// 20336 and 20832 x6
+-		for (uint32_t i = 1; i < 8; i++)
++		for (uint32_t i = 1; i < (reuse ? 2u : 8u); i++)
+ 			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
+ 				Config(r.path, i == 1 ? ConvKind::Stride2In32 : ConvKind::In64, sizeClass), t[i - 1], t[i],
+ 				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
+@@ -1332,6 +1736,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -1066,7 +1097,7 @@ index 9e55ef5..14ee707 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1750,7 @@ namespace
+@@ -1356,6 +1761,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -1074,7 +1105,7 @@ index 9e55ef5..14ee707 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,12 +1827,32 @@ namespace
+@@ -1432,12 +1838,32 @@ namespace
  
  		UavBarrier(list);
  
@@ -1109,7 +1140,7 @@ index 9e55ef5..14ee707 100644
  
  			if (d.kind == UNetKind::Up && !fused(i))
  			{
-@@ -1465,7 +1880,7 @@ namespace
+@@ -1465,7 +1891,7 @@ namespace
  			const uint32_t tilesX = (convW + 15) / 16;
  			const uint32_t unitsX = dot ? 0 : vertical ? tilesX : (tilesX + v.MT - 1) / v.MT;
  			const uint32_t unitsY = dot ? 0 : pool ? outH : vertical ? (convH + v.MT - 1) / v.MT : convH;
@@ -1118,7 +1149,7 @@ index 9e55ef5..14ee707 100644
  			const uint32_t kc[12] = { convW, convH, out ? out->padded : 0, unitsX, in ? in->rows : 0, in ? in->padded : 0,
  				outW, outH, out ? out->rows : 0, unitsY, skip ? skip->padded : 0, skip ? skip->rows : 0 };
  			const auto params = part.params[i]->GetGPUVirtualAddress();
-@@ -1522,6 +1937,8 @@ namespace
+@@ -1522,6 +1948,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -1127,7 +1158,7 @@ index 9e55ef5..14ee707 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +2044,8 @@ namespace
+@@ -1627,6 +2055,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -1136,7 +1167,7 @@ index 9e55ef5..14ee707 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2267,8 @@ namespace
+@@ -1848,6 +2278,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -1145,7 +1176,7 @@ index 9e55ef5..14ee707 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2383,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2394,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
@@ -1174,7 +1205,7 @@ index 9e55ef5..14ee707 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2106,9 +2549,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
+@@ -2106,9 +2560,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
  	return { done, total };
  }
  
@@ -1208,7 +1239,7 @@ index 9e55ef5..14ee707 100644
  		return {};
  
  	for (const auto& k : KnownShaders)
-@@ -2118,11 +2584,16 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
+@@ -2118,11 +2595,16 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
  	return {};
  }
  
@@ -1226,7 +1257,7 @@ index 9e55ef5..14ee707 100644
  void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time, Pair pair, bool paddedSplat)
  {
  	static const bool ownSplat = []
-@@ -2193,7 +2664,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2193,7 +2675,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
@@ -1236,7 +1267,7 @@ index 9e55ef5..14ee707 100644
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2713,29 @@ void NetworkPort::End()
+@@ -2240,5 +2724,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
