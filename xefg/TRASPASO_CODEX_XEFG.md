@@ -105,6 +105,13 @@ Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las 
 - **Captura.** `FrameGenerator::Evaluate` copia a `OutputReal` si se solicita, incluso con FG apagado. Solo el primer índice captura el historial. Con dos destinos probaría primero agrupar las transiciones de ambas copias manteniendo `CopyResource`. Después valoraría una lectura con dos escrituras para formatos compatibles. El historial debe quedar limpio, la barra solo se dibuja en las salidas. Mantener la ruta original si falta un destino, las vistas no son compatibles o la captura falla. No deducir que se puede omitir una escritura por repetirse un puntero. En el código público de OptiScaler, `FlipMeterFG_Dx12.cpp` y `FlipMeterFG_Vk.cpp` pasan `OutputReal` nulo, mientras que `NvngxReprojection_Dx12.cpp` puede restaurarlo entre llamadas. Falta confirmar la ruta concreta del juego.
 - **Otro posible ahorro en 3x/4x.** Sin compartir los flujos y con tiempos propios, `TimeKey` incluye la posición pero `coarseReuse` y `refineReuse` tienen un historial cada uno. Si se ejecutan por posición, alternar la clave impide reutilizar. Estudiar historiales y tensores separados por posición solo si interesa ese modo. Reutilizar datos de pares anteriores puede afectar a la imagen. No tocar `ppOutputs` ni compartir resultados entre tiempos distintos.
 
+### Valoración de Claude sobre la revisión de Codex (17 dic)
+
+- **Capas sin consumidor: correcto.** Comprobado en `RecordUNet`: en un frame reutilizado la salida de la capa 2 solo la leen la 3 y la 5 (skip), que no se ejecutan. `DeepFrom` 3, 4 o 5 dan **la misma imagen** que 2 y solo gastan más. Arreglo: en reuso saltar siempre 2–6 y quitar la opción "U-Net reuse from layer" (y la clave `DeepFrom`). Sin pérdida frente al reuso actual. Como la U-Net corre una vez por frame generado, en 3x/4x el ahorro se multiplica: ~55 µs por frame generado con N=3, unos 0.15 ms por frame real en 4x (estimación). Prueba inmediata con la build 13: poner "U-Net reuse from layer" a 2.
+- **Copias de captura: viable, sin pérdida, poco ahorro.** Unos 20–50 µs por frame real; no crece con el multiplicador. Mantener la ruta original como respaldo, como propone Codex.
+- **Más interesante para 3x/4x:** `Evaluate` copia el backbuffer a `OutputReal` en cada llamada que lo trae. Si OptiScaler lo pasa en los 3 frames de un par en 4x, son 2 copias de ~116 µs más por frame real. Antes de quitar nada, registrar en el log (una vez por par) en qué índices llega `OutputReal` y con qué puntero; quitarla solo con pruebas de que OptiScaler no la necesita.
+- **Historiales por posición con flujos sin compartir: descartado.** La persona deja "Share flow nets" siempre activo; con él las redes de flujo corren una vez por par.
+
 ## 8. Shaders de XeFG: volcado y descompilación
 
 - Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
@@ -121,6 +128,8 @@ Análisis estático en `759aac2`. Sin cambios de binario ni nuevas medidas. Las 
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | libre | — |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
+| 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | libre | Verificado por Claude, sin pérdida |
+| 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | libre | — |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 
