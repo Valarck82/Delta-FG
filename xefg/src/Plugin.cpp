@@ -448,20 +448,6 @@ namespace
 					option = on;
 				api->ItemTooltip(tooltip);
 			};
-		measure("Measure: blended images that agree (log)", Plugin::options.watchAgree,
-			"Every 10 s writes to the log how much of each generated frame has the 6 images XeFG's last pass blends\n"
-			"equal (or within 1, 2, 4, 8 steps of 10 bits), per pixel and per 8x8 and 16x16 block. Where they agree\n"
-			"the U-Net can't change the pixel. Doesn't change the image; costs some GPU time while on.\n"
-			"Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
-		measure("Measure: luma of the previous frame (log)", Plugin::options.watchLuma,
-			"Every 10 s writes to the log whether the luma XeFG computes of the previous real frame is, bit for bit,\n"
-			"the one it computed of that frame a pair before (then it could be reused). Doesn't change the image.\n"
-			"Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
-		measure("Measure: U-Net input that repeats (log)", Plugin::options.watchUNet,
-			"Every 10 s writes to the log how much of the U-Net's input is identical to the last generated frame at\n"
-			"the same position, and at 3X and up to the previous generated frame of the same pair, per 8x8 block.\n"
-			"Doesn't change the image; uses ~15 MB of VRAM per frame position.\n"
-			"Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
 		measure("Measure: U-Net layer 0 output that repeats (log)", Plugin::options.watchLayer0,
 			"Every 10 s writes to the log how much of the U-Net's first layer output (after its int8 rounding) is\n"
 			"identical to the last generated frame at the same position, and at 3X and up to the previous generated\n"
