@@ -4,6 +4,8 @@ Escrito por Claude el 17 dic 2026. Codex y Claude trabajan en **la misma rama**,
 
 La persona escribe en español: contéstale en español.
 
+> **17 dic 15:16: búsqueda sin pérdida cerrada (Claude, a petición de la persona).** Luma de 7296B (16) descartada por la persona: como mucho ~0,05 ms por frame real en 3x+, y replicar la aritmética de Intel (sin `NoContraction` en su SPIR-V) no se puede comprobar sin la GPU. Splat del par en una pasada (~25 µs por generado) con el mismo problema. Componer los frames del par juntos (propuesta 6 del informe) queda sin sentido tras la 31: OptiScaler da la salida de cada posición en su propia llamada, adelantarlas obliga a volver a copiar (~95 µs cada una). Lo que queda (warps como diferencias, predicción de la U-Net, reproyección de rasgos) o ya salió más lento o cambia la imagen. Coste por generado en el log de la 31 (3/4, sin perfil): 42068B ~570 µs, U-Net ~690, 6108B ~430, splat ~77.
+
 > **17 dic 15:07 (la persona): Codex no tiene tokens hasta la semana que viene; la 33 y sus pendientes pasan a Claude.** Estado: 17 (Direct output en todo MFG) ya lo cubre la 31 con Direct output + Optimize MFG copies; 14 (lecturas de los shaders pesados) sin margen (42068B y DCC no ahorraron); 16 (luma de 7296B en la lectura única de la 31): Claude estudia 7296B y solo construye si sale idéntico (máximo ~0,08 ms por frame real). Build 32 de Claude entregada (run 50133934872, artefacto 17154350922).
 
 > **Build 31 · Revisada por Claude (17 dic): OK para entregar** (CI run 50128528519 verde, artefacto 17151922643). Con la opción apagada, y en 2x con ella encendida, el camino es el de la 30. Detalle y dos avisos en §7, "Revisión de Claude de la 31". La 32 es de Claude (DeltaUNetDown más rápido); siguiente libre: 33.
