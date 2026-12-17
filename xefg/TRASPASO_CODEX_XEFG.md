@@ -207,6 +207,15 @@ Perfil de NTE en 4x con el ajuste recomendado (build 16, con el coste del perfil
 
 Prueba de la build 18 en NTE 4x (log con perfil de la persona, 17 dic): "port composition (own)" 396–409 µs frente a 456 de "XeFG Compose (6108B)" (~55 µs menos por frame generado). En esos bloques 4004B pasó de ~117 a ~210–228 µs y 42068B de ~610 a ~690–710, pero **no es por la composición**: en el primer bloque la persona la encendió y apagó (ninguna de las dos etiquetas llega a la mitad de las evaluaciones, así que cada una está en al menos 177 de 706) y 4004B se quedó en ~117; y en el perfil de la build 16 en moto, sin composición propia, ya daban ~200 y ~700. Dependen de la escena y del movimiento. Para medir la composición, compara solo su línea en el mismo sitio con la opción encendida y apagada (≥ 10 s cada una), no el "GPU time" total.
 
+### 42068B a fondo (Claude, 17 dic, tras descartar la composición propia)
+
+- Estructura (`xefg/shaders/42068B_warp_y_entrada_unet.glsl`): cada hilo hace 2x2 píxeles de salida. Por píxel: 8 lecturas del flujo (`_8`, bilineal a 1/4), 6 pares `_9`/`_16` (búsqueda de candidatos en el splat de 4004B, a la resolución de los MV), 1 de `_15` y 1 de `_17`, y 3 de cada frame (`_13`, `_14`: 2 `textureLod` + 1 `texelFetch`). Escribe los 4 warps (4 B por píxel cada uno) y, por hilo, un texel de 16 canales int8 de la entrada de la U-Net (conv con pesos en el CBV `_37`, productos punto).
+- Tráfico estimado por píxel de salida: ~20 B de lecturas (frames ~8, splat y `_15`/`_17` ~8, flujo poco) y ~20 B de escrituras (warps 16, entrada de la U-Net 4). A 1440p, ~148 MB por evaluación en ~600 µs = ~250 GB/s: **limitado por memoria** (pico ~320).
+- Todo depende del tiempo de interpolación (flujo escalado por FlowUp, splat de 4004B al tiempo t): **nada se puede compartir entre los frames falsos de un par**.
+- No guardar los warps y recalcularlos en la composición: 42068B ahorra sus 16 B/px de escrituras (~120 µs), pero la composición tendría que leer para recalcularlos ~15 B/px (frames, splat, `_15`/`_17`) en lugar de los 16 B/px de los warps, con cadenas de lecturas dependientes (flujo → posición → muestra). Ganancia neta estimada 0.05–0.1 ms por frame falso, con mucho riesgo. **No recomendado.**
+- Nota: el GLSL descompilado se puede recompilar con glslang (es la salida de SPIRV-Cross del SPIR-V de dxil-spirv), así que una versión propia partiría del rendimiento de la de Intel, no del 14x más lento de la reconstrucción en HLSL.
+- Conclusión: sin cambiar la imagen, lo que queda son las copias de la dll (pendiente 1 de Codex, ~0.1–0.4 ms por frame real en 4x). El resto del coste es tráfico de memoria propio del algoritmo de Intel a 1440p.
+
 ### Más ideas revisadas por Claude (17 dic, tras la build 15)
 
 Coste por frame generado a 1440p (lo que se multiplica en MFG): U-Net ~810 µs (menos con reuso), 42068B ~500, 6108B ~360 (build 15: fusionado con la última capa), splat 4004B ~100–150, 7296B ~80. Las redes de flujo van una vez por par con "Share flow nets". El reparto entre coste por frame y por par lo está mirando Codex (7296B, splat, copias), así que Claude no lo toca.
