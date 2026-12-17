@@ -93,7 +93,7 @@ La persona escribe en español: contéstale en español.
 
 | 23 | 87b77e9 (Claude, run 49987712770) | "42068B test" con un 5.º modo, **"Without buffer reads"** (`test & 4`: los 44 `OpAccessChain` sobre los SSBO del flujo y de los candidatos del splat leen el elemento 0; comprobado con dxil-spirv local sobre el DXIL real, mismas cuentas que en el juego: 16 / 52 / 44). Para decidir si compensa reescribir 42068B leyendo una sola vez lo que comparten los 4 píxeles de cada hilo. La persona pidió borrar la prueba en cuanto responda. Tooltip de U-Net resolution sin arquitecturas | — |
 
-| 24 | (este commit, Claude) | Mediciones en Debug para las ideas de `XEFG_A_FONDO.md` (todas apagadas, solo leen, no se guardan): **"Measure: blended images that agree"** (antes de 6108B, cuánto coinciden sus 6 fuentes), **"Measure: luma of the previous frame"** (alrededor de 7296B, si la luminancia de A es la de B del par anterior bit a bit), **"Measure: U-Net input that repeats"** (antes de la U-Net, bloques idénticos a la última evaluación de la misma posición). Lleva también la retirada de la prueba 42068B test (dd56e98) | — |
+| 24 | 8012761 (Claude, run 49995590948) | Mediciones en Debug para las ideas de `XEFG_A_FONDO.md` (todas apagadas, solo leen, no se guardan): **"Measure: blended images that agree"** (antes de 6108B, cuánto coinciden sus 6 fuentes), **"Measure: luma of the previous frame"** (alrededor de 7296B, si la luminancia de A es la de B del par anterior bit a bit), **"Measure: U-Net input that repeats"** (antes de la U-Net, bloques idénticos a la última evaluación de la misma posición). Lleva también la retirada de la prueba 42068B test (dd56e98) | — |
 
 - La siguiente build libre es la **25**.
 
