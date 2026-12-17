@@ -1,216 +1,12 @@
-diff --git a/src/D3D12OnVk.cpp b/src/D3D12OnVk.cpp
-index 592d447..ceceb7f 100644
---- a/src/D3D12OnVk.cpp
-+++ b/src/D3D12OnVk.cpp
-@@ -11,8 +11,10 @@
- #include <cstring>
- #include <deque>
- #include <map>
-+#include <set>
- #include <mutex>
- #include <span>
-+#include <string>
- #include <vector>
- 
- namespace
-@@ -121,8 +123,31 @@ namespace
- 	}
- 
- 	// The image format for a resource, typeless depth resources become depth formats
-+	// Compact warps (DLSSG_TO_XEFG_COMPACT_WARPS): XeFG's output-size RGBA16F storage images, the warped frames 42068B
-+	// writes and 6108B blends, made in a 4 byte format instead: half the bytes written and read. The frame generator
-+	// sets it before XeFG creates its resources, only where the back buffer is 8 or 10 bit UNORM, whose values the
-+	// 10 bit format keeps at the back buffer's own precision. GetDesc still says RGBA16F, the views take the image's format
-+	struct
-+	{
-+		std::atomic<DXGI_FORMAT> to = DXGI_FORMAT_UNKNOWN;
-+		std::atomic<uint32_t> width = 0, height = 0;
-+		std::atomic<uint32_t> made = 0;
-+	} compactWarps;
-+
-+	bool Compact(const D3D12_RESOURCE_DESC& desc)
-+	{
-+		return compactWarps.to != DXGI_FORMAT_UNKNOWN && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
-+			(desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT || desc.Format == DXGI_FORMAT_R16G16B16A16_TYPELESS) &&
-+			(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) && desc.DepthOrArraySize == 1 &&
-+			desc.MipLevels <= 1 && desc.SampleDesc.Count <= 1 && desc.Width == compactWarps.width &&
-+			desc.Height == compactWarps.height;
-+	}
-+
- 	const Format* ResourceFormat(const D3D12_RESOURCE_DESC& desc)
- 	{
-+		if (Compact(desc))
-+			return FindFormat(compactWarps.to.load());
-+
- 		DXGI_FORMAT format = desc.Format;
- 		if (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
- 		{
-@@ -540,6 +565,7 @@ namespace
- 		VkImage image = VK_NULL_HANDLE;
- 		const Format* format = nullptr;
- 		uint32_t mips = 1, layers = 1;
-+		bool compact = false; // a compact warp: format is the 4 byte one, desc says RGBA16F
- 
- 		VkDeviceMemory memory = VK_NULL_HANDLE; // committed resources
- 		Heap* heap = nullptr;                   // placed resources
-@@ -774,6 +800,17 @@ namespace
- 			return nullptr;
- 		}
- 
-+		resource->compact = Compact(desc);
-+		if (resource->compact)
-+			compactWarps.made++;
-+
-+		// The images XeFG makes, for the compact warps: which are output size and of which format
-+		static std::atomic<uint32_t> logged = 0;
-+		if (const uint32_t n = logged++; n < 96)
-+			Log::Info("D3D12OnVk: image #{} {}x{}x{} format {} flags {:X} mips {}{}", n, desc.Width, desc.Height,
-+				desc.DepthOrArraySize, (int)desc.Format, (uint32_t)desc.Flags, desc.MipLevels,
-+				resource->compact ? ", made compact (format " + std::to_string((int)compactWarps.to.load()) + ")" : "");
-+
- 		auto info = ImageCreateInfo(desc, resource->format);
- 		resource->mips = info.mipLevels;
- 		resource->layers = info.arrayLayers;
-@@ -1979,6 +2016,12 @@ namespace
- 		self->Hold(dst);
- 		self->Hold(src);
- 		self->device->unflushed |= VK_ACCESS_TRANSFER_WRITE_BIT;
-+		if ((dst && dst->compact) || (src && src->compact))
-+		{
-+			static std::atomic_bool warned = false;
-+			if (!warned.exchange(true))
-+				Log::Warn("D3D12OnVk: XeFG copies a compact warp, the copy may be wrong (DLSSG_TO_XEFG_COMPACT_WARPS)");
-+		}
- 
- 		VkOffset3D srcOffset = box ? VkOffset3D{ (int32_t)box->left, (int32_t)box->top, (int32_t)box->front } : VkOffset3D{};
- 		VkOffset3D dstOffset{ (int32_t)x, (int32_t)y, (int32_t)z };
-@@ -2045,6 +2088,12 @@ namespace
- 		self->Hold(dst);
- 		self->Hold(src);
- 		self->device->unflushed |= VK_ACCESS_TRANSFER_WRITE_BIT;
-+		if ((dst && dst->compact) || (src && src->compact))
-+		{
-+			static std::atomic_bool warned = false;
-+			if (!warned.exchange(true))
-+				Log::Warn("D3D12OnVk: XeFG copies a compact warp, the copy may be wrong (DLSSG_TO_XEFG_COMPACT_WARPS)");
-+		}
- 
- 		if (src->buffer)
- 		{
-@@ -2163,6 +2212,37 @@ namespace
- 	constexpr uint32_t SpirvMagic = 0x07230203;
- 	constexpr uint32_t MatrixSubgroupSize = 32;
- 
-+	// Removes every OpImageWrite to a non-arrayed float storage image (measurement of what those writes cost)
-+	uint32_t StripFloatImageWrites(std::vector<uint32_t>& spirv)
-+	{
-+		constexpr uint32_t OpTypeFloat = 22, OpTypeImage = 25, OpLoad = 61, OpImageWrite = 99;
-+		std::set<uint32_t> floats, images, loads;
-+		for (size_t i = 5; i < spirv.size() && spirv[i] >> 16; i += spirv[i] >> 16)
-+		{
-+			const uint32_t op = spirv[i] & 0xFFFF, words = spirv[i] >> 16;
-+			if (op == OpTypeFloat)
-+				floats.insert(spirv[i + 1]);
-+			else if (op == OpTypeImage && words >= 9 && floats.contains(spirv[i + 2]) && spirv[i + 5] == 0 && spirv[i + 7] == 2)
-+				images.insert(spirv[i + 1]);
-+			else if (op == OpLoad && words >= 4 && images.contains(spirv[i + 1]))
-+				loads.insert(spirv[i + 2]);
-+		}
-+		std::vector<uint32_t> out(spirv.begin(), spirv.begin() + 5);
-+		uint32_t removed = 0;
-+		for (size_t i = 5; i < spirv.size() && spirv[i] >> 16; i += spirv[i] >> 16)
-+		{
-+			const uint32_t op = spirv[i] & 0xFFFF, words = spirv[i] >> 16;
-+			if (op == OpImageWrite && loads.contains(spirv[i + 1]))
-+			{
-+				removed++;
-+				continue;
-+			}
-+			out.insert(out.end(), spirv.begin() + i, spirv.begin() + i + words);
-+		}
-+		spirv = std::move(out);
-+		return removed;
-+	}
-+
- 	bool IsSpirv(const D3D12_SHADER_BYTECODE& bytecode)
- 	{
- 		return bytecode.BytecodeLength >= 20 && bytecode.BytecodeLength % 4 == 0 &&
-@@ -2399,11 +2479,13 @@ namespace
- 				if (!replacement.empty() && !replaced)
- 				{
- 					Log::Warn("Flow upsample: the replacement can't be translated, using XeFG's shader");
--					NetworkPort::ReplacementFailed();
-+					NetworkPort::ReplacementFailed(desc->CS.pShaderBytecode, desc->CS.BytecodeLength);
- 				}
- 
- 				if (!replaced && !Translate(self, desc->CS, translation, spirv))
- 					return E_INVALIDARG;
-+				if (!replaced && NetworkPort::StripWarpWrites(desc->CS.pShaderBytecode, desc->CS.BytecodeLength))
-+					Log::Info("Warp 42068B: {} image writes left out", StripFloatImageWrites(spirv));
- 			}
- 
- 			auto pso = New<PipelineState>(self);
-@@ -2512,7 +2594,7 @@ namespace
- 
- 				// A depth image is read through a view of its own format, its depth aspect: the DXGI formats D3D12
- 				// reads depth through (R32_FLOAT, R24_UNORM_X8_TYPELESS, ..) would be color views here
--				if (desc->Format != DXGI_FORMAT_UNKNOWN && !IsDepth(r->format->vk))
-+				if (desc->Format != DXGI_FORMAT_UNKNOWN && !IsDepth(r->format->vk) && !r->compact)
- 				{
- 					auto format = FindFormat(desc->Format);
- 					if (!format)
-@@ -2582,7 +2664,7 @@ namespace
- 
- 			if (desc)
- 			{
--				if (desc->Format != DXGI_FORMAT_UNKNOWN)
-+				if (desc->Format != DXGI_FORMAT_UNKNOWN && !r->compact)
- 				{
- 					auto format = FindFormat(desc->Format);
- 					if (!format)
-@@ -3030,6 +3112,18 @@ ID3D12GraphicsCommandList* D3D12OnVk::WrapCommandBuffer(ID3D12Device* device, Vk
- 	return reinterpret_cast<ID3D12GraphicsCommandList*>(list);
- }
- 
-+void D3D12OnVk::CompactWarps(DXGI_FORMAT to, uint32_t width, uint32_t height)
-+{
-+	if (compactWarps.to != to || compactWarps.width != width || compactWarps.height != height)
-+		Log::Info("Compact warps: {} ({}x{})", to == DXGI_FORMAT_UNKNOWN ? std::string("off") :
-+			"on, format " + std::to_string((int)to), width, height);
-+	compactWarps.width = width;
-+	compactWarps.height = height;
-+	compactWarps.to = to;
-+}
-+
-+uint32_t D3D12OnVk::CompactWarpsMade() { return compactWarps.made; }
-+
- bool D3D12OnVk::IsDevice(ID3D12Device* device) { return *reinterpret_cast<void***>(device) == Device::VTable(); }
- 
- uint32_t D3D12OnVk::VendorId(ID3D12Device* device) { return IsDevice(device) ? As<Device>(device)->properties.vendorID : 0; }
-diff --git a/src/D3D12OnVk.h b/src/D3D12OnVk.h
-index da0d7cb..afd8398 100644
---- a/src/D3D12OnVk.h
-+++ b/src/D3D12OnVk.h
-@@ -37,6 +37,11 @@ namespace D3D12OnVk
- 
- 	bool IsDevice(ID3D12Device* device);
- 
-+	// XeFG's output-size RGBA16F storage images (its warped frames) are made in format to from now on, width x height
-+	// the output's; DXGI_FORMAT_UNKNOWN: off. CompactWarpsMade: how many were made so, in all
-+	void CompactWarps(DXGI_FORMAT to, uint32_t width, uint32_t height);
-+	uint32_t CompactWarpsMade();
-+
- 	// The PCI vendor of the device's GPU, as Vulkan reports it
- 	uint32_t VendorId(ID3D12Device* device);
- 
 diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
-index 86697c3..5b58721 100644
+index 86697c3..1b2926f 100644
 --- a/src/FrameGenerator.cpp
 +++ b/src/FrameGenerator.cpp
-@@ -10,7 +10,11 @@
+@@ -10,7 +10,12 @@
  
  #include <DirectXMath.h>
  
++#include <algorithm>
 +#include <chrono>
  #include <cmath>
 +#include <format>
@@ -219,7 +15,7 @@ index 86697c3..5b58721 100644
  #include <numbers>
  #include <string>
  #include <utility>
-@@ -40,6 +44,130 @@ FrameGenerator::Context::~Context()
+@@ -40,6 +45,127 @@ FrameGenerator::Context::~Context()
  	}
  }
  
@@ -295,12 +91,9 @@ index 86697c3..5b58721 100644
 +
 +	static void Begin(ID3D12Device* d, ID3D12GraphicsCommandList* l)
 +	{
-+		if (!read)
-+		{
-+			read = true;
-+			char setting[8]{};
-+			on = GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)) && setting[0] == '1';
-+		}
++		// The tab's per-dispatch profile switch (DLSSG_TO_XEFG_PROFILE=1 at start)
++		read = true;
++		on = Plugin::options.profile;
 +		if (!on || failed || !d || !l)
 +			return;
 +		if (!heap || device != d)
@@ -350,29 +143,7 @@ index 86697c3..5b58721 100644
  static void XeFGLogCallback(const char* message, xefgd_logging_level_t level, void*)
  {
  	switch (level)
-@@ -697,6 +825,21 @@ bool FrameGenerator::CreateContext()
- 	Log::Info("Creating XeFG context: {}x{}, format: {}, flags: {:X}, ui mode: {}, model: {}", settings.width,
- 		settings.height, (uint32_t)settings.format, settings.initFlags, settings.uiMode, settings.model);
- 
-+	// Compact warps (DLSSG_TO_XEFG_COMPACT_WARPS=1): XeFG's warped frames in 10 bit UNORM instead of 16 bit floats,
-+	// only with an 8 or 10 bit UNORM back buffer, whose values 10 bits keep. XeFG on its Vulkan device only
-+	{
-+		char setting[8]{};
-+		const bool wanted = GetEnvironmentVariableA("DLSSG_TO_XEFG_COMPACT_WARPS", setting, sizeof(setting)) &&
-+			setting[0] == '1';
-+		const bool unorm = settings.format == DXGI_FORMAT_R10G10B10A2_UNORM ||
-+			settings.format == DXGI_FORMAT_R8G8B8A8_UNORM || settings.format == DXGI_FORMAT_B8G8R8A8_UNORM;
-+		if (wanted && !unorm)
-+			Log::Info("Compact warps: the back buffer's format {} isn't 8 or 10 bit UNORM, left off",
-+				(uint32_t)settings.format);
-+		D3D12OnVk::CompactWarps(wanted && unorm ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_UNKNOWN, settings.width,
-+			settings.height);
-+	}
-+
- 	// Init creates the network's pipelines
- 	WaveMatrix::Use(settings.waveMatrix, settings.width, settings.height);
- 
-@@ -707,6 +850,7 @@ bool FrameGenerator::CreateContext()
+@@ -707,6 +833,7 @@ bool FrameGenerator::CreateContext()
  	}
  
  	context = std::move(newContext);
@@ -380,7 +151,7 @@ index 86697c3..5b58721 100644
  	return true;
  }
  
-@@ -820,12 +964,53 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const
+@@ -820,12 +947,49 @@ void FrameGenerator::CaptureRealFrame(ID3D12GraphicsCommandList* cmdList, const
  	frame.valid = captured;
  }
  
@@ -389,17 +160,13 @@ index 86697c3..5b58721 100644
 +// Whether XeFG can write the generated frame straight into the game's output instead of its own texture, saving the
 +// copy between them: a 2D UAV of the format XeFG writes and of the outputs' size, filled by the back buffer (with
 +// letterboxing the dll's outputs keep black around XeFG's region, the game's would keep a stale one).
-+// DLSSG_TO_XEFG_DIRECT_OUTPUT: 0 off, 1 only with one generated frame per pair (2X), 2 (default) also the first
-+// generated frame of a pair at 3X and up
++// Direct output (the tab, DLSSG_TO_XEFG_DIRECT_OUTPUT at start): 0 off, 1 only with one generated frame per pair
++// (2X), 2 (default) also the first generated frame of a pair at 3X and up
 +bool FrameGenerator::DirectOutputUsable(ID3D12Resource* output, uint32_t frameCount) const
- {
-+	static const uint32_t mode = []
-+		{
-+			char setting[8]{};
-+			if (!GetEnvironmentVariableA("DLSSG_TO_XEFG_DIRECT_OUTPUT", setting, sizeof(setting)))
-+				return 2u;
-+			return setting[0] == '0' ? 0u : setting[0] == '1' ? 1u : 2u;
-+		}();
++{
++	// The tab's Direct output (DLSSG_TO_XEFG_DIRECT_OUTPUT at start), changeable while the game runs: a change takes
++	// effect at a pair's first frame, the only one that may write directly
++	const uint32_t mode = (uint32_t)std::clamp(Plugin::options.directOutput.load(), 0, 2);
 +
 +	if (mode == 0 || !output || (mode == 1 && frameCount > 1))
 +		return false;
@@ -427,7 +194,7 @@ index 86697c3..5b58721 100644
 +
 +FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* output,
 +	uint32_t frameIndex, uint32_t frameCount, float time, bool& direct)
-+{
+ {
 +	direct = false;
  	if (!context || !context->pairValid)
  		return InterpolateResult::Skipped;
@@ -436,7 +203,7 @@ index 86697c3..5b58721 100644
  	outputDesc.Format = settings.format;
  	outputDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
  
-@@ -851,9 +1036,17 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
+@@ -851,9 +1015,17 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
  	fill(context->frames[context->current ^ 1], params.prev);
  	fill(context->frames[context->current], params.next);
  
@@ -457,7 +224,7 @@ index 86697c3..5b58721 100644
  	params.pOutputBases = context->outputBases;
  	params.numInterpolatedFrames = (uint8_t)frameCount;
  	params.uiCompositionEnabled = settings.uiMode != XEFGD_UI_MODE_AUTO;
-@@ -875,7 +1068,7 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
+@@ -875,7 +1047,7 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
  	const float flowTime = !middle ? 0.0f : time > 0.0f ? time : (float)frameIndex * (1.0f / (float)(frameCount + 1));
  
  	NetworkPort::Begin(cmdList, Plugin::options.networkPort ? settings.waveMatrix : WaveMatrix::Path::None,
@@ -466,7 +233,7 @@ index 86697c3..5b58721 100644
  		context->frames[context->current].padSplat);
  	auto result = XeFG::Execute(context->handle, cmdList, params, time);
  	NetworkPort::End();
-@@ -937,9 +1130,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -937,9 +1109,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		GpuTimer& timer;
  		ID3D12GraphicsCommandList* list;
@@ -478,7 +245,7 @@ index 86697c3..5b58721 100644
  
  	// While the network port's kernels are being created: a bar in the real and the generated frames, only where the
  	// game gets both, else it would blink with every other frame. Never in the back buffer
-@@ -949,12 +1143,14 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -949,12 +1122,14 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		Copy(cmdList, outputReal, OutputState, backbuffer, BackbufferState);
  		DrawProgressBar(cmdList, outputReal, progress.done, progress.total);
@@ -493,7 +260,7 @@ index 86697c3..5b58721 100644
  
  		return NGX_SUCCESS;
  	}
-@@ -972,20 +1168,41 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
+@@ -972,20 +1147,41 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  
  	if (frameIndex == 1)
  	{
@@ -565,10 +332,18 @@ index e83ab73..591a1a4 100644
  	ComPtr<ID3D12Device> device;
  	Settings settings;
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..5fe5e64 100644
+index 9e55ef5..50dfed5 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
-@@ -45,8 +45,12 @@
+@@ -2,6 +2,7 @@
+ #include "D3D12OnVk.h"
+ #include "D3D12Vtables.h"
+ #include "Log.h"
++#include "Plugin.h"
+ #include "Util.h"
+ #include "shaders/PortCoarse.h"
+ #include "shaders/PortCoop.h"
+@@ -45,8 +46,12 @@
  #include <atomic>
  #include <chrono>
  #include <condition_variable>
@@ -581,7 +356,7 @@ index 9e55ef5..5fe5e64 100644
  #include <format>
  #include <initializer_list>
  #include <map>
-@@ -278,7 +282,7 @@ namespace
+@@ -278,7 +283,7 @@ namespace
  	constexpr Original<SetViewFn, SetCbv> setCbv;
  	constexpr Original<SetViewFn, SetSrv> setSrv;
  	constexpr Original<SetViewFn, SetUav> setUav;
@@ -590,7 +365,7 @@ index 9e55ef5..5fe5e64 100644
  	constexpr Original<BarrierFn, Barrier> barrier;
  
  	// What XeFG set on the list it records into, from Begin to End
-@@ -296,6 +300,7 @@ namespace
+@@ -296,6 +301,7 @@ namespace
  
  		// Sharing the flow nets between the generated frames of a pair, see PairFlows
  		const void* pair = nullptr;    // the pair's key, null: not shared
@@ -598,7 +373,7 @@ index 9e55ef5..5fe5e64 100644
  		bool reuse = false;            // the flow nets' dispatches are left out, XeFG's buffers hold the pair's flows
  		bool between = false;          // inside the flow nets: after the coarse net's first dispatch, before the flow upsample
  		bool left = false;             // the flow nets were left out in this evaluation
-@@ -311,6 +316,217 @@ namespace
+@@ -311,6 +317,218 @@ namespace
  		return recording && recording->list == list ? recording : nullptr;
  	}
  
@@ -644,13 +419,14 @@ index 9e55ef5..5fe5e64 100644
 +
 +		bool Enabled()
 +		{
-+			if (!read)
++			// The tab's switch (DLSSG_TO_XEFG_PROFILE=1 at start), changeable while the game runs
++			const bool now = Plugin::options.profile;
++			if (now != on || !read)
 +			{
 +				read = true;
-+				char setting[8]{};
-+				on = GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)) && setting[0] == '1';
-+				if (on)
-+					Log::Info("Profile: GPU time of every dispatch of XeFG's evaluations, averages every 10 s");
++				on = now;
++				Log::Info("Profile: GPU time of every dispatch of XeFG's evaluations, averages every 10 s: {}",
++					on ? "on" : "off");
 +			}
 +			return on && !failed;
 +		}
@@ -816,7 +592,7 @@ index 9e55ef5..5fe5e64 100644
  	// The port's kernels, buffers and repacked weights on one device
  	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
  	constexpr uint32_t UNetLayers = 12; // and of the U-Net
-@@ -328,12 +544,16 @@ namespace
+@@ -328,12 +546,16 @@ namespace
  		                                                                // per channel block, halo included
  	};
  
@@ -833,7 +609,7 @@ index 9e55ef5..5fe5e64 100644
  		bool repacked = false, logged = false;
  		bool k32 = false; // the 3x3 convs' weights are repacked for 16x32x8 matrices (K32)
  	};
-@@ -1068,6 +1288,7 @@ namespace
+@@ -1068,6 +1290,7 @@ namespace
  	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
  	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -841,7 +617,7 @@ index 9e55ef5..5fe5e64 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1327,175 @@ namespace
+@@ -1106,9 +1329,164 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -864,21 +640,13 @@ index 9e55ef5..5fe5e64 100644
 +	// DLSSG_TO_XEFG_REUSE_MOTION, in units of the axes' change per frame (about radians), 0.004 by default, 0 never
 +	float ReuseMotionLimit()
 +	{
-+		static const float limit = []
-+			{
-+				char setting[16]{};
-+				const float v = GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_MOTION", setting, sizeof(setting)) ?
-+					float(atof(setting)) : 0.004f;
-+				Log::Info("Reuse: full runs when the camera's turn per frame changes by more than {}", v);
-+				return v;
-+			}();
-+		return limit;
++		return Plugin::options.reuseMotion;
 +	}
 +
 +	struct Reuse
 +	{
 +		const char* name;
-+		const char* variable;
++		const std::atomic<int32_t>* setting; // Plugin::options' N, changeable while the game runs
 +		bool read = false;
 +		uint32_t every = 1, calls = 0, changes = 0;
 +		uint64_t key = 0;
@@ -924,19 +692,20 @@ index 9e55ef5..5fe5e64 100644
 +
 +		bool DueInner(uint64_t now)
 +		{
-+			if (!read)
++			const int32_t n = setting->load();
++			const uint32_t wanted = n >= 2 && n <= 6 ? uint32_t(n) : 1;
++			if (!read || wanted != every)
 +			{
++				// A new N starts with a full run
 +				read = true;
-+				char setting[8]{};
-+				if (GetEnvironmentVariableA(variable, setting, sizeof(setting)))
-+				{
-+					const int n = atoi(setting);
-+					every = n >= 2 && n <= 6 ? uint32_t(n) : 1;
-+				}
++				every = wanted, full = false;
 +				Log::Info("Reuse: {} runs on 1 of every {} evaluations", name, every);
 +			}
 +			if (every <= 1)
++			{
++				full = false;
 +				return false;
++			}
 +
 +			if (!full || key != now)
 +			{
@@ -960,11 +729,11 @@ index 9e55ef5..5fe5e64 100644
 +
 +	// DLSSG_TO_XEFG_DEEP_REUSE: the U-Net's deep layers, DLSSG_TO_XEFG_DEEP_FROM (2 to 5, 3 by default) to 6
 +	// One per generated frame position of a pair (DeepSlots)
-+	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", "DLSSG_TO_XEFG_DEEP_REUSE" },
-+		{ "the fusion U-Net's deep layers (2nd frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" },
-+		{ "the fusion U-Net's deep layers (3rd frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" },
-+		{ "the fusion U-Net's deep layers (4th frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" },
-+		{ "the fusion U-Net's deep layers (5th frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" } };
++	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", &Plugin::options.deepReuse },
++		{ "the fusion U-Net's deep layers (2nd frame of a pair)", &Plugin::options.deepReuse },
++		{ "the fusion U-Net's deep layers (3rd frame of a pair)", &Plugin::options.deepReuse },
++		{ "the fusion U-Net's deep layers (4th frame of a pair)", &Plugin::options.deepReuse },
++		{ "the fusion U-Net's deep layers (5th frame of a pair)", &Plugin::options.deepReuse } };
 +	static_assert(std::size(deepReuse) == DeepSlots);
 +
 +	// What a reused output depends on besides the sizes: the interpolation time the nets get (a chosen one, or with
@@ -976,10 +745,10 @@ index 9e55ef5..5fe5e64 100644
 +		return (uint64_t(bits) << 8) | (position ? r.slot + 1 : 0);
 +	}
 +	// DLSSG_TO_XEFG_COARSE_REUSE: the coarse flow net but its head (its 1/64 flows, which the refinement net corrects)
-+	Reuse coarseReuse{ "the coarse flow net", "DLSSG_TO_XEFG_COARSE_REUSE" };
++	Reuse coarseReuse{ "the coarse flow net", &Plugin::options.coarseReuse };
 +	// DLSSG_TO_XEFG_REFINE_REUSE: the refinement flow net's 3x3 convs at 1/8 but the first (stride 2) one; its input
 +	// layer, that conv and its head (on the reused last output + the fresh first one) run every time
-+	Reuse refineReuse{ "the refinement flow net's deep convs", "DLSSG_TO_XEFG_REFINE_REUSE" };
++	Reuse refineReuse{ "the refinement flow net's deep convs", &Plugin::options.refineReuse };
 +
 +	// Set by NetworkPort::ResetReuse (a reset, a skipped pair, a new XeFG context, another multiplier): every reused
 +	// part runs in full next, so nothing from before it is shown
@@ -999,14 +768,10 @@ index 9e55ef5..5fe5e64 100644
 +
 +	uint32_t DeepFrom()
 +	{
-+		static const uint32_t from = []
-+			{
-+				char setting[8]{};
-+				const int n = GetEnvironmentVariableA("DLSSG_TO_XEFG_DEEP_FROM", setting, sizeof(setting)) ? atoi(setting) : 3;
-+				return n >= 2 && n <= 5 ? uint32_t(n) : 3u;
-+			}();
-+		return from;
++		const int32_t n = Plugin::options.deepFrom;
++		return n >= 2 && n <= 5 ? uint32_t(n) : 3u;
 +	}
++
 +
 +	uint64_t Mix(uint64_t a, uint64_t b) { return (a ^ b) * 0x100000001b3ull + (a >> 29); }
 +
@@ -1017,7 +782,7 @@ index 9e55ef5..5fe5e64 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1510,11 @@ namespace
+@@ -1123,6 +1501,11 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -1029,7 +794,7 @@ index 9e55ef5..5fe5e64 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1545,8 @@ namespace
+@@ -1153,6 +1536,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -1038,7 +803,7 @@ index 9e55ef5..5fe5e64 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1564,7 @@ namespace
+@@ -1170,6 +1555,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -1046,7 +811,7 @@ index 9e55ef5..5fe5e64 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1585,7 @@ namespace
+@@ -1190,6 +1576,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -1054,7 +819,7 @@ index 9e55ef5..5fe5e64 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1613,7 @@ namespace
+@@ -1217,6 +1604,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -1062,7 +827,7 @@ index 9e55ef5..5fe5e64 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1255,9 +1652,16 @@ namespace
+@@ -1255,9 +1643,16 @@ namespace
  				return Result::Failed;
  
  		auto list = r.list;
@@ -1080,7 +845,7 @@ index 9e55ef5..5fe5e64 100644
  		if (!part.logged)
  		{
  			part.logged = true;
-@@ -1288,7 +1692,7 @@ namespace
+@@ -1288,7 +1683,7 @@ namespace
  		UavBarrier(list);
  
  		// 20336 and 20832 x6
@@ -1089,7 +854,7 @@ index 9e55ef5..5fe5e64 100644
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In32 : ConvKind::In64, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
-@@ -1332,6 +1736,7 @@ namespace
+@@ -1332,6 +1727,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -1097,7 +862,7 @@ index 9e55ef5..5fe5e64 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1761,7 @@ namespace
+@@ -1356,6 +1752,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -1105,12 +870,17 @@ index 9e55ef5..5fe5e64 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,12 +1838,32 @@ namespace
+@@ -1432,12 +1829,37 @@ namespace
  
  		UavBarrier(list);
  
 +		// The deep layers' last output t[6] stays, the up layers after it take this call's skips
 +		const uint32_t from = DeepFrom();
++		// Another first reused layer: the kept outputs were made with the other one, run in full
++		static uint32_t lastFrom = 0;
++		if (std::exchange(lastFrom, from) != from)
++			for (auto& d : deepReuse)
++				d.Reset();
 +		// With several generated frames per pair (3X and up) each frame position has its own deep output, reused by
 +		// the same position of later pairs: the same interpolation time (a pair's frames differ in their time, and
 +		// the deep layers' output depends on it: sharing it within a pair flickered)
@@ -1140,7 +910,7 @@ index 9e55ef5..5fe5e64 100644
  
  			if (d.kind == UNetKind::Up && !fused(i))
  			{
-@@ -1465,7 +1891,7 @@ namespace
+@@ -1465,7 +1887,7 @@ namespace
  			const uint32_t tilesX = (convW + 15) / 16;
  			const uint32_t unitsX = dot ? 0 : vertical ? tilesX : (tilesX + v.MT - 1) / v.MT;
  			const uint32_t unitsY = dot ? 0 : pool ? outH : vertical ? (convH + v.MT - 1) / v.MT : convH;
@@ -1149,7 +919,7 @@ index 9e55ef5..5fe5e64 100644
  			const uint32_t kc[12] = { convW, convH, out ? out->padded : 0, unitsX, in ? in->rows : 0, in ? in->padded : 0,
  				outW, outH, out ? out->rows : 0, unitsY, skip ? skip->padded : 0, skip ? skip->rows : 0 };
  			const auto params = part.params[i]->GetGPUVirtualAddress();
-@@ -1522,6 +1948,8 @@ namespace
+@@ -1522,6 +1944,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -1158,7 +928,7 @@ index 9e55ef5..5fe5e64 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +2055,8 @@ namespace
+@@ -1627,6 +2051,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -1167,7 +937,7 @@ index 9e55ef5..5fe5e64 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2278,8 @@ namespace
+@@ -1848,6 +2274,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -1176,7 +946,7 @@ index 9e55ef5..5fe5e64 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2394,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2390,23 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
@@ -1184,12 +954,7 @@ index 9e55ef5..5fe5e64 100644
 +
 +	// DLSSG_TO_XEFG_DUMP=1: every pipeline's blob (DXIL with its root signature) to xefg_shaders next to the dll, named
 +	// as the profile names them
-+	static const bool dump = []
-+		{
-+			char setting[8]{};
-+			return GetEnvironmentVariableA("DLSSG_TO_XEFG_DUMP", setting, sizeof(setting)) && setting[0] == '1';
-+		}();
-+	if (dump)
++	if (Plugin::options.dumpShaders)
 +	{
 +		const auto folder = ThisModulePath().parent_path() / L"xefg_shaders";
 +		std::error_code error;
@@ -1205,59 +970,33 @@ index 9e55ef5..5fe5e64 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2106,9 +2560,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
+@@ -2106,21 +2551,14 @@ NetworkPort::KernelProgress NetworkPort::Progress()
  	return { done, total };
  }
  
-+// XeFG 1.3.1's warp of both frames and the U-Net's input (42068 bytes). DLSSG_TO_XEFG_WARP=nostore leaves its 4 full
-+// resolution warps unwritten (a broken image, only to measure what those writes cost): D3D12OnVk drops their image
-+// writes from its translation. Off by default
-+constexpr size_t WarpSize = 42068;
-+constexpr uint64_t WarpHash = 0x650b97d5a03a5927;
-+
-+bool NetworkPort::StripWarpWrites(const void* blob, size_t size)
-+{
-+	static const bool on = []
-+		{
-+			char setting[16]{};
-+			const bool nostore = GetEnvironmentVariableA("DLSSG_TO_XEFG_WARP", setting, sizeof(setting)) &&
-+				!strcmp(setting, "nostore");
-+			if (nostore)
-+				Log::Info("Warp 42068B: its 4 warp writes are left out (image broken, measurement only)");
-+			return nostore;
-+		}();
-+	return on && blob && size == WarpSize && Fnv(blob, size) == WarpHash;
-+}
-+
- std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
+-std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
++void NetworkPort::ReplacementFailed()
  {
 -	if (!blob || flowUnscaled)
-+	if (!blob)
-+		return {};
-+
-+	if (flowUnscaled)
- 		return {};
- 
- 	for (const auto& k : KnownShaders)
-@@ -2118,11 +2595,16 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
- 	return {};
+-		return {};
+-
+-	for (const auto& k : KnownShaders)
+-		if (k.layer == Layer::FlowUp && k.size == size && Fnv(blob, size) == k.hash)
+-			return XeFGFlowUp;
+-
+-	return {};
++	flowUnscaled = true;
  }
  
 -void NetworkPort::ReplacementFailed()
-+void NetworkPort::ReplacementFailed(const void* blob, size_t size)
++void NetworkPort::ResetReuse()
  {
- 	flowUnscaled = true;
+-	flowUnscaled = true;
++	reuseReset = true;
  }
  
-+void NetworkPort::ResetReuse()
-+{
-+	reuseReset = true;
-+}
-+
  void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time, Pair pair, bool paddedSplat)
- {
- 	static const bool ownSplat = []
-@@ -2193,7 +2675,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2193,7 +2631,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
@@ -1267,7 +1006,7 @@ index 9e55ef5..5fe5e64 100644
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2724,29 @@ void NetworkPort::End()
+@@ -2240,5 +2680,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
@@ -1298,22 +1037,18 @@ index 9e55ef5..5fe5e64 100644
 +	std::copy(right, right + 3, c.right);
 +}
 diff --git a/src/NetworkPort.h b/src/NetworkPort.h
-index c303885..eaaac73 100644
+index c303885..1086a99 100644
 --- a/src/NetworkPort.h
 +++ b/src/NetworkPort.h
-@@ -28,7 +28,10 @@ namespace NetworkPort
- 	std::span<const uint8_t> Replacement(const void* blob, size_t size);
- 
+@@ -30,6 +30,7 @@ namespace NetworkPort
  	// The replacement's pipeline couldn't be created, XeFG's shader runs: flows aren't scaled from now on
--	void ReplacementFailed();
-+	void ReplacementFailed(const void* blob, size_t size);
-+
-+	// Whether D3D12OnVk leaves the full resolution warp writes out of this XeFG shader (DLSSG_TO_XEFG_WARP=nostore)
-+	bool StripWarpWrites(const void* blob, size_t size);
+ 	void ReplacementFailed();
  
++
  	// XeFG records into list between Begin and End on this thread; path: the wave matrices or dot products the port's
  	// kernels use, None records XeFG's own dispatches. time: the generated frame's interpolation time when it isn't one of those
-@@ -43,6 +46,7 @@ namespace NetworkPort
+ 	// XeFG's 2X to 4X use, 0 when it is. XeFG's flow nets are only accurate at those, so for any other time they run
+@@ -43,6 +44,7 @@ namespace NetworkPort
  	{
  		const void* key = nullptr; // null: every evaluation runs the flow nets
  		bool first = true;
@@ -1321,7 +1056,7 @@ index c303885..eaaac73 100644
  	};
  
  	//
-@@ -76,4 +80,11 @@ namespace NetworkPort
+@@ -76,4 +78,11 @@ namespace NetworkPort
  	};
  
  	KernelProgress Progress();
@@ -1333,16 +1068,170 @@ index c303885..eaaac73 100644
 +	// The next evaluation runs every reused part in full (a reset, a skipped pair, a new XeFG context)
 +	void ResetReuse();
  } // namespace NetworkPort
-diff --git a/src/WaveMatrix.cpp b/src/WaveMatrix.cpp
-index 5af35b0..b78465d 100644
---- a/src/WaveMatrix.cpp
-+++ b/src/WaveMatrix.cpp
-@@ -276,7 +276,7 @@ namespace
- 				return Created(hr, desc, riid, pipelineState);
+diff --git a/src/Plugin.cpp b/src/Plugin.cpp
+index f2030d4..bd7bd57 100644
+--- a/src/Plugin.cpp
++++ b/src/Plugin.cpp
+@@ -6,6 +6,8 @@
+ #include "XeFG.h"
+ #include "optiscaler_plugin.h"
  
- 			Log::Warn("Flow upsample: pipeline creation failed ({:X}), using XeFG's shader", (uint32_t)hr);
--			NetworkPort::ReplacementFailed();
-+			NetworkPort::ReplacementFailed(desc->CS.pShaderBytecode, desc->CS.BytecodeLength);
- 		}
- 		else if (auto r = Find(desc->CS.pShaderBytecode, desc->CS.BytecodeLength))
- 		{
++#include <algorithm>
++#include <cstdlib>
+ #include <format>
+ #include <mutex>
+ #include <string>
+@@ -31,6 +33,26 @@ namespace
+ 				Plugin::options.shareFlows = setting[0] != '0';
+ 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_HALF_INPUTS", setting, sizeof(setting)))
+ 				Plugin::options.halfInputs = setting[0] != '0';
++
++			// The speed-ups' variables, the same way
++			const auto every = [&](const char* name, std::atomic<int32_t>& option)
++				{
++					if (GetEnvironmentVariableA(name, setting, sizeof(setting)))
++						option = std::clamp(atoi(setting), 1, 6);
++				};
++			every("DLSSG_TO_XEFG_DEEP_REUSE", Plugin::options.deepReuse);
++			every("DLSSG_TO_XEFG_COARSE_REUSE", Plugin::options.coarseReuse);
++			every("DLSSG_TO_XEFG_REFINE_REUSE", Plugin::options.refineReuse);
++			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DEEP_FROM", setting, sizeof(setting)))
++				Plugin::options.deepFrom = std::clamp(atoi(setting), 2, 5);
++			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_MOTION", setting, sizeof(setting)))
++				Plugin::options.reuseMotion = std::clamp(float(atof(setting)), 0.0f, 0.05f);
++			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DIRECT_OUTPUT", setting, sizeof(setting)))
++				Plugin::options.directOutput = setting[0] == '0' ? 0 : setting[0] == '1' ? 1 : 2;
++			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)))
++				Plugin::options.profile = setting[0] == '1';
++			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DUMP", setting, sizeof(setting)))
++				Plugin::options.dumpShaders = setting[0] == '1';
+ 			return true;
+ 		}();
+ 
+@@ -270,10 +292,84 @@ namespace
+ 		api->ItemTooltip("XeFG draws debug lines into the frames it generated. Not saved.");
+ 	}
+ 
++	// The Delta FG patch's speed-ups, all of them changeable while the game runs
++	void DrawSpeedups()
++	{
++		api->Section("Speed-ups (Delta FG)");
++
++		const auto every = [](const char* label, const char* key, std::atomic<int32_t>& option, const char* tooltip)
++			{
++				int32_t value = option;
++				if (api->SliderInt(label, &value, 1, 6, value <= 1 ? "off" : "1 of every %d"))
++				{
++					option = std::clamp(value, 1, 6);
++					api->SetInt(self, key, option);
++				}
++				api->ItemTooltip(tooltip);
++			};
++
++		every("Reuse U-Net deep layers", "DeepReuse", Plugin::options.deepReuse,
++			"The fusion U-Net's deepest layers run in full on 1 of every N generated frames, the others take\n"
++			"their last output. At 3x and 4x each frame position reuses its own (same interpolation time).\n"
++			"Biggest saving with the least visible change.");
++
++		int32_t from = Plugin::options.deepFrom;
++		api->Disabled(Plugin::options.deepReuse <= 1);
++		if (api->SliderInt("U-Net reuse from layer", &from, 2, 5, "%d"))
++		{
++			Plugin::options.deepFrom = std::clamp(from, 2, 5);
++			api->SetInt(self, "DeepFrom", Plugin::options.deepFrom);
++		}
++		api->ItemTooltip("First reused U-Net layer: 2 saves more, 5 less. 3 by default.");
++		api->Disabled(false);
++
++		every("Reuse coarse flow net", "CoarseReuse", Plugin::options.coarseReuse,
++			"The coarse flow net (1/64) runs in full on 1 of every N real frames, its head every time.\n"
++			"The refinement net corrects what it leaves.");
++		every("Reuse refinement flow net", "RefineReuse", Plugin::options.refineReuse,
++			"The refinement flow net's 6 deep convs run on 1 of every N real frames, its first layers and\n"
++			"head every time. Check the edges of fast moving things.");
++
++		float motion = Plugin::options.reuseMotion;
++		if (api->SliderFloat("Camera turn protection", &motion, 0.0f, 0.02f, motion <= 0.0f ? "off" : "%.4f"))
++		{
++			Plugin::options.reuseMotion = std::clamp(motion, 0.0f, 0.05f);
++			api->SetFloat(self, "ReuseMotion", Plugin::options.reuseMotion);
++		}
++		api->ItemTooltip("The reused parts run in full when the camera's turn per frame changes by more than this.\n"
++						 "Lower: safer, less saving. 0.004 by default. Needs the game to give the camera's axes.\n"
++						 "Resets, cuts, FG off and on and multiplier changes always run in full.");
++
++		const char* const directItems[] = { "Off", "2x only", "2x, and 3x/4x first frame" };
++		int32_t direct = std::clamp(Plugin::options.directOutput.load(), 0, 2);
++		const bool directDisabled[] = { false, false, false };
++		if (api->Combo("Direct output", &direct, directItems, 3, directDisabled))
++		{
++			Plugin::options.directOutput = direct;
++			api->SetInt(self, "DirectOutput", direct);
++		}
++		api->ItemTooltip("XeFG writes the generated frame straight into the game's output instead of copying it.\n"
++						 "Same image. Off copies like the original dlssg-to-xefg.");
++
++		bool profile = Plugin::options.profile;
++		if (api->Checkbox("Per-dispatch profile (log)", &profile))
++			Plugin::options.profile = profile;
++		api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
++						 "dispatch while on, so the times above go up. Not saved.");
++
++		api->SameLine();
++		bool dump = Plugin::options.dumpShaders;
++		if (api->Checkbox("Dump XeFG shaders", &dump))
++			Plugin::options.dumpShaders = dump;
++		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
++						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
++	}
++
+ 	void DrawTab(void*)
+ 	{
+ 		DrawStatus();
+ 		DrawSettings();
++		DrawSpeedups();
+ 	}
+ } // namespace
+ 
+@@ -297,6 +393,13 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
+ 	Plugin::options.shareFlows = api->GetBool(self, "ShareFlows", Plugin::options.shareFlows);
+ 	Plugin::options.halfInputs = api->GetBool(self, "HalfInputs", Plugin::options.halfInputs);
+ 	Plugin::options.vkd3dVulkan = api->GetBool(self, "Vkd3dVulkan", Plugin::options.vkd3dVulkan);
++	Plugin::options.deepReuse = std::clamp(api->GetInt(self, "DeepReuse", Plugin::options.deepReuse), 1, 6);
++	Plugin::options.deepFrom = std::clamp(api->GetInt(self, "DeepFrom", Plugin::options.deepFrom), 2, 5);
++	Plugin::options.coarseReuse = std::clamp(api->GetInt(self, "CoarseReuse", Plugin::options.coarseReuse), 1, 6);
++	Plugin::options.refineReuse = std::clamp(api->GetInt(self, "RefineReuse", Plugin::options.refineReuse), 1, 6);
++	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseMotion", Plugin::options.reuseMotion), 0.0f,
++		0.05f);
++	Plugin::options.directOutput = std::clamp(api->GetInt(self, "DirectOutput", Plugin::options.directOutput), 0, 2);
+ 	// Wmma=false is the older AMD WMMA checkbox, off
+ 	const auto waveMatrices = api->GetInt(self, "WaveMatrices", api->GetBool(self, "Wmma", true)
+ 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);
+diff --git a/src/Plugin.h b/src/Plugin.h
+index f84dfd4..3f32da1 100644
+--- a/src/Plugin.h
++++ b/src/Plugin.h
+@@ -53,6 +53,23 @@ namespace Plugin
+ 		std::atomic_bool vkd3dVulkan = true;
+ 		// Not saved
+ 		std::atomic_bool debugLines = false;
++
++		// Speed-ups of this build (the Delta FG patch). The parts of the default network that may be reused between
++		// evaluations run in full on 1 of every N (1: every time, 2 to 6), see NetworkPort's Reuse. Saved in
++		// OptiScaler.ini; the DLSSG_TO_XEFG_* variables give the values where nothing is saved
++		std::atomic<int32_t> deepReuse = 1;   // the fusion U-Net's deep layers, deepFrom (2 to 5) to 6
++		std::atomic<int32_t> deepFrom = 3;
++		std::atomic<int32_t> coarseReuse = 1; // the coarse flow net but its head
++		std::atomic<int32_t> refineReuse = 1; // the refinement flow net's deep convs
++		// A change of the camera's turn per frame above this, against the last full run, runs the reused parts in
++		// full (0: off)
++		std::atomic<float> reuseMotion = 0.004f;
++		// XeFG writes the generated frame straight into the game's output: 0 off, 1 at 2X, 2 at 2X and a pair's first
++		// generated frame at 3X and up
++		std::atomic<int32_t> directOutput = 2;
++		// Not saved: GPU time of every dispatch in the log (costs ~40 us per dispatch), XeFG's shaders to files
++		std::atomic_bool profile = false;
++		std::atomic_bool dumpShaders = false;
+ 	};
+ 
+ 	inline Options options;
