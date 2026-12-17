@@ -85,8 +85,4 @@ namespace NetworkPort
 
 	// The next evaluation runs every reused part in full (a reset, a skipped pair, a new XeFG context)
 	void ResetReuse();
-
-	// Delta FG: while the port creates a pipeline for the Debug section's 42068B test on this thread, the test (1 without
-	// the warp writes, 2 without reads, 3 without both) that D3D12OnVk applies to its translation; 0 otherwise
-	uint32_t WarpTest();
 } // namespace NetworkPort

@@ -21,7 +21,6 @@ Sección **Debug** (debajo de *Speed-ups*, nada se guarda; no acelera nada, es p
 - **Debug lines** (del original, antes en *Settings*): XeFG dibuja líneas de depuración en los frames generados.
 - **Per-dispatch profile (log)**: escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada dispatch de XeFG y de las copias de la dll ("Profile (dll's evaluation)"). Cuesta ~40 µs por dispatch mientras está activo.
 - **Dump XeFG shaders**: guarda los shaders que XeFG crea a partir de ese momento en `xefg_shaders` junto al DLL.
-- **42068B test** (build 20, *Off* al arrancar; **rompe la imagen mientras está activa**, solo para medir): ejecuta el shader más grande de XeFG (42068B, el warp de los dos frames y la entrada de la U-Net) *sin sus 4 escrituras de warp*, *sin lecturas de memoria* (todas leen el mismo texel) o *sin ambas*, para ver cuánto de su tiempo es memoria y cuánto cálculo. Con el profile activo, unos 15 s por opción en el mismo sitio: su línea pasa a llamarse "XeFG 42068B test ...". Solo con "Run on vkd3d-proton's Vulkan device" (el cambio se hace en la traducción a SPIR-V; el log dice "42068B test N: X instructions changed").
 
 Protecciones del reuse, siempre activas: todo se recalcula entero tras un reset del juego, un corte de cámara, un par que no se pudo interpolar, apagar y encender el FG, un contexto nuevo de XeFG, un cambio de multiplicador o de cualquiera de estas opciones. Tampoco se reutiliza entre frames con distinto tiempo de interpolación (tiempo elegido por el juego, o 3x/4x con "Share flow nets" desactivado).
 
@@ -38,6 +37,7 @@ Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de la
 - `DEEP_REUSE_PAIR`: compartir la salida profunda dentro del mismo par parpadeaba (depende del tiempo de interpolación).
 - `COMPACT_WARPS`: XeFG ya guarda los warps en el formato del backbuffer (10 bits en Stellar Blade), no había nada que ahorrar.
 - `WARP=nostore`: era solo para medir (las escrituras de los warps cuestan ~0.12 ms).
+- **42068B test** (Debug, builds 20–23): solo servía para medir cuánto del 42068B es memoria. Respondida la pregunta, quitada del código por petición de la persona (también la copia de `D3D12OnVk.cpp`, ahora se usa la de upstream). Resultado en `TRASPASO_CODEX_XEFG.md`, "42068B a fondo".
 - **Own composition** (`OwnCompose`, `DLSSG_TO_XEFG_OWN_COMPOSE`), builds 18–19: la composición final (6108B) con un kernel propio. No ganaba: 6108B está limitado por el ancho de banda de memoria y casi nunca se podía saltar una fuente (build 19 en NTE 4x, mismo sitio: 485 µs frente a 462 del de Intel). Quitada; el ajuste guardado se ignora.
 - **Fuse U-Net output with the composition** (`FuseCompose`, `DLSSG_TO_XEFG_FUSE_COMPOSE`), build 15: casi duplicaba el coste por frame generado (2.08 → 3.93 ms en 4x). Quitada en la build 16; el ajuste guardado se ignora.
 
