@@ -68,7 +68,7 @@ La persona escribe en español: contéstale en español.
 | 11 | 6a44459 | Reuse se rehace entero tras resets, pares saltados, FG off, contexto nuevo, cambio de multiplicador | — |
 | 12 | ba3772e | Reuse de la red de flujo fina | sin probar |
 | 13 | 6e6b3ff | Todo en el menú de OptiScaler | Robin comprobó que pasar de 2 a 3–5 en el selector aumenta el coste. Reuso de la red fina sin verificar |
-| 14 | Build 14 (Codex) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
+| 14 | f16d008 (run 49960191045) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
 | 15 | 3681cac (run 49961244443) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | **Fusión desastrosa**: 4x con reuso 3/3/3, 2.08 → 3.93 ms por frame falso (6.25 → 11.79 por real). Sin la opción, igual que la 14 |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
@@ -125,6 +125,25 @@ Comparación con el código anterior de `cd43636` en un banco C++ de dependencia
 - Meter la composición en el epílogo de la conv de la U-Net costó ~1.85 ms más por frame generado en vez de ahorrar ~0.1. Causa probable: la conv de 1440p tiene pocos hilos (cada uno hace 4 texels = 16 píxeles) y escribe y lee píxeles separados 8 posiciones dentro de cada instrucción. Las escrituras a la salida quedan dispersas (líneas de caché a medio llenar, con la salida probablemente comprimida) y las lecturas de las 6 imágenes no aprovechan la caché, mientras que 6108B lee y escribe bloques contiguos de 8x8 con 64 hilos por grupo.
 - Para pases de Intel que van limitados por memoria, la forma de los accesos importa más que el tráfico ahorrado. Si alguien lo reintenta, la composición tiene que hacerse con hilos por píxel contiguos (pasar los texels por LDS y recolocar hilos), y aun así la ganancia máxima es ~0.1 ms por frame.
 
+### MFG de 2x a 6x · Investigación de Codex sobre 3681cac
+
+**Perfil real de Stellar Blade, 4x, 1440p.** En el intervalo de 975 evaluaciones de la build 15 que terminó a las 22:51:15 se registraron 325 capturas y 325 copias a `OutputReal`. Compatible con una copia por par. El agregado no indica en qué índice se escribe ni permite omitirla. En vkd3d los objetos de `Vkd3dParameters` se crean de nuevo en cada evaluación. Si se instrumenta, seguir la identidad original y el índice, no la dirección del envoltorio. El pase de salida del generado se marca incluso en la ruta directa, así que su media incluye barreras y el coste del perfil.
+
+**Qué se repite con los flujos compartidos.** Las 650 evaluaciones adicionales del intervalo registran `FlowUp`, `4004B a467` y `42068B 5927` antes de la U-Net. El primero escala el flujo al tiempo de la imagen. El segundo proyecta usando el vector escalado a ese tiempo. Compartir el resultado completo cambiaría la geometría. No hay evidencia para multiplicar `7296B` por todas las imágenes generadas. `Profile::Report` agrupa por posición ordinal de dispatch y etiqueta, y filtra recuentos menores que la mitad de las evaluaciones. Esto explica por qué faltan pases de la primera imagen y de la U-Net con reuso. Para estudiar MFG conviene sumar por pase independientemente del ordinal y dividir por el número de pares. Mantener también la frecuencia por índice.
+
+**Banco aislado Vulkan en la RX 6700M, 2560×1440.** Patrón distinto por posición en R10G10B10A2. Se comparó una primera salida directa y el resto con copia frente a escribir cada salida directamente en su destino. Mismos bytes al alternar multiplicadores. Dos tandas, 24 rondas de calentamiento y 71 comparaciones en orden aleatorio por tanda y multiplicador. Mediana de la diferencia por par de imágenes reales en las 142 comparaciones. Se descartó una tanda con el juego en marcha.
+
+| Multiplicador | 2x | 3x | 4x | 5x | 6x |
+|---|---:|---:|---:|---:|---:|
+| Copias evitables en el banco | 0 | 1 | 2 | 3 | 4 |
+| Ahorro aislado en µs por par | ≈0 | 40,4 | 72,8 | 133,8 | 220,5 |
+
+Es un ensayo de escritura y copia, sin ejecutar XeFG. La ruta en el juego sigue pendiente. Idea para investigar sin cambiar `ppOutputs`: en D3D12OnVk, al grabar cada llamada, resolver la vista de almacenamiento de la salida privada de esa posición al destino compatible de OptiScaler. Antes comprobar todos los usos, barreras, vida del recurso y escritura efectiva para esa posición. Conservar la copia si no se puede asegurar antes de grabar. No cambiar la lista a mitad del par ni modificar los shaders de composición.
+
+**Tres pruebas descartadas en 42068B.** Se compiló el GLSL del repo y tres variantes de banco que comparten lecturas por dirección, comparten la vecindad de flujo en un bloque 2×2 o recuperan el candidato de splat ya leído. Coincidieron las cuatro imágenes y el tensor de entrada byte por byte en cinco casos sintéticos con tiempos distintos, en RADV y Vulkan por software. Pese a bajar de 130 a 116 instrucciones VMEM en la segunda variante, ninguna produjo una ganancia grande y estable en los cinco casos. No introducirlas en la DLL. Los datos y pesos del banco son sintéticos. No equiparar esos tiempos al DXIL del juego.
+
+Se amplió además el banco de dependencias de la build 14 a cinco posiciones. Coincidieron los historiales y la salida simbólica en 22.208 evaluaciones de 2x a 6x, con cambios de multiplicador. Referencia local del banco y resultados en `~/.codex/visualizations/2026/12/12/01a2687c-fd46-77a3-bfa0-90412c922b67/XeFG_MFG_coste`.
+
 ## 8. Shaders de XeFG: volcado y descompilación
 
 - Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
@@ -137,12 +156,12 @@ Comparación con el código anterior de `cd43636` en un banco C++ de dependencia
 
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
-| 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
+| 1 | Copias de captura | Codex | Evaluadas las copias de salida en banco de 2x a 6x. Propuesta en §7, sin modificar la DLL |
 | 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Probado en build 15: casi el doble de lento. Se retira la opción en la próxima build de Claude. Ver §7 |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a resolución reducida: selector "completa / 3/4 / 1/2" en el menú (pedido por la persona, apagado por defecto) | Claude | En curso (build 16). Incluye retirar la fusión del punto 2 |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
-| 6 | 3x/4x: ver en qué índices llega `OutputReal` (log) y si sobran copias del frame real | Codex | Diagnóstico por par sin suprimir escrituras |
+| 6 | MFG, índices y copias de `OutputReal` | Codex | 325 copias en 975 llamadas de 4x. Índices sin confirmar. Se conservan todas las escrituras |
 
 Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
 
