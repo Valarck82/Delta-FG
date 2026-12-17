@@ -1,6 +1,6 @@
 // Delta FG: depth and motion vectors an upscaler hands over (already at its render size) taken down to outSize, 80 % of
 // that per axis (FrameGenerator::CaptureHalf). The same choice as upstream's HalfInputs.hlsl, for blocks that aren't
-// 2 x 2: each output texel takes one pixel of its footprint in the source (1 or 2 pixels per axis at 80 %), with its
+// 2 x 2: each output texel takes one pixel of its footprint in the source (first or last texel per axis), with its
 // motion vector, never a mix of two. A footprint with an edge in it gives its farthest pixel where a footprint around
 // it is all in front (XeFG widens what is in front by itself), else its nearest, so that what is only a pixel or two
 // wide stays. Compiled to DXIL with the Windows SDK's dxc by the workflow (shaders/DeltaScaledInputs.h).
@@ -21,12 +21,35 @@ Texture2D<float2> vectors : register(t1);
 RWTexture2D<float> outDepths : register(u0);
 RWTexture2D<float2> outVectors : register(u1);
 
-// Pixel k of output texel block's footprint: its first and last column and row (the same where it's one wide)
-uint2 Pixel(uint2 block, uint k)
+// Split each axis once. For source size S, output D = round(4*S/5), S >= 5 gives 0 < 2*(S-D) <= D.
+// Write i*S = q*D + r. Adding one source pixel footprint advances q by 1, plus a carry if r + S-D >= D.
+// The last pixel is inclusive, so the carry there is strictly >. Keep both endpoints even at odd sizes.
+struct Footprint
 {
-	const uint2 first = block * size / outSize;
-	const uint2 last = min(((block + 1) * size - 1) / outSize, size - 1);
-	return uint2((k & 1) ? last.x : first.x, (k >> 1) ? last.y : first.y);
+	uint2 lo, hi, prevLo, prevHi, nextLo, nextHi;
+};
+
+Footprint Bounds(uint2 id)
+{
+	const uint2 t = id * size, q = t / outSize, r = t - q * outSize, e = size - outSize;
+	Footprint p;
+	p.lo = q;
+	p.hi = q + 1 + uint2(r + e > outSize);
+	p.prevLo = q - 1 - uint2(r < e);
+	p.prevHi = q - uint2(r == 0);
+	p.nextLo = q + 1 + uint2(r + e >= outSize);
+	p.nextHi = q + 2 + uint2(r + 2 * e > outSize);
+	return p;
+}
+
+// The caller rejects out-of-bounds neighbours before using their coordinates.
+uint2 Pixel(Footprint f, int2 delta, uint k)
+{
+	const uint2 x = delta.x < 0 ? uint2(f.prevLo.x, f.prevHi.x) :
+		delta.x > 0 ? uint2(f.nextLo.x, f.nextHi.x) : uint2(f.lo.x, f.hi.x);
+	const uint2 y = delta.y < 0 ? uint2(f.prevLo.y, f.prevHi.y) :
+		delta.y > 0 ? uint2(f.nextLo.y, f.nextHi.y) : uint2(f.lo.y, f.hi.y);
+	return uint2((k & 1) ? x.y : x.x, (k >> 1) ? y.y : y.x);
 }
 
 // Depth with smaller values nearer, whichever way the buffer goes
@@ -43,12 +66,13 @@ void main(uint3 id : SV_DispatchThreadID)
 	if (any(id.xy >= outSize))
 		return;
 
-	uint2 nearest = Pixel(id.xy, 0), farthest = nearest;
+	const Footprint fp = Bounds(id.xy);
+	uint2 nearest = Pixel(fp, int2(0, 0), 0), farthest = nearest;
 	float near = Distance(nearest), far = near;
 
 	for (uint k = 1; k < 4; k++)
 	{
-		const uint2 p = Pixel(id.xy, k);
+		const uint2 p = Pixel(fp, int2(0, 0), k);
 		const float d = Distance(p);
 
 		if (d < near)
@@ -72,15 +96,16 @@ void main(uint3 id : SV_DispatchThreadID)
 
 		for (uint n = 0; n < 9 && all(pick == nearest); n++)
 		{
-			const int2 block = int2(id.xy) + int2(n % 3, n / 3) - 1;
+			const int2 delta = int2(n % 3, n / 3) - 1;
+			const int2 block = int2(id.xy) + delta;
 
 			if (n == 4 || block.x < 0 || block.y < 0 || uint(block.x) >= outSize.x || uint(block.y) >= outSize.y)
 				continue;
 
-			float blockFar = Distance(Pixel(uint2(block), 0));
+			float blockFar = Distance(Pixel(fp, delta, 0));
 
 			for (uint j = 1; j < 4; j++)
-				blockFar = max(blockFar, Distance(Pixel(uint2(block), j)));
+				blockFar = max(blockFar, Distance(Pixel(fp, delta, j)));
 
 			if (blockFar < middle)
 				pick = farthest;
