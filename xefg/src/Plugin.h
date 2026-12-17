@@ -79,7 +79,12 @@ namespace Plugin
 
 		// Build 33 (Michau's suggestion): the reuses' full runs on different real frames (NetworkPort's Reuse), so that
 		// no frame pays for all of them. Ini key ReuseStagger
-		std::atomic_bool reuseStagger = false;	};
+		std::atomic_bool reuseStagger = false;
+
+		// Build 35: at 4X and up the generated frames away from a pair's middle run the U-Net at 1/2, the middle one at
+		// unetScale (NetworkPort's RecordUNet). Ini key UNetSideHalf. Off by default and left out of the presets
+		std::atomic_bool unetSideHalf = false;
+	};
 
 	inline Options options;
 

@@ -61,6 +61,9 @@ namespace
 			// Build 33: 0 or 1
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_STAGGER", setting, sizeof(setting)))
 				Plugin::options.reuseStagger = setting[0] == '1';
+			// Build 35: 0 or 1
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_UNET_SIDE_HALF", setting, sizeof(setting)))
+				Plugin::options.unetSideHalf = setting[0] == '1';
 			return true;
 		}();
 
@@ -307,6 +310,12 @@ namespace
 				Plugin::options.mfgCopies = enabled;
 				api->SetBool(self, "MfgCopies", enabled);
 			};
+		// Build 35: left out of Recommended and Maximum savings (the person, 17 dic), only Defaults turns it off
+		const auto setSideHalf = [](bool enabled)
+			{
+				Plugin::options.unetSideHalf = enabled;
+				api->SetBool(self, "UNetSideHalf", enabled);
+			};
 		if (api->Button("Apply recommended"))
 		{
 			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedReuse);
@@ -357,6 +366,7 @@ namespace
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
 			setStagger(false);
+			setSideHalf(false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -433,6 +443,15 @@ namespace
 						 "Only works in Int8 dot products mode (the Status line shows \"int8 dot products\").\n"
 						 "In any other mode it stays at Full.\n"
 						 "Without a HUDless image, UI text can flicker at 3/4 and 1/2.");
+
+		bool sideHalf = Plugin::options.unetSideHalf;
+		if (api->Checkbox("Side frames' U-Net at 1/2 (4X and up)", &sideHalf))
+			setSideHalf(sideHalf);
+		api->ItemTooltip("At 4X, the generated frames at 1/4 and 3/4 of each pair run the U-Net at 1/2; the middle one\n"
+						 "keeps the U-Net resolution above (at 5X and 6X the same: the frames away from the middle at 1/2).\n"
+						 "Nothing changes at 2X and 3X, or when the U-Net resolution is already 1/2.\n"
+						 "Only works in Int8 dot products mode. Without a HUDless image, UI text can flicker on those\n"
+						 "frames. Off by default; Apply recommended and Apply maximum savings leave it as it is.");
 
 		// The original's "Half-res MVs and depth" (key HalfInputs), moved here, and with an upscaler 80 % instead of
 		// nothing (FrameGenerator::CaptureHalf). Where it can't apply nothing is reduced whatever the setting says
@@ -526,6 +545,7 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 
 	Plugin::options.mfgCopies = api->GetBool(self, "MfgCopies", Plugin::options.mfgCopies);
 	Plugin::options.reuseStagger = api->GetBool(self, "ReuseStagger", Plugin::options.reuseStagger);
+	Plugin::options.unetSideHalf = api->GetBool(self, "UNetSideHalf", Plugin::options.unetSideHalf);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }

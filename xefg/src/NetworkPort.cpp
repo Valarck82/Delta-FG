@@ -563,6 +563,9 @@ namespace
 		// Delta FG: the U-Net at a reduced resolution (RecordUNet): layer 0's input, the last up layer's skip and the
 		// last layer's output, XeFG's textures' resampled
 		Tensor reduced[3];
+		// Build 35: the same for the side frames at 4X and up when they run at 1/2 and the rest don't (RecordUNet), so
+		// that neither set's sizes alternate within a pair
+		Tensor sideTensors[UNetLayers], sideUps[UNetLayers], sideReduced[3];
 		bool repacked = false, logged = false;
 		bool k32 = false; // the 3x3 convs' weights are repacked for 16x32x8 matrices (K32)
 	};
@@ -1810,6 +1813,15 @@ namespace
 		return true;
 	}
 
+	// Build 35: a generated frame further from its pair's middle than the middle one (4X: the 1st and 3rd of 3) or two
+	// (5X: the 1st and 4th of 4). None at 2X and 3X
+	bool SideFrame(uint32_t slot, uint32_t slots)
+	{
+		const uint32_t n = slots + 1, i = slot + 1; // the multiplier and the frame's position: time i / n
+		const uint32_t distance = 2 * i > n ? 2 * i - n : n - 2 * i;
+		return slots >= 3 && distance > n % 2;
+	}
+
 	// The captured U-Net, the port's way: XeFG's input texture (R81, half resolution, 16 channels) -> its output
 	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
 	Result RecordUNet(Recording& r)
@@ -1858,20 +1870,33 @@ namespace
 		// input texture resampled into the port's tensors, the last layer's output interpolated into XeFG's output
 		// texture. Every layer at the smaller size, the size class of that size
 		const bool dot = r.path == Path::DotProduct;
-		const int32_t scale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
+		const int32_t menuScale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
 		const bool scalable = dot;
+		// Build 35 ("Side frames' U-Net at 1/2"): at 4X and up the frames away from the pair's middle at 1/2, the
+		// middle one(s) at the menu's resolution. Each kind keeps its own tensors (Part::side*) and each frame position
+		// its own deep output, so no size changes from one frame to the next
+		const bool sides = scalable && menuScale != 2 && Plugin::options.unetSideHalf && r.slots >= 3;
+		const bool side = sides && SideFrame(r.slot, r.slots);
+		const int32_t scale = side ? 2 : menuScale;
 		// Even sizes, so that layer 0's pooling reads no further than the halo it's given
-		const auto scaledSize = [&](uint32_t n) { return (std::max)(2u, (n * (scale == 1 ? 3 : 2) / 4 + 1) / 2 * 2); };
-		const uint32_t W = scalable && scale ? scaledSize(XW) : XW, H = scalable && scale ? scaledSize(XH) : XH;
+		const auto scaledSize = [](uint32_t n, int32_t s)
+			{ return s ? (std::max)(2u, (n * (s == 1 ? 3 : 2) / 4 + 1) / 2 * 2) : n; };
+		const uint32_t W = scalable ? scaledSize(XW, scale) : XW, H = scalable ? scaledSize(XH, scale) : XH;
 		const bool scaled = W != XW || H != XH;
 		static int32_t loggedScale = 0;
-		if (std::exchange(loggedScale, scale) != scale)
+		static bool loggedSides = false;
+		const bool scaleChanged = std::exchange(loggedScale, menuScale) != menuScale;
+		if (std::exchange(loggedSides, sides) != sides || scaleChanged)
 		{
-			if (scale && !scalable)
+			const uint32_t mainW = scalable ? scaledSize(XW, menuScale) : XW, mainH = scalable ? scaledSize(XH, menuScale) : XH;
+			if (menuScale && !scalable)
 				Log::Info("Network port: the U-Net only runs at a reduced resolution on the int8 dot product kernels, "
 					"it stays at {}x{}", XW, XH);
+			else if (sides)
+				Log::Info("Network port: fusion U-Net at {}x{} of XeFG's {}x{}, the side frames of a pair at {}x{}", mainW,
+					mainH, XW, XH, scaledSize(XW, 2), scaledSize(XH, 2));
 			else
-				Log::Info("Network port: fusion U-Net at {}x{} of XeFG's {}x{}", W, H, XW, XH);
+				Log::Info("Network port: fusion U-Net at {}x{} of XeFG's {}x{}", mainW, mainH, XW, XH);
 		}
 		if (scaled)
 			layerSizes(W, H, false);
@@ -1896,7 +1921,9 @@ namespace
 			};
 		const auto fused = [&](uint32_t i) { return dot ? dotOf(i).fused : variants[i].fused; };
 		auto& part = port.unet;
-		auto& t = part.tensors;
+		auto& t = side ? part.sideTensors : part.tensors;
+		auto& ups = side ? part.sideUps : part.ups;
+		auto& reduced = side ? part.sideReduced : part.reduced;
 
 		// The SPIR-V paths' up pass is PortUNetUp.comp
 		const bool vulkan = r.path == Path::CooperativeMatrix || (dot && !port.dxilDots);
@@ -1915,17 +1942,17 @@ namespace
 		for (uint32_t i = 0; i < UNetLayers; i++)
 		{
 			const auto& d = UNetDefs[i];
-			if (d.kind == UNetKind::Up && !fused(i) && !EnsureTensor(part.ups[i], widths[i], heights[i], d.cin, 4))
+			if (d.kind == UNetKind::Up && !fused(i) && !EnsureTensor(ups[i], widths[i], heights[i], d.cin, 4))
 				return Result::Failed;
 			if (i < UNetLayers - 1 && !EnsureTensor(t[i], widths[i], heights[i], d.cout, 4))
 				return Result::Failed;
 		}
 		// Leave any previous skip allocation alone, since earlier frames may still reference it.
-		if (scaled && (!EnsureTensor(part.reduced[0], W, H, 16, 4) ||
-			(!single && !EnsureTensor(part.reduced[1], W, H, 16, 4)) ||
-			!EnsureTensor(part.reduced[2], W, H, 16, 4)))
+		if (scaled && (!EnsureTensor(reduced[0], W, H, 16, 4) ||
+			(!single && !EnsureTensor(reduced[1], W, H, 16, 4)) ||
+			!EnsureTensor(reduced[2], W, H, 16, 4)))
 			return Result::Failed;
-		const auto& skipInput = part.reduced[single ? 0 : 1];
+		const auto& skipInput = reduced[single ? 0 : 1];
 
 		auto list = r.list;
 		if (!Repacked(part, r.path) && !RepackUNet(list, c, k32))
@@ -1960,7 +1987,7 @@ namespace
 		// reads it), both at the reduced size (DeltaUNetDown.comp)
 		if (scaled)
 		{
-			const Tensor& in = part.reduced[0];
+			const Tensor& in = reduced[0];
 			Use(list, K(down.data));
 			const uint32_t kd[12] = { XW, XH, W, H, in.padded, in.rows };
 			setConstants(list, 0, 12, kd, 0);
@@ -1979,14 +2006,14 @@ namespace
 			const auto& d = UNetDefs[i];
 			const auto& v = variants[i];
 			// Reduced: the first layer's input, the last up layer's skip and the last layer's output are the port's
-			const Tensor* in = i > 0 ? tensorAt(i - 1) : scaled ? &part.reduced[0] : nullptr;
+			const Tensor* in = i > 0 ? tensorAt(i - 1) : scaled ? &reduced[0] : nullptr;
 			const Tensor* skip = d.kind != UNetKind::Up ? nullptr : d.skip >= 0 ? tensorAt(d.skip) :
 				scaled ? &skipInput : nullptr;
 
 			if (d.kind == UNetKind::Up && !fused(i))
 			{
 				// skip + upsampled previous output -> the conv's input
-				const Tensor& up = part.ups[i];
+				const Tensor& up = ups[i];
 				Use(list, K((skip ? upKernel : upTexKernel).data));
 				const uint32_t ku[12] = { up.width, up.height, up.padded, up.rows, in->padded, in->rows,
 					skip ? skip->padded : 0, skip ? skip->rows : 0, 0, 0, 0, 0 };
@@ -2009,7 +2036,7 @@ namespace
 			const uint32_t tilesX = (convW + 15) / 16;
 			const uint32_t unitsX = dot ? 0 : vertical ? tilesX : (tilesX + v.MT - 1) / v.MT;
 			const uint32_t unitsY = dot ? 0 : pool ? outH : vertical ? (convH + v.MT - 1) / v.MT : convH;
-			const Tensor* out = i < UNetLayers - 1 ? tensorAt(i) : scaled ? &part.reduced[2] : nullptr;
+			const Tensor* out = i < UNetLayers - 1 ? tensorAt(i) : scaled ? &reduced[2] : nullptr;
 			const uint32_t kc[12] = { convW, convH, out ? out->padded : 0, unitsX, in ? in->rows : 0, in ? in->padded : 0,
 				outW, outH, out ? out->rows : 0, unitsY, skip ? skip->padded : 0, skip ? skip->rows : 0 };
 			const auto params = part.params[i]->GetGPUVirtualAddress();
@@ -2040,7 +2067,7 @@ namespace
 		// signature is the last layer's with the texture, the parameters it doesn't read get what that layer's do
 		if (scaled)
 		{
-			const Tensor& out = part.reduced[2];
+			const Tensor& out = reduced[2];
 			const auto params = part.params[UNetLayers - 1]->GetGPUVirtualAddress();
 			Use(list, K(upscale.data));
 			const uint32_t ku[12] = { XW, XH, W, H, out.padded, out.rows };
