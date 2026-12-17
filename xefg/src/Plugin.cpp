@@ -46,10 +46,6 @@ namespace
 			every("DLSSG_TO_XEFG_REFINE_REUSE", Plugin::options.refineReuse);
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_MOTION", setting, sizeof(setting)))
 				Plugin::options.reuseMotion = std::clamp(float(atof(setting)), 0.0f, 0.05f);
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_SMOOTH_TURN", setting, sizeof(setting)))
-				Plugin::options.smoothTurn = setting[0] == '1';
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_TURN_FLOWS_ONLY", setting, sizeof(setting)))
-				Plugin::options.turnFlowsOnly = setting[0] == '1';
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DIRECT_OUTPUT", setting, sizeof(setting)))
 				Plugin::options.directOutput = setting[0] == '0' ? 0 : setting[0] == '1' ? 1 : 2;
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)))
@@ -316,14 +312,14 @@ namespace
 			setInt("RefineReuse", Plugin::options.refineReuse, 6);
 			setInt("UNetScale", Plugin::options.unetScale, 2);
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
-			Plugin::options.reuseMotion = 0.004f;
-			api->SetFloat(self, "ReuseMotion", 0.004f);
+			Plugin::options.reuseMotion = 0.01f;
+			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 		}
 		api->ItemTooltip("Every speed-up at its most saving: reuses at 1 of every 6, U-Net resolution 1/2, Direct output\n"
 						 "and reduced MVs and depth. The most speed and the most risk of softer edges and ghosting on moving things.\n"
-						 "Anti-ghosting on camera turns stays at 0.004 (raising it saves a bit more, with more risk).");
+						 "Anti-ghosting on camera turns stays at its default, 0.010.");
 		api->SameLine();
 		if (api->Button("Defaults (original)"))
 		{
@@ -332,14 +328,10 @@ namespace
 			setInt("RefineReuse", Plugin::options.refineReuse, 1);
 			setInt("UNetScale", Plugin::options.unetScale, 0);
 			setInt("DirectOutput", Plugin::options.directOutput, 0);
-			Plugin::options.reuseMotion = 0.004f;
-			api->SetFloat(self, "ReuseMotion", 0.004f);
+			Plugin::options.reuseMotion = 0.01f;
+			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
-			Plugin::options.smoothTurn = false;
-			api->SetBool(self, "SmoothTurn", false);
-			Plugin::options.turnFlowsOnly = false;
-			api->SetBool(self, "TurnFlowsOnly", false);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -367,41 +359,21 @@ namespace
 			"head every time. Check the edges of fast moving things.");
 
 		float motion = Plugin::options.reuseMotion;
-		// The ini key stays ReuseMotion: what the person saved keeps working
-		if (api->SliderFloat("Anti-ghosting on camera turns", &motion, 0.0f, 0.02f,
-			motion <= 0.0f ? "off" : "%.4f (lower = safer)"))
+		// Gradual since build 22 (the person, 17 dic): its own ini key, ReuseTurnStep; ReuseMotion's saved values meant
+		// all or nothing
+		if (api->SliderFloat("Anti-ghosting on camera turns", &motion, 0.0f, 0.03f,
+			motion <= 0.0f ? "off" : "%.3f (lower = safer)"))
 		{
 			Plugin::options.reuseMotion = std::clamp(motion, 0.0f, 0.05f);
-			api->SetFloat(self, "ReuseMotion", Plugin::options.reuseMotion);
+			api->SetFloat(self, "ReuseTurnStep", Plugin::options.reuseMotion);
 		}
 		api->ItemTooltip("Only matters when one of the three Reuse options above is on.\n"
-						 "When the camera's turning changes (it starts, stops, speeds up or changes direction), that frame\n"
-						 "is recalculated in full instead of reused, so characters don't show up doubled (ghosting).\n"
-						 "Lower: reacts to smaller turns (safer, saves less). Higher: saves more, more risk of doubles.\n"
-						 "0 = off. 0.004 by default. Doesn't change how many frames are generated.\n"
-						 "Needs the game to give the camera's axes (the log says so).");
-
-		// Two ways to make it react less (the person, 17 dic: a slight camera move ran everything in full), off by
-		// default, not in the buttons until tested
-		bool smoothTurn = Plugin::options.smoothTurn;
-		if (api->Checkbox("Ignore camera shake", &smoothTurn))
-		{
-			Plugin::options.smoothTurn = smoothTurn;
-			api->SetBool(self, "SmoothTurn", smoothTurn);
-		}
-		api->ItemTooltip("Anti-ghosting looks at the camera's turn averaged over the last 3 real frames, so small uneven\n"
-						 "mouse movements don't recalculate everything. Starting, stopping or reversing a turn still does,\n"
-						 "maybe a frame later: check that characters don't show up doubled.");
-
-		bool flowsOnly = Plugin::options.turnFlowsOnly;
-		if (api->Checkbox("Anti-ghosting on flow nets only", &flowsOnly))
-		{
-			Plugin::options.turnFlowsOnly = flowsOnly;
-			api->SetBool(self, "TurnFlowsOnly", flowsOnly);
-		}
-		api->ItemTooltip("On a camera turn only the two flow nets are recalculated in full. The U-Net (the biggest cost of\n"
-						 "each generated frame) keeps reusing its deep layers. Saves much more while the camera moves:\n"
-						 "check that characters don't show up doubled in fast turns.");
+						 "When the camera's turning changes sharply (it starts, stops, speeds up or changes direction),\n"
+						 "reuse comes down gradually toward every frame: one step each time the change passes this value\n"
+						 "again (1 of every 3 -> 2 -> every frame), and back up once the turn is steady.\n"
+						 "Higher: only sharper turns lower it (saves more). Lower: reacts sooner (safer).\n"
+						 "The turn is averaged over 3 real frames, so small uneven mouse movements don't count.\n"
+						 "0 = off. 0.010 by default. Needs the game to give the camera's axes (the log says so).");
 
 		// On: mode 2 (2X, and a pair's first generated frame at 3X and up), off: 0. Mode 1 (2X only) is left to the
 		// variable and the ini
@@ -514,11 +486,9 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.deepReuse = std::clamp(api->GetInt(self, "DeepReuse", Plugin::options.deepReuse), 1, 6);
 	Plugin::options.coarseReuse = std::clamp(api->GetInt(self, "CoarseReuse", Plugin::options.coarseReuse), 1, 6);
 	Plugin::options.refineReuse = std::clamp(api->GetInt(self, "RefineReuse", Plugin::options.refineReuse), 1, 6);
-	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseMotion", Plugin::options.reuseMotion), 0.0f,
+	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseTurnStep", Plugin::options.reuseMotion), 0.0f,
 		0.05f);
 	Plugin::options.directOutput = std::clamp(api->GetInt(self, "DirectOutput", Plugin::options.directOutput), 0, 2);
-	Plugin::options.smoothTurn = api->GetBool(self, "SmoothTurn", Plugin::options.smoothTurn);
-	Plugin::options.turnFlowsOnly = api->GetBool(self, "TurnFlowsOnly", Plugin::options.turnFlowsOnly);
 	Plugin::options.unetScale = std::clamp(api->GetInt(self, "UNetScale", Plugin::options.unetScale), 0, 2);
 	// Wmma=false is the older AMD WMMA checkbox, off
 	const auto waveMatrices = api->GetInt(self, "WaveMatrices", api->GetBool(self, "Wmma", true)

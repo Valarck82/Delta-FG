@@ -1371,15 +1371,16 @@ namespace
 		float turn[6]{};
 		bool axes = false, valid = false;
 		uint64_t frame = 0;
-		// Delta FG: the last 3 turns and their average ("Ignore camera shake", Plugin::Options::smoothTurn)
+		// Delta FG: the last 3 turns and their average, what reuse compares (Reuse::TurnSteps)
 		float history[3][6]{};
 		uint32_t turns = 0;
 		float smooth[6]{};
 	} cameraMotion;
 	std::mutex cameraLock;
 
-	// How far the rotation per frame may move from the one of the last full run before reuse runs in full again:
-	// DLSSG_TO_XEFG_REUSE_MOTION, in units of the axes' change per frame (about radians), 0.004 by default, 0 never
+	// How far the rotation per frame (averaged over 3 real frames) may move from the one of the last full run for each
+	// step reuse comes down (Reuse::TurnSteps): DLSSG_TO_XEFG_REUSE_MOTION, in units of the axes' change per frame
+	// (about radians, 0.01 is ~16 px a frame at 2560 wide and 90 degrees), 0.01 by default, 0 never
 	float ReuseMotionLimit()
 	{
 		return Plugin::options.reuseMotion;
@@ -1389,8 +1390,6 @@ namespace
 	{
 		const char* name;
 		const std::atomic<int32_t>* setting; // Plugin::options' N, changeable while the game runs
-		bool deep = false; // the U-Net's deep layers (Plugin::Options::turnFlowsOnly)
-		bool smoothAtFull = false; // turn is an average of 3 (Plugin::Options::smoothTurn)
 		bool read = false;
 		uint32_t every = 1, calls = 0, changes = 0;
 		uint64_t key = 0;
@@ -1398,34 +1397,26 @@ namespace
 		float turn[6]{};    // the camera's turn per frame at the last full run
 		uint32_t forced = 0, skipped = 0, evaluated = 0;
 
-		// The camera turns differently than at the last full run: the reused outputs would place things wrong
-		bool Moved()
+		// Delta FG: how many steps the reuse comes down because the camera turns differently than at the last full run
+		// (the reused outputs would place things wrong): one per ReuseMotionLimit() of change, on the turn averaged
+		// over the last 3 real frames so that uneven mouse movement doesn't count. The person (17 dic): gradual, and
+		// only where the ghosting would be noticeable
+		uint32_t TurnSteps()
 		{
-			// Delta FG: "Anti-ghosting on flow nets only" leaves the U-Net's deep layers to their N
-			if (deep && Plugin::options.turnFlowsOnly)
-				return false;
 			std::scoped_lock guard(cameraLock);
-			const float limit = ReuseMotionLimit();
-			if (!cameraMotion.valid || limit <= 0.0f)
-				return false;
-			// "Ignore camera shake" compares the averages of the last 3 turns; a full run with the other way is
-			// compared as moved
-			const bool smooth = Plugin::options.smoothTurn;
-			if (smooth != smoothAtFull)
-				return true;
-			const float* now = smooth ? cameraMotion.smooth : cameraMotion.turn;
+			const float step = ReuseMotionLimit();
+			if (!cameraMotion.valid || step <= 0.0f)
+				return 0;
 			float d = 0.0f;
 			for (int i = 0; i < 6; i++)
-				d = (std::max)(d, std::abs(now[i] - turn[i]));
-			return d > limit;
+				d = (std::max)(d, std::abs(cameraMotion.smooth[i] - turn[i]));
+			return uint32_t((std::min)(d / step, 8.0f));
 		}
 
 		void FullRun()
 		{
 			std::scoped_lock guard(cameraLock);
-			smoothAtFull = Plugin::options.smoothTurn;
-			const float* now = smoothAtFull ? cameraMotion.smooth : cameraMotion.turn;
-			std::copy(now, now + 6, turn);
+			std::copy(std::begin(cameraMotion.smooth), std::end(cameraMotion.smooth), turn);
 		}
 
 		// Nothing kept may be reused: the next evaluation runs in full
@@ -1436,8 +1427,8 @@ namespace
 			const bool reused = DueInner(now);
 			if (every > 1 && ++evaluated == 1000)
 			{
-				Log::Info("Reuse: {}: {} of 1000 evaluations reused, {} run in full for the camera's motion", name, skipped,
-					forced);
+				Log::Info("Reuse: {}: {} of 1000 evaluations reused, {} run in full sooner for the camera's turns", name,
+					skipped, forced);
 				evaluated = skipped = forced = 0;
 			}
 			if (reused)
@@ -1470,25 +1461,27 @@ namespace
 				FullRun();
 				return false;
 			}
-			calls = (calls + 1) % every;
-			if (calls != 0 && Moved())
+			// Every N evaluations a full run; sooner, down to every one, the more the camera's turn changed
+			const uint32_t steps = ++calls < every ? TurnSteps() : 0;
+			const uint32_t allowed = every > steps ? every - steps : 1;
+			if (calls >= allowed)
 			{
-				forced++;
+				if (calls < every)
+					forced++;
 				calls = 0;
-			}
-			if (calls == 0)
 				FullRun();
+			}
 			return calls != 0;
 		}
 	};
 
 	// DLSSG_TO_XEFG_DEEP_REUSE: keep the output of layer 6 between full runs.
 	// One per generated frame position of a pair (DeepSlots)
-	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", &Plugin::options.deepReuse, true },
-		{ "the fusion U-Net's deep layers (2nd frame of a pair)", &Plugin::options.deepReuse, true },
-		{ "the fusion U-Net's deep layers (3rd frame of a pair)", &Plugin::options.deepReuse, true },
-		{ "the fusion U-Net's deep layers (4th frame of a pair)", &Plugin::options.deepReuse, true },
-		{ "the fusion U-Net's deep layers (5th frame of a pair)", &Plugin::options.deepReuse, true } };
+	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", &Plugin::options.deepReuse },
+		{ "the fusion U-Net's deep layers (2nd frame of a pair)", &Plugin::options.deepReuse },
+		{ "the fusion U-Net's deep layers (3rd frame of a pair)", &Plugin::options.deepReuse },
+		{ "the fusion U-Net's deep layers (4th frame of a pair)", &Plugin::options.deepReuse },
+		{ "the fusion U-Net's deep layers (5th frame of a pair)", &Plugin::options.deepReuse } };
 	static_assert(std::size(deepReuse) == DeepSlots);
 
 	// What a reused output depends on besides the sizes: the interpolation time the nets get (a chosen one, or with
