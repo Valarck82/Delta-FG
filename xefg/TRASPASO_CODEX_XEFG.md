@@ -69,9 +69,10 @@ La persona escribe en español: contéstale en español.
 | 12 | ba3772e | Reuse de la red de flujo fina | sin probar |
 | 13 | 6e6b3ff | Todo en el menú de OptiScaler | Robin comprobó que pasar de 2 a 3–5 en el selector aumenta el coste. Reuso de la red fina sin verificar |
 | 14 | Build 14 (Codex) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
+| 15 | Build 15 (Claude) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | Pendiente de prueba en el juego |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
-- La siguiente build libre es la **15**.
+- La siguiente build libre es la **16**.
 
 Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
 
@@ -132,7 +133,7 @@ Comparación con el código anterior de `cd43636` en un banco C++ de dependencia
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
 | 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
-| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | En curso: viable, diseño abajo; implementando. Codex: no tocar 6108B ni la capa 11 de la U-Net |
+| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Hecho en build 15, a falta de que Robin lo pruebe (misma imagen y GPU time en 2x y 4x). Codex: no tocar 6108B ni la capa 11 de la U-Net hasta entonces |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
@@ -154,6 +155,8 @@ Viable. Diseño:
 - `RecordUNet` deja la conv de la capa 11 pendiente; si el siguiente dispatch de XeFG es 6108B, se graba el kernel fusionado y 6108B no se ejecuta. Si no (otro dispatch, fin de la grabación, kernel aún no creado, tamaños que no cuadran), la capa 11 se graba como siempre y 6108B corre normal.
 - Toca: `NetworkPort.cpp`, `D3D12OnVk.cpp` (reflexión de buffers tipados en kernels propios), un header nuevo con el SPIR-V y una opción en el menú (apagada por defecto hasta que Robin la compare).
 - Ahorro esperado: escribir y releer ~15 MB por frame generado, 0.05–0.1 ms por frame generado (x3 en 4x). Riesgo: que el kernel fusionado no oculte bien la latencia de memoria y no gane; por eso va con opción.
+- Hecho (build 15): `xefg/kernels/PortUNetConvDot.comp` (el de upstream + `COMPOSE`; con `COMPOSE=0` da los mismos SPIR-V que upstream, comprobado), `xefg/kernels/build_compose.py` genera `xefg/src/DeltaCompose.h` (necesita glslang 16+ y spirv-opt; el workflow no lo regenera). En `NetworkPort.cpp`: `Layer::Compose`, `Recording::LastLayer`, `Fuse()`, `FlushLastLayer()`, `CreateFusedKernel()` (root signature propia: 30 constantes, las 6 de la capa y 13 tablas). Un fallo al crear el kernel fusionado solo apaga la fusión (`fusedFailed`), no el port. `D3D12OnVk.cpp`: `Reflect` reconoce buffers tipados.
+- Qué no se puede comprobar sin el juego: que el kernel se cree en el driver de Robin, que la imagen sea idéntica (debería) y que sea más rápido. En 3x/4x cada frame generado graba su U-Net y su 6108B, y la fusión va dentro de cada uno, así que no toca la lista de salidas del par.
 
 Otras ideas con menos prioridad: reuso adaptativo según el movimiento medido en la GPU (sin readback ni ExecuteIndirect es complicado).
 
