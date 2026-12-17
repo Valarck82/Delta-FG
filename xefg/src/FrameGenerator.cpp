@@ -1108,6 +1108,15 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 	auto output = params.GetOr<ID3D12Resource*>("DLSSG.OutputInterpolated", nullptr);
 	auto outputReal = params.GetOr<ID3D12Resource*>("DLSSG.OutputReal", nullptr);
 
+	// Delta FG: the Debug section's one-shot log of the Vulkan device's images, for the color compression work
+	if (Plugin::options.logTextures.exchange(false))
+	{
+		if (D3D12OnVk::IsDevice(device.Get()))
+			D3D12OnVk::LogImages(device.Get());
+		else
+			Log::Info("Textures: only with \"Run on vkd3d-proton's Vulkan device\" on");
+	}
+
 	// FrameInterpolation.InterpolationTime in (0, 1) places the generated frame instead of
 	// MultiFrameIndex / (MultiFrameCount + 1), like DLSS Enabler. 0 or nothing is the default without a word
 	float time = params.GetOr("FrameInterpolation.InterpolationTime", 0.0f);

@@ -19,6 +19,12 @@
 //   texel is the same as in the last evaluation of the same generated frame position (that position's snapshot, which
 //   it then updates), its flag into F. N[30] tiles, N[31] identical tiles.
 // 3 After 2: N[32] tiles whose 3x3 tiles around them (inside the texture) are all identical.
+//
+// 4 U-Net input against the previous generated frame of the same pair (run before 2, which then overwrites this
+//   position's snapshot): the snapshot of that frame's position, compared only. N[33] tiles, N[34] identical tiles.
+// 5 U-Net layer 0's output (the port's tensor, after its int8 requantization), per block of 64 16-byte elements (1 KB,
+//   64 pixels of a row of its 16 channels): against a snapshot, which update 1 then overwrites. N[base] blocks,
+//   N[base + 1] identical blocks.
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_shader_image_load_formatted : require
@@ -252,6 +258,68 @@ void main()
 	barrier();
 	if (gl_LocalInvocationIndex == 0 && quiet > 0)
 		atomicAdd(N[32], quiet);
+}
+
+#elif WATCH == 4
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant) uniform Constants { uint W, H, tilesX, tilesY; };
+layout(set = 0, binding = 2) readonly buffer SnapshotBuffer { uvec4 S[]; }; // the previous frame's input, W x H
+layout(set = 0, binding = 3) uniform utexture2D In;                        // XeFG's U-Net input
+
+shared uint differs;
+
+void main()
+{
+	if (gl_LocalInvocationIndex == 0)
+		differs = 0u;
+	barrier();
+	const uvec2 p = gl_GlobalInvocationID.xy;
+	if (p.x < W && p.y < H && any(notEqual(texelFetch(In, ivec2(p), 0), S[p.y * W + p.x])))
+		atomicOr(differs, 1u);
+	barrier();
+	if (gl_LocalInvocationIndex == 0)
+	{
+		atomicAdd(N[33], 1u);
+		if (differs == 0)
+			atomicAdd(N[34], 1u);
+	}
+}
+
+#elif WATCH == 5
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Constants { uint count, update, base; }; // count: 16-byte elements of the tensor
+layout(set = 0, binding = 2) buffer SnapshotBuffer { uvec4 S[]; };
+layout(set = 0, binding = 3) readonly buffer TensorBuffer { uvec4 X[]; };
+
+shared uint differs;
+
+void main()
+{
+	if (gl_LocalInvocationIndex == 0)
+		differs = 0u;
+	barrier();
+	const uint i = gl_GlobalInvocationID.x;
+	if (i < count)
+	{
+		const uvec4 v = X[i];
+		if (any(notEqual(v, S[i])))
+		{
+			atomicOr(differs, 1u);
+			if (update != 0)
+				S[i] = v;
+		}
+	}
+	barrier();
+	if (gl_LocalInvocationIndex == 0)
+	{
+		atomicAdd(N[base], 1u);
+		if (differs == 0)
+			atomicAdd(N[base + 1], 1u);
+	}
 }
 
 #endif

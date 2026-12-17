@@ -615,6 +615,12 @@ namespace
 		uint64_t unetBytes = 0, flagBytes = 0;
 		bool primed[DeepSlots]{};                // that position's snapshot holds an input
 		uint32_t unetSlots = 0;
+		// Build 25: the U-Net evaluations measured, and per position the one that last wrote its snapshot (the
+		// previous frame of a pair is the previous evaluation at the previous position); layer 0's output likewise
+		uint64_t unetEval = 0, unetAt[DeepSlots]{};
+		ComPtr<ID3D12Resource> layer0[DeepSlots];
+		uint64_t layer0Bytes = 0, layer0Eval = 0, layer0At[DeepSlots]{};
+		uint32_t layer0Slots = 0;
 		bool failed = false;                     // a buffer couldn't be made
 		struct Slot
 		{
@@ -710,6 +716,8 @@ namespace
 		{ DeltaWatchLuma, 7, "uuww", 2 },
 		{ DeltaWatchUNet, 4, "uuus", 4 },
 		{ DeltaWatchUNetNear, 4, "uuus", 8 },
+		{ DeltaWatchUNetPair, 4, "uus", 16 },
+		{ DeltaWatchLayer0, 3, "uuu", 32 },
 	};
 	// The measurement kernels that couldn't be created on the port's device, by bit: their measurement stays off there
 	std::atomic_uint32_t watchFailed = 0;
@@ -1840,7 +1848,8 @@ namespace
 	namespace Watch
 	{
 		// What an evaluation measured; Ran: some kernel added into the counters
-		enum : uint32_t { Agree = 1, Luma = 2, UNet = 4, UNetReused = 8, Ran = 16 };
+		enum : uint32_t { Agree = 1, Luma = 2, UNet = 4, UNetReused = 8, Ran = 16, UNetPair = 32, Layer0 = 64,
+			Layer0Pair = 128 };
 
 		struct Sums
 		{
@@ -1851,6 +1860,10 @@ namespace
 			uint32_t rectMoved = 0, swapped = 0, kept = 0; // 7296B's rects and descriptors against the pair before
 			uint64_t tiles[2]{}, same[2]{}, nearby[2]{};     // every generated frame, those that reused the deep layers
 			uint32_t unetFrames[2]{};
+			uint64_t pairTiles = 0, pairSame = 0;            // U-Net input against the pair's previous frame
+			uint32_t pairFrames = 0;
+			uint64_t layer0Blocks[2]{}, layer0Same[2]{};     // layer 0's output: same position, the pair's previous frame
+			uint32_t layer0Frames[2]{};
 			std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
 		};
 		Sums sums; // lock
@@ -1893,6 +1906,15 @@ namespace
 					Log::Info("Watch: U-Net input{}, {} generated frames: {:.1f} % of its 8x8 tiles identical to the last "
 						"frame at the same position, {:.1f} % with their 8 neighbours too", k ? " (frames that reused the "
 						"deep layers)" : "", s.unetFrames[k], Percent(s.same[k], s.tiles[k]), Percent(s.nearby[k], s.tiles[k]));
+			if (s.pairFrames)
+				Log::Info("Watch: U-Net input against the previous generated frame of the same pair, {} generated frames: "
+					"{:.1f} % of its 8x8 tiles identical", s.pairFrames, Percent(s.pairSame, s.pairTiles));
+			for (int k = 0; k < 2; k++)
+				if (s.layer0Frames[k])
+					Log::Info("Watch: U-Net layer 0 output (after its int8 rounding), {} generated frames: {:.1f} % of its "
+						"1 KB blocks (64 pixels, borders included) identical to {}", s.layer0Frames[k],
+						Percent(s.layer0Same[k], s.layer0Blocks[k]), k ? "the previous generated frame of the same pair" :
+						"the last generated frame at the same position");
 			s = Sums{};
 		}
 
@@ -1914,6 +1936,17 @@ namespace
 				s.lumaSame += d[20] && !d[21] && !d[23];
 				s.framesSame += d[20] && !d[24] && !d[25];
 			}
+			if (what & UNetPair)
+			{
+				s.pairTiles += d[33], s.pairSame += d[34];
+				s.pairFrames++;
+			}
+			for (int k = 0; k < 2; k++)
+				if (what & (k ? Layer0Pair : Layer0))
+				{
+					s.layer0Blocks[k] += d[35 + 2 * k], s.layer0Same[k] += d[36 + 2 * k];
+					s.layer0Frames[k]++;
+				}
 			if (what & UNet)
 				for (int k = 0; k < ((what & UNetReused) ? 2 : 1); k++)
 				{
@@ -2091,6 +2124,7 @@ namespace
 			auto& w = port.watch;
 			const uint32_t tilesX = (W + 7) / 8, tilesY = (H + 7) / 8;
 			const uint64_t bytes = uint64_t(W) * H * 16;
+			const uint64_t eval = ++w.unetEval;
 			// Another size or multiplier: the positions' snapshots are of other frames
 			if (w.unetBytes != bytes || w.unetSlots != slots)
 			{
@@ -2098,6 +2132,7 @@ namespace
 					if (b)
 						port.retired.push_back(std::move(b));
 				std::fill(std::begin(w.primed), std::end(w.primed), false);
+				std::fill(std::begin(w.unetAt), std::end(w.unetAt), 0);
 				w.unetBytes = bytes, w.unetSlots = slots;
 			}
 			if ((!w.unet[slot] && !(w.unet[slot] = CreateBuffer(bytes))) ||
@@ -2106,6 +2141,20 @@ namespace
 
 			Profile::Part profilePart("watch");
 			const uint32_t kw[4] = { W, H, tilesX, tilesY };
+			// Build 25: against the previous generated frame of the same pair (the previous evaluation, at the previous
+			// position), before this position's snapshot is overwritten (WATCH 4)
+			if (slot > 0 && w.unet[slot - 1] && w.unetAt[slot - 1] == eval - 1 && !(watchFailed & 16) &&
+				Ready(port.device, { B(DeltaWatchUNetPair) }))
+			{
+				Use(list, K(DeltaWatchUNetPair));
+				setConstants(list, 0, 4, kw, 0);
+				setUav(list, 1, w.counters->GetGPUVirtualAddress());
+				setUav(list, 2, w.unet[slot - 1]->GetGPUVirtualAddress());
+				setTable(list, 3, input);
+				dispatch(list, tilesX, tilesY, 1);
+				UavBarrier(list);
+				r.watch |= Ran | UNetPair;
+			}
 			for (const uint8_t* kernel : { DeltaWatchUNet, DeltaWatchUNetNear })
 			{
 				Use(list, K(kernel));
@@ -2123,6 +2172,53 @@ namespace
 			// A position's first measurement only fills its snapshot
 			r.watch |= Ran | (w.primed[slot] ? UNet | (reused ? UNetReused : 0) : 0);
 			w.primed[slot] = true;
+			w.unetAt[slot] = eval;
+		}
+
+		// Build 25: after the U-Net's layer 0 (from RecordUNet, lock held), its output tensor t (after the int8
+		// requantization) per 1 KB block against this position's snapshot (the last frame there), which it then
+		// overwrites, and first, at 3X and up, against the previous frame of the same pair (WATCH 5)
+		void FirstLayer(ID3D12GraphicsCommandList* list, Recording& r, const Tensor& t, uint32_t slot, uint32_t slots)
+		{
+			if (!t.buffer || !Usable(list, { B(DeltaWatchLayer0) }, 32))
+				return;
+			auto& w = port.watch;
+			const uint64_t bytes = t.buffer->GetDesc().Width & ~15ull;
+			const uint32_t count = uint32_t(bytes / 16);
+			const uint64_t eval = ++w.layer0Eval;
+			if (w.layer0Bytes != bytes || w.layer0Slots != slots)
+			{
+				for (auto& b : w.layer0)
+					if (b)
+						port.retired.push_back(std::move(b));
+				std::fill(std::begin(w.layer0At), std::end(w.layer0At), 0);
+				w.layer0Bytes = bytes, w.layer0Slots = slots;
+			}
+			if (!count || (!w.layer0[slot] && !(w.layer0[slot] = CreateBuffer(bytes))))
+				return;
+
+			Profile::Part profilePart("watch");
+			Use(list, K(DeltaWatchLayer0));
+			const auto run = [&](ID3D12Resource* snapshot, uint32_t update, uint32_t base)
+				{
+					const uint32_t k[3] = { count, update, base };
+					setConstants(list, 0, 3, k, 0);
+					setUav(list, 1, w.counters->GetGPUVirtualAddress());
+					setUav(list, 2, snapshot->GetGPUVirtualAddress());
+					setUav(list, 3, t.buffer->GetGPUVirtualAddress());
+					dispatch(list, (count + 63) / 64, 1, 1);
+					UavBarrier(list);
+				};
+			if (slot > 0 && w.layer0[slot - 1] && w.layer0At[slot - 1] == eval - 1)
+			{
+				run(w.layer0[slot - 1].Get(), 0, 37);
+				r.watch |= Ran | Layer0Pair;
+			}
+			// A position's first measurement only fills its snapshot
+			const bool primed = w.layer0At[slot] != 0;
+			run(w.layer0[slot].Get(), 1, 35);
+			r.watch |= Ran | (primed ? Layer0 : 0);
+			w.layer0At[slot] = eval;
 		}
 
 		// XeFG's dispatch of 6108B or 7296B, with the measurement of it that is on
@@ -2347,6 +2443,7 @@ namespace
 		if (Plugin::options.watchUNet)
 			Watch::UNetInput(list, r, input, XW, XH, slot, slots, reuse);
 		const auto tensorAt = [&](uint32_t i) -> const Tensor* { return i == DeepLast ? &deep : &t[i]; };
+		const uint32_t position = slot; // Delta FG: the loop below has a slot of its own
 
 		// Delta FG: XeFG's input -> layer 0's input (as layer 0 reads the texture) and the last up layer's skip (as it
 		// reads it), both at the reduced size (DeltaUNetDown.comp)
@@ -2426,6 +2523,9 @@ namespace
 			else
 				dispatch(list, (unitsX * unitsY + v.WAVES - 1) / v.WAVES, d.cout / 16 / v.NT, 1);
 			UavBarrier(list);
+			// Delta FG: the Debug section's measurement of how much of layer 0's output repeats
+			if (i == 0 && out && Plugin::options.watchLayer0)
+				Watch::FirstLayer(list, r, *out, position, slots);
 		}
 
 		// Delta FG: the last layer's output -> XeFG's output texture at its size (DeltaUNetUpscale.comp). Its root

@@ -79,6 +79,11 @@ namespace Plugin
 		std::atomic_bool watchAgree = false;
 		std::atomic_bool watchLuma = false;
 		std::atomic_bool watchUNet = false;
+		// Delta FG, build 25, Debug section, not saved: how much of the U-Net's layer 0 output repeats (after its int8
+		// requantization), at the same position and against the previous frame of the pair; a one-shot log of the
+		// Vulkan device's images, for the color compression (DCC) work (FrameGenerator::Evaluate)
+		std::atomic_bool watchLayer0 = false;
+		std::atomic_bool logTextures = false;
 	};
 
 	inline Options options;

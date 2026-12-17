@@ -459,8 +459,19 @@ namespace
 			"Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
 		measure("Measure: U-Net input that repeats (log)", Plugin::options.watchUNet,
 			"Every 10 s writes to the log how much of the U-Net's input is identical to the last generated frame at\n"
-			"the same position, per 8x8 block. Doesn't change the image; uses ~15 MB of VRAM per frame position.\n"
+			"the same position, and at 3X and up to the previous generated frame of the same pair, per 8x8 block.\n"
+			"Doesn't change the image; uses ~15 MB of VRAM per frame position.\n"
 			"Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
+		measure("Measure: U-Net layer 0 output that repeats (log)", Plugin::options.watchLayer0,
+			"Every 10 s writes to the log how much of the U-Net's first layer output (after its int8 rounding) is\n"
+			"identical to the last generated frame at the same position, and at 3X and up to the previous generated\n"
+			"frame of the same pair, per block of 64 pixels. Doesn't change the image; uses ~15 MB of VRAM per frame\n"
+			"position. Only with \"Run on vkd3d-proton's Vulkan device\" on. Not saved.");
+		if (api->Button("Log XeFG's textures"))
+			Plugin::options.logTextures = true;
+		api->ItemTooltip("Writes to the log, once, every texture XeFG and this dll made: size, format, where it lives\n"
+						 "and whether it shares memory with another. For the lossless color compression work.\n"
+						 "Only with \"Run on vkd3d-proton's Vulkan device\" on.");
 	}
 
 	void DrawTab(void*)
