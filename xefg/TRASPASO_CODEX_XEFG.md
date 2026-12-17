@@ -69,7 +69,7 @@ La persona escribe en español: contéstale en español.
 | 12 | ba3772e | Reuse de la red de flujo fina | sin probar |
 | 13 | 6e6b3ff | Todo en el menú de OptiScaler | Robin comprobó que pasar de 2 a 3–5 en el selector aumenta el coste. Reuso de la red fina sin verificar |
 | 14 | Build 14 (Codex) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
-| 15 | 3681cac (run 49961244443) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | Pendiente de prueba en el juego |
+| 15 | 3681cac (run 49961244443) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | **Fusión desastrosa**: 4x con reuso 3/3/3, 2.08 → 3.93 ms por frame falso (6.25 → 11.79 por real). Sin la opción, igual que la 14 |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
 - La siguiente build libre es la **16**.
@@ -120,6 +120,11 @@ Robin confirmó en la build 13 que elegir una capa inicial mayor que 2 sube el c
 
 Comparación con el código anterior de `cd43636` en un banco C++ de dependencias. Se ejecutó la lógica de selección y reuso, representando cada salida por su capa y sus entradas, con las cuatro posiciones iniciales del selector antiguo, 2x/3x/4x, N de 1 a 6, reinicios, cambios de frecuencia, resolución, tiempo de interpolación y giro. Coincidieron la salida y la historia de las 8.888 evaluaciones (4.276 completas y 4.612 con reuso). La comprobación rechazó una conexión de prueba de 2 a 7. Esto comprueba dependencias, quedan pendientes los píxeles y los tiempos GPU de la build en el juego. Se mantienen las salidas de XeFG, la capa final y `6108B` sin cambios.
 
+### Lección de la build 15 (fusión de la capa 11 con 6108B)
+
+- Meter la composición en el epílogo de la conv de la U-Net costó ~1.85 ms más por frame generado en vez de ahorrar ~0.1. Causa probable: la conv de 1440p tiene pocos hilos (cada uno hace 4 texels = 16 píxeles) y escribe y lee píxeles separados 8 posiciones dentro de cada instrucción. Las escrituras a la salida quedan dispersas (líneas de caché a medio llenar, con la salida probablemente comprimida) y las lecturas de las 6 imágenes no aprovechan la caché, mientras que 6108B lee y escribe bloques contiguos de 8x8 con 64 hilos por grupo.
+- Para pases de Intel que van limitados por memoria, la forma de los accesos importa más que el tráfico ahorrado. Si alguien lo reintenta, la composición tiene que hacerse con hilos por píxel contiguos (pasar los texels por LDS y recolocar hilos), y aun así la ganancia máxima es ~0.1 ms por frame.
+
 ## 8. Shaders de XeFG: volcado y descompilación
 
 - Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
@@ -133,7 +138,7 @@ Comparación con el código anterior de `cd43636` en un banco C++ de dependencia
 | # | Pendiente | Dueño | Estado |
 |---|---|---|---|
 | 1 | Copias de captura | Codex | Priorizar el diagnóstico de destinos del punto 6 antes de cambiar las copias |
-| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Hecho en build 15, a falta de que Robin lo pruebe (misma imagen y GPU time en 2x y 4x). Codex: no tocar 6108B ni la capa 11 de la U-Net hasta entonces |
+| 2 | Última capa de la U-Net dentro de la composición (6108B) | Claude | Probado en build 15: casi el doble de lento. Se retira la opción en la próxima build de Claude. Ver §7 |
 | 3 | U-Net dispersa | libre | — |
 | 4 | U-Net a 3/4 de resolución | libre | — |
 | 5 | U-Net en reuso: saltar siempre capas 2–6 y quitar `DeepFrom` (hallazgo de Codex) | Codex | Resuelto en build 14. Ver §7. La capa 11 queda para Claude |
