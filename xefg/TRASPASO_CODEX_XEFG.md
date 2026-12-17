@@ -73,7 +73,7 @@ La persona escribe en español: contéstale en español.
 | 14 | f16d008 (run 49960191045) | Reuso de U-Net fijo desde 2. Se retira el selector y se conserva la frecuencia | Prueba de dependencias superada. Pendiente de prueba en el juego |
 | 15 | 3681cac (run 49961244443) | Pendiente 2: última capa de la U-Net + composición 6108B en un solo kernel (opción "Fuse U-Net output with the composition", apagada por defecto). Incluye la 14 | **Fusión desastrosa**: 4x con reuso 3/3/3, 2.08 → 3.93 ms por frame falso (6.25 → 11.79 por real). Sin la opción, igual que la 14 |
 | 16 | 9ab7ff3 (run 49964537838, con el merge 636eb5c) | Quita la fusión de la 15 (código de la 14). Pendiente 4: selector "U-Net resolution" Full / 3/4 / 1/2 (Full por defecto) | Sin probar |
-| 17 | (Claude, sin entregar: se entrega junto con la siguiente mejora) | Sección del menú renombrada a "Speed-ups" (sin "Delta FG"), aviso amarillo "Possible image quality loss, use at your own risk", botones "Apply recommended" (reusos 3, U-Net 3/4) y "Defaults (original)", y "(recommended)" en esos valores | — |
+| 17 | (Claude, sin entregar: se entrega junto con la siguiente mejora) | Sección del menú renombrada a "Speed-ups" (sin "Delta FG"), aviso amarillo "Possible image quality loss, use at your own risk", botones "Apply recommended" (reusos 3, U-Net 3/4) y "Defaults (original)", y "(recommended)" en esos valores. "Direct output" pasa de desplegable a casilla on/off (on = modo 2) | — |
 
 - 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
 - La siguiente build libre es la **18**.

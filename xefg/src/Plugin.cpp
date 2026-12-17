@@ -367,16 +367,16 @@ namespace
 						 "Lower: safer, less saving. 0.004 by default. Needs the game to give the camera's axes.\n"
 						 "Resets, cuts, FG off and on and multiplier changes always run in full.");
 
-		const char* const directItems[] = { "Off", "2x only", "2x, and 3x/4x first frame" };
-		int32_t direct = std::clamp(Plugin::options.directOutput.load(), 0, 2);
-		const bool directDisabled[] = { false, false, false };
-		if (api->Combo("Direct output", &direct, directItems, 3, directDisabled))
+		// On: mode 2 (2X, and a pair's first generated frame at 3X and up), off: 0. Mode 1 (2X only) is left to the
+		// variable and the ini
+		bool direct = Plugin::options.directOutput != 0;
+		if (api->Checkbox("Direct output", &direct))
 		{
-			Plugin::options.directOutput = direct;
-			api->SetInt(self, "DirectOutput", direct);
+			Plugin::options.directOutput = direct ? 2 : 0;
+			api->SetInt(self, "DirectOutput", Plugin::options.directOutput);
 		}
 		api->ItemTooltip("XeFG writes the generated frame straight into the game's output instead of copying it.\n"
-						 "Same image. Off copies like the original dlssg-to-xefg.");
+						 "Same image, on by default. Off copies like the original dlssg-to-xefg.");
 
 		bool profile = Plugin::options.profile;
 		if (api->Checkbox("Per-dispatch profile (log)", &profile))
