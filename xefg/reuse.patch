@@ -204,7 +204,7 @@ index da0d7cb..afd8398 100644
  	uint32_t VendorId(ID3D12Device* device);
  
 diff --git a/src/FrameGenerator.cpp b/src/FrameGenerator.cpp
-index 86697c3..119bd08 100644
+index 86697c3..db8404e 100644
 --- a/src/FrameGenerator.cpp
 +++ b/src/FrameGenerator.cpp
 @@ -10,7 +10,11 @@
@@ -445,6 +445,15 @@ index 86697c3..119bd08 100644
  	params.pOutputBases = context->outputBases;
  	params.numInterpolatedFrames = (uint8_t)frameCount;
  	params.uiCompositionEnabled = settings.uiMode != XEFGD_UI_MODE_AUTO;
+@@ -875,7 +1063,7 @@ FrameGenerator::InterpolateResult FrameGenerator::Interpolate(ID3D12GraphicsComm
+ 	const float flowTime = !middle ? 0.0f : time > 0.0f ? time : (float)frameIndex * (1.0f / (float)(frameCount + 1));
+ 
+ 	NetworkPort::Begin(cmdList, Plugin::options.networkPort ? settings.waveMatrix : WaveMatrix::Path::None,
+-		scaleFlows ? flowTime : 0.0f, { scaleFlows && frameCount > 1 ? context.get() : nullptr, frameIndex == 1 },
++		scaleFlows ? flowTime : 0.0f, { scaleFlows && frameCount > 1 ? context.get() : nullptr, frameIndex == 1, frameIndex - 1, frameCount },
+ 		context->frames[context->current].padSplat);
+ 	auto result = XeFG::Execute(context->handle, cmdList, params, time);
+ 	NetworkPort::End();
 @@ -937,9 +1125,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
  	{
  		GpuTimer& timer;
@@ -532,7 +541,7 @@ index e83ab73..591a1a4 100644
  	ComPtr<ID3D12Device> device;
  	Settings settings;
 diff --git a/src/NetworkPort.cpp b/src/NetworkPort.cpp
-index 9e55ef5..45e0288 100644
+index 9e55ef5..dfd0f14 100644
 --- a/src/NetworkPort.cpp
 +++ b/src/NetworkPort.cpp
 @@ -45,8 +45,12 @@
@@ -561,7 +570,7 @@ index 9e55ef5..45e0288 100644
  
  		// Sharing the flow nets between the generated frames of a pair, see PairFlows
  		const void* pair = nullptr;    // the pair's key, null: not shared
-+		bool laterInPair = false;      // a generated frame of a pair but its first (3X and up)
++		uint32_t slot = 0, slots = 1;  // the generated frame's position in its pair, 0 based, and the pair's frames
  		bool reuse = false;            // the flow nets' dispatches are left out, XeFG's buffers hold the pair's flows
  		bool between = false;          // inside the flow nets: after the coarse net's first dispatch, before the flow upsample
  		bool left = false;             // the flow nets were left out in this evaluation
@@ -783,7 +792,24 @@ index 9e55ef5..45e0288 100644
  	// The port's kernels, buffers and repacked weights on one device
  	constexpr uint32_t Layers = 9;      // XeFG's dispatches per ported flow net
  	constexpr uint32_t UNetLayers = 12; // and of the U-Net
-@@ -1068,6 +1284,7 @@ namespace
+@@ -328,12 +544,16 @@ namespace
+ 		                                                                // per channel block, halo included
+ 	};
+ 
++	// Generated frame positions of a pair with their own deep U-Net output (the most generated frames)
++	constexpr uint32_t DeepSlots = 5;
++
+ 	// A ported part's repacked weights and params per layer and its tensors between the layers (ups: the U-Net's up
+ 	// layers' inputs)
+ 	struct Part
+ 	{
+ 		ComPtr<ID3D12Resource> weights[UNetLayers], params[UNetLayers];
+ 		Tensor tensors[UNetLayers], ups[UNetLayers];
++		Tensor deepSlots[DeepSlots]; // the U-Net's deep output per generated frame position, 3X and up
+ 		bool repacked = false, logged = false;
+ 		bool k32 = false; // the 3x3 convs' weights are repacked for 16x32x8 matrices (K32)
+ 	};
+@@ -1068,6 +1288,7 @@ namespace
  	// XeFG's weights of the coarse net -> the port's layouts, on the GPU, once, in the game's list ahead of the chain
  	bool RepackCoarse(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -791,7 +817,7 @@ index 9e55ef5..45e0288 100644
  		auto& part = port.coarse;
  		for (uint32_t i = 0; i < Layers; i++)
  		{
-@@ -1106,9 +1323,161 @@ namespace
+@@ -1106,9 +1327,145 @@ namespace
  	// NotReady: kernels are still being created, nothing recorded
  	enum class Result { Failed, NotReady, Done };
  
@@ -906,32 +932,16 @@ index 9e55ef5..45e0288 100644
 +	};
 +
 +	// DLSSG_TO_XEFG_DEEP_REUSE: the U-Net's deep layers, DLSSG_TO_XEFG_DEEP_FROM (2 to 5, 3 by default) to 6
-+	Reuse deepReuse{ "the fusion U-Net's deep layers", "DLSSG_TO_XEFG_DEEP_REUSE" };
++	// One per generated frame position of a pair (DeepSlots)
++	Reuse deepReuse[] = { { "the fusion U-Net's deep layers", "DLSSG_TO_XEFG_DEEP_REUSE" },
++		{ "the fusion U-Net's deep layers (2nd frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" },
++		{ "the fusion U-Net's deep layers (3rd frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" },
++		{ "the fusion U-Net's deep layers (4th frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" },
++		{ "the fusion U-Net's deep layers (5th frame of a pair)", "DLSSG_TO_XEFG_DEEP_REUSE" } };
++	static_assert(std::size(deepReuse) == DeepSlots);
 +	// DLSSG_TO_XEFG_COARSE_REUSE: the coarse flow net but its head (its 1/64 flows, which the refinement net corrects)
 +	Reuse coarseReuse{ "the coarse flow net", "DLSSG_TO_XEFG_COARSE_REUSE" };
 +	constexpr uint32_t DeepLast = 6;
-+
-+	// DLSSG_TO_XEFG_DEEP_REUSE_PAIR=1: at 3X and up the U-Net's deep layers run on a pair's first generated frame only,
-+	// the pair's later frames take their outputs: the same two real frames, only the time between them differs
-+	struct
-+	{
-+		bool valid = false; // the deep layers' outputs are this pair's
-+		uint64_t key = 0;
-+		uint32_t reused = 0, evaluated = 0;
-+	} deepPair;
-+
-+	bool DeepPairReuse()
-+	{
-+		static const bool on = []
-+			{
-+				char setting[8]{};
-+				const bool one = GetEnvironmentVariableA("DLSSG_TO_XEFG_DEEP_REUSE_PAIR", setting, sizeof(setting)) &&
-+					setting[0] == '1';
-+				Log::Info("Reuse: the fusion U-Net's deep layers within a pair {}", one ? "on (DLSSG_TO_XEFG_DEEP_REUSE_PAIR=1)" : "off");
-+				return one;
-+			}();
-+		return on;
-+	}
 +
 +	uint32_t DeepFrom()
 +	{
@@ -953,7 +963,7 @@ index 9e55ef5..45e0288 100644
  		// Before any descriptor offset: it sets the descriptor size
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
-@@ -1123,6 +1492,10 @@ namespace
+@@ -1123,6 +1480,10 @@ namespace
  
  		const auto& k0 = *k[0];
  		const uint32_t w0 = k0[4], h0 = k0[5], w1 = (*k[1])[4], h1 = (*k[1])[5];
@@ -964,7 +974,7 @@ index 9e55ef5..45e0288 100644
  		const int sizeClass = CoarseSizeClass(w1);
  		const Blob convDown = ConvBlob(r.path, ConvKind::Stride2In112, sizeClass);
  		const Blob conv = ConvBlob(r.path, ConvKind::In224, sizeClass);
-@@ -1153,6 +1526,8 @@ namespace
+@@ -1153,6 +1514,8 @@ namespace
  
  		UavBarrier(list);
  
@@ -973,7 +983,7 @@ index 9e55ef5..45e0288 100644
  		// 6468: features + t -> 128 channels
  		Use(list, K(PortCoarseIn));
  		const uint32_t c0[12] = { w0, h0, t[0].padded, k0[9], k0[10], k0[2], k0[3], k0[6], k0[7], k0[11],
-@@ -1170,6 +1545,7 @@ namespace
+@@ -1170,6 +1533,7 @@ namespace
  			RecordConv(list, r.path, K(i == 1 ? convDown.data : conv.data),
  				Config(r.path, i == 1 ? ConvKind::Stride2In112 : ConvKind::In224, sizeClass), t[i - 1], t[i],
  				part.weights[i].Get(), part.params[i].Get(), (*k[i])[9], (*k[i])[10], c[i].shader->clamp);
@@ -981,7 +991,7 @@ index 9e55ef5..45e0288 100644
  
  		// 6972: head on (last + first 224-channel tensor) -> XeFG's flow buffer
  		const auto& kh = *k[8];
-@@ -1190,6 +1566,7 @@ namespace
+@@ -1190,6 +1554,7 @@ namespace
  	// XeFG's weights of the refinement net's layers 0..7 -> the port's layouts (5860 reads XeFG's own)
  	bool RepackRefine(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -989,7 +999,7 @@ index 9e55ef5..45e0288 100644
  		auto& part = port.refine;
  		for (uint32_t i = 0; i < 8; i++)
  		{
-@@ -1217,6 +1594,7 @@ namespace
+@@ -1217,6 +1582,7 @@ namespace
  	// The captured refinement net, the port's way. Failed: nothing recorded
  	Result RecordRefine(Recording& r)
  	{
@@ -997,7 +1007,7 @@ index 9e55ef5..45e0288 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1332,6 +1710,7 @@ namespace
+@@ -1332,6 +1698,7 @@ namespace
  	// XeFG's U-Net weights -> the port's tiles, its scales and biases -> one buffer per layer (scale, then bias)
  	bool RepackUNet(ID3D12GraphicsCommandList* list, const std::vector<Capture>& c, bool k32)
  	{
@@ -1005,7 +1015,7 @@ index 9e55ef5..45e0288 100644
  		auto& part = port.unet;
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
-@@ -1356,6 +1735,7 @@ namespace
+@@ -1356,6 +1723,7 @@ namespace
  	// texture, the 11 textures between them (read by nothing else) stay unwritten. Failed: nothing recorded
  	Result RecordUNet(Recording& r)
  	{
@@ -1013,31 +1023,21 @@ index 9e55ef5..45e0288 100644
  		ComPtr<ID3D12Device> device;
  		if (FAILED(r.list->GetDevice(IID_PPV_ARGS(&device))) || !Prepare(device.Get()))
  			return Result::Failed;
-@@ -1432,8 +1812,32 @@ namespace
+@@ -1432,12 +1800,26 @@ namespace
  
  		UavBarrier(list);
  
 +		// The deep layers' last output t[6] stays, the up layers after it take this call's skips
 +		const uint32_t from = DeepFrom();
-+		const uint64_t deepKey = Mix(Mix(W, H), uint64_t(dot));
-+		bool reuse = false;
-+		if (DeepPairReuse() && r.laterInPair && deepPair.valid && deepPair.key == deepKey)
-+		{
-+			reuse = true;
-+			deepPair.reused++;
-+		}
-+		else
-+		{
-+			reuse = deepReuse.Due(deepKey);
-+			if (!reuse)
-+				deepPair = { true, deepKey, deepPair.reused, deepPair.evaluated };
-+		}
-+		if (DeepPairReuse() && ++deepPair.evaluated == 1000)
-+		{
-+			Log::Info("Reuse: the fusion U-Net's deep layers: {} of 1000 evaluations took the pair's first frame's",
-+				deepPair.reused);
-+			deepPair.reused = deepPair.evaluated = 0;
-+		}
++		// With several generated frames per pair (3X and up) each frame position has its own deep output, reused by
++		// the same position of later pairs: the same interpolation time (a pair's frames differ in their time, and
++		// the deep layers' output depends on it: sharing it within a pair flickered)
++		const uint32_t slots = (std::min)(r.slots, DeepSlots), slot = (std::min)(r.slot, slots - 1);
++		Tensor& deep = slots > 1 ? part.deepSlots[slot] : t[DeepLast];
++		if (slots > 1 && !EnsureTensor(deep, widths[DeepLast], heights[DeepLast], UNetDefs[DeepLast].cout, 4))
++			return Result::Failed;
++		const bool reuse = deepReuse[slot].Due(Mix(Mix(Mix(W, H), uint64_t(dot)), slots));
++		const auto tensorAt = [&](uint32_t i) -> const Tensor* { return i == DeepLast ? &deep : &t[i]; };
 +
  		for (uint32_t i = 0; i < UNetLayers; i++)
  		{
@@ -1045,8 +1045,23 @@ index 9e55ef5..45e0288 100644
 +				continue;
  			const auto& d = UNetDefs[i];
  			const auto& v = variants[i];
- 			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
-@@ -1522,6 +1926,8 @@ namespace
+-			const Tensor* in = i > 0 ? &t[i - 1] : nullptr;
+-			const Tensor* skip = d.kind == UNetKind::Up && d.skip >= 0 ? &t[d.skip] : nullptr;
++			const Tensor* in = i > 0 ? tensorAt(i - 1) : nullptr;
++			const Tensor* skip = d.kind == UNetKind::Up && d.skip >= 0 ? tensorAt(d.skip) : nullptr;
+ 
+ 			if (d.kind == UNetKind::Up && !fused(i))
+ 			{
+@@ -1465,7 +1847,7 @@ namespace
+ 			const uint32_t tilesX = (convW + 15) / 16;
+ 			const uint32_t unitsX = dot ? 0 : vertical ? tilesX : (tilesX + v.MT - 1) / v.MT;
+ 			const uint32_t unitsY = dot ? 0 : pool ? outH : vertical ? (convH + v.MT - 1) / v.MT : convH;
+-			const Tensor* out = i < UNetLayers - 1 ? &t[i] : nullptr;
++			const Tensor* out = i < UNetLayers - 1 ? tensorAt(i) : nullptr;
+ 			const uint32_t kc[12] = { convW, convH, out ? out->padded : 0, unitsX, in ? in->rows : 0, in ? in->padded : 0,
+ 				outW, outH, out ? out->rows : 0, unitsY, skip ? skip->padded : 0, skip ? skip->rows : 0 };
+ 			const auto params = part.params[i]->GetGPUVirtualAddress();
+@@ -1522,6 +1904,8 @@ namespace
  		for (const auto& c : r.captured)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -1055,7 +1070,7 @@ index 9e55ef5..45e0288 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1627,6 +2033,8 @@ namespace
+@@ -1627,6 +2011,8 @@ namespace
  		for (const auto& c : r.skipped)
  		{
  			Apply(r.list, c.rootSignature, c.pso, c.args);
@@ -1064,7 +1079,7 @@ index 9e55ef5..45e0288 100644
  			dispatch(r.list, c.groups[0], c.groups[1], c.groups[2]);
  			UavBarrier(r.list);
  		}
-@@ -1848,6 +2256,8 @@ namespace
+@@ -1848,6 +2234,8 @@ namespace
  
  	__declspec(noinline) void DispatchSeen(ID3D12GraphicsCommandList* list, Recording* r, UINT x, UINT y, UINT z)
  	{
@@ -1073,7 +1088,7 @@ index 9e55ef5..45e0288 100644
  		if (Shared(*r, x, y, z))
  			return;
  		Retime(*r);
-@@ -1962,6 +2372,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
+@@ -1962,6 +2350,28 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t
  		return;
  
  	const uint64_t hash = Fnv(blob, size);
@@ -1102,7 +1117,7 @@ index 9e55ef5..45e0288 100644
  
  	if (size == SplatSize && hash == SplatHash)
  	{
-@@ -2106,9 +2538,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
+@@ -2106,9 +2516,32 @@ NetworkPort::KernelProgress NetworkPort::Progress()
  	return { done, total };
  }
  
@@ -1136,7 +1151,7 @@ index 9e55ef5..45e0288 100644
  		return {};
  
  	for (const auto& k : KnownShaders)
-@@ -2118,7 +2573,7 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
+@@ -2118,7 +2551,7 @@ std::span<const uint8_t> NetworkPort::Replacement(const void* blob, size_t size)
  	return {};
  }
  
@@ -1145,27 +1160,17 @@ index 9e55ef5..45e0288 100644
  {
  	flowUnscaled = true;
  }
-@@ -2153,6 +2608,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
- 		std::scoped_lock guard(lock);
- 		if (pair.first || !pair.key)
- 			pairFlows = {};
-+		// A pair's first frame makes the deep layers' outputs its later frames take
-+		if (pair.first || !pair.key)
-+			deepPair.valid = false;
- 	}
- 
- 	static const bool disabled = []
-@@ -2193,7 +2651,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
+@@ -2193,7 +2626,9 @@ void NetworkPort::Begin(ID3D12GraphicsCommandList* list, Path path, float time,
  
  	static thread_local Recording r;
  	r = Recording{ list, path, time };
-+	r.laterInPair = pair.key && !pair.first;
++	r.slot = pair.index, r.slots = (std::max)(pair.count, 1u);
  	recording = &r;
 +	Profile::Begin(list);
  
  	std::scoped_lock guard(lock);
  	if (time > 0.0f && !shareOff)
-@@ -2240,5 +2700,29 @@ void NetworkPort::End()
+@@ -2240,5 +2675,29 @@ void NetworkPort::End()
  		Replay(*recording);
  		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
  	}
@@ -1196,7 +1201,7 @@ index 9e55ef5..45e0288 100644
 +	std::copy(right, right + 3, c.right);
 +}
 diff --git a/src/NetworkPort.h b/src/NetworkPort.h
-index c303885..a5ae67b 100644
+index c303885..3876726 100644
 --- a/src/NetworkPort.h
 +++ b/src/NetworkPort.h
 @@ -28,7 +28,10 @@ namespace NetworkPort
@@ -1211,7 +1216,15 @@ index c303885..a5ae67b 100644
  
  	// XeFG records into list between Begin and End on this thread; path: the wave matrices or dot products the port's
  	// kernels use, None records XeFG's own dispatches. time: the generated frame's interpolation time when it isn't one of those
-@@ -76,4 +79,8 @@ namespace NetworkPort
+@@ -43,6 +46,7 @@ namespace NetworkPort
+ 	{
+ 		const void* key = nullptr; // null: every evaluation runs the flow nets
+ 		bool first = true;
++		uint32_t index = 0, count = 1; // the generated frame's position in its pair (0 based) and the pair's frames
+ 	};
+ 
+ 	//
+@@ -76,4 +80,8 @@ namespace NetworkPort
  	};
  
  	KernelProgress Progress();
