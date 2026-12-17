@@ -43,8 +43,6 @@ namespace
 			every("DLSSG_TO_XEFG_DEEP_REUSE", Plugin::options.deepReuse);
 			every("DLSSG_TO_XEFG_COARSE_REUSE", Plugin::options.coarseReuse);
 			every("DLSSG_TO_XEFG_REFINE_REUSE", Plugin::options.refineReuse);
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DEEP_FROM", setting, sizeof(setting)))
-				Plugin::options.deepFrom = std::clamp(atoi(setting), 2, 5);
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_MOTION", setting, sizeof(setting)))
 				Plugin::options.reuseMotion = std::clamp(float(atof(setting)), 0.0f, 0.05f);
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DIRECT_OUTPUT", setting, sizeof(setting)))
@@ -309,19 +307,8 @@ namespace
 			};
 
 		every("Reuse U-Net deep layers", "DeepReuse", Plugin::options.deepReuse,
-			"The fusion U-Net's deepest layers run in full on 1 of every N generated frames, the others take\n"
-			"their last output. At 3x and 4x each frame position reuses its own (same interpolation time).\n"
-			"Biggest saving with the least visible change.");
-
-		int32_t from = Plugin::options.deepFrom;
-		api->Disabled(Plugin::options.deepReuse <= 1);
-		if (api->SliderInt("U-Net reuse from layer", &from, 2, 5, "%d"))
-		{
-			Plugin::options.deepFrom = std::clamp(from, 2, 5);
-			api->SetInt(self, "DeepFrom", Plugin::options.deepFrom);
-		}
-		api->ItemTooltip("First reused U-Net layer: 2 saves more, 5 less. 3 by default.");
-		api->Disabled(false);
+			"Runs U-Net layers 2-6 once every N evaluations per frame position. Other evaluations use the\n"
+			"saved output of layer 6 for that position. Off runs the full network every time.");
 
 		every("Reuse coarse flow net", "CoarseReuse", Plugin::options.coarseReuse,
 			"The coarse flow net (1/64) runs in full on 1 of every N real frames, its head every time.\n"
@@ -394,7 +381,6 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.halfInputs = api->GetBool(self, "HalfInputs", Plugin::options.halfInputs);
 	Plugin::options.vkd3dVulkan = api->GetBool(self, "Vkd3dVulkan", Plugin::options.vkd3dVulkan);
 	Plugin::options.deepReuse = std::clamp(api->GetInt(self, "DeepReuse", Plugin::options.deepReuse), 1, 6);
-	Plugin::options.deepFrom = std::clamp(api->GetInt(self, "DeepFrom", Plugin::options.deepFrom), 2, 5);
 	Plugin::options.coarseReuse = std::clamp(api->GetInt(self, "CoarseReuse", Plugin::options.coarseReuse), 1, 6);
 	Plugin::options.refineReuse = std::clamp(api->GetInt(self, "RefineReuse", Plugin::options.refineReuse), 1, 6);
 	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseMotion", Plugin::options.reuseMotion), 0.0f,
