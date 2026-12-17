@@ -1,5 +1,7 @@
-# Builds dlssg-to-xefg (upstream commit below) with xefg/reuse.patch applied, on every push of this branch.
-# The dll is uploaded as the run's artifact, laid out as OptiScaler's custom\dlssg-to-xefg\dlssg folder
+# Builds dlssg-to-xefg (upstream commit below) with Delta FG's versions of its sources (xefg/src, whole files that
+# replace upstream's src/ files of the same name), on every push of this branch.
+# The dll is uploaded as the run's artifact, laid out as OptiScaler's custom\dlssg-to-xefg\dlssg folder; the diff
+# against upstream goes in a second artifact, for review
 name: dlssg-to-xefg reuse
 
 on:
@@ -25,9 +27,11 @@ jobs:
       - name: dxil-spirv dependencies
         run: git -C up/third_party/dxil-spirv submodule update --init third_party/spirv-headers subprojects/dxbc-spirv
 
-      - name: Apply patch
-        working-directory: up
-        run: git apply --whitespace=nowarn ../delta/xefg/reuse.patch
+      - name: Delta FG sources
+        shell: pwsh
+        run: |
+          Copy-Item delta\xefg\src\* up\src\ -Force
+          git -C up diff --output=..\delta-fg.diff
 
       - uses: microsoft/setup-msbuild@v2
 
@@ -47,3 +51,8 @@ jobs:
         with:
           name: dlssg-to-xefg-reuse
           path: package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diff-vs-upstream
+          path: delta-fg.diff

@@ -1,0 +1,88 @@
+#pragma once
+
+#include "WaveMatrix.h"
+
+#include <d3d12.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+// Runs whole parts of XeFG's default network with the dll's own kernels on int8 wave matrices (native D3D12, and
+// Vulkan's cooperative matrices through D3D12OnVk, once a self-test on the GPU found the layout the kernels need), or on
+// int8 dot products (DXIL kernels on D3D12, SPIR-V ones through D3D12OnVk): while
+// XeFG records a frame into the game's command list, the dispatches of a ported part are captured instead of recorded
+// (their bindings and root constants), and at the part's last one the port records its own chain, which reads XeFG's
+// inputs and writes XeFG's output of that part through XeFG's own descriptors, same bits. XeFG's weights are repacked
+// into the port's layouts on the GPU the first time. Ported: the coarse flow net (6468, 11764, 12068 x6, 6972) and
+// the refinement flow net (16432, 20336, 20832 x6, 5860) and the fusion U-Net (47728 .. 35852, 12 dispatches).
+// The kernels are created on a worker thread, a part runs XeFG's own shaders until all of its kernels are there.
+// DLSSG_TO_XEFG_PORT=0 turns the port off for good
+namespace NetworkPort
+{
+	// libxess_fg created pipeline state pso from shader blob (its own bytecode, before any replacement)
+	void OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t size);
+
+	// The dll's shader for one of XeFG's (blob) that is replaced whatever the path, empty for every other: the flow
+	// upsample, which then scales its flows (XeFGFlowUp.hlsl)
+	std::span<const uint8_t> Replacement(const void* blob, size_t size);
+
+	// The replacement's pipeline couldn't be created, XeFG's shader runs: flows aren't scaled from now on
+	void ReplacementFailed();
+
+
+	// XeFG records into list between Begin and End on this thread; path: the wave matrices or dot products the port's
+	// kernels use, None records XeFG's own dispatches. time: the generated frame's interpolation time when it isn't one of those
+	// XeFG's 2X to 4X use, 0 when it is. XeFG's flow nets are only accurate at those, so for any other time they run
+	// at 0.5 and the flow upsample scales their flows to it. DLSSG_TO_XEFG_FLOW_TIME=0 gives them the frame's time
+	// instead
+	//
+	// pair: with a key, the generated frames of a pair share the flow nets when those run at 0.5 (time above 0): the
+	// evaluation with first set runs them, the ones after it with the same key leave their dispatches out and scale the
+	// flows XeFG's buffers still hold. They must be evaluations of the same two real frames on the same XeFG context
+	struct Pair
+	{
+		const void* key = nullptr; // null: every evaluation runs the flow nets
+		bool first = true;
+		uint32_t index = 0, count = 1; // the generated frame's position in its pair (0 based) and the pair's frames
+	};
+
+	//
+	// paddedSplat: XeFG's motion vector splat is recorded as the dll's own (shaders/XeFGSplatPadded.hlsl), for depth
+	// and motion vectors smaller than the output. DLSSG_TO_XEFG_PADDED_SPLAT=0 keeps XeFG's
+	void Begin(ID3D12GraphicsCommandList* list, WaveMatrix::Path path, float time, Pair pair = {}, bool paddedSplat = false);
+	void End();
+
+	// Drops everything the port holds of device (kernels, buffers, XeFG's pipelines) and waits for the worker to be
+	// done with it: for a device whose owner is about to destroy what it stands on (D3D12OnVk)
+	void Release(ID3D12Device* device);
+
+	// The subgroup size one of the port's SPIR-V kernels (blob) is built for: the dot product kernels' own, 32 for the
+	// others, whose 16x16x16 cooperative matrices are spread over 32 invocations
+	uint32_t SubgroupSize(const void* blob);
+
+	// The cooperative matrix self-test found another layout than the kernels', or never answered: XeFG's shaders run
+	// on that device from now on
+	bool MatricesFailed();
+
+	// How many of the network's 3 parts (coarse flow net, refinement flow net, fusion U-Net) the port's kernels ran
+	// when XeFG last recorded them
+	uint32_t PortedParts();
+	constexpr uint32_t Parts = 3;
+
+	// Kernels created of the ones queued since the queue was last empty, 0 of 0 when idle
+	struct KernelProgress
+	{
+		uint32_t done = 0;
+		uint32_t total = 0;
+	};
+
+	KernelProgress Progress();
+
+	// The real frame's camera axes (zero when the game gives none), once per real frame: reuse runs the reused parts
+	// in full again when the camera's rotation per frame changed since their last full run
+	void Camera(const float forward[3], const float right[3]);
+
+	// The next evaluation runs every reused part in full (a reset, a skipped pair, a new XeFG context)
+	void ResetReuse();
+} // namespace NetworkPort

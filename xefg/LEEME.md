@@ -1,6 +1,6 @@
 # dlssg-to-xefg con recortes de Delta FG
 
-Parche sobre dlssg-to-xefg (FakeMichau, GPLv3), commit `cd12f3a`. El workflow `.github/workflows/xefg.yml` lo compila en Windows y sube el DLL como artefacto (`dlssg-to-xefg-reuse`).
+Cambios sobre dlssg-to-xefg (FakeMichau, GPLv3), commit `cd12f3a`: `xefg/src` tiene los archivos de upstream ya modificados. El workflow `.github/workflows/xefg.yml` los copia encima de upstream, compila en Windows y sube el DLL como artefacto (`dlssg-to-xefg-reuse`) y el diff frente a upstream (`diff-vs-upstream`). Para trabajar en esto (Claude o Codex), leer antes `xefg/TRASPASO_CODEX_XEFG.md`.
 
 ## Opciones en el menú de OptiScaler
 

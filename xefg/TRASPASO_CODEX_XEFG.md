@@ -1,0 +1,131 @@
+# Traspaso: acelerar XeFG (dlssg-to-xefg) — para Codex / ChatGPT
+
+Escrito por Claude el 17 dic 2026. Codex y Claude trabajan en **la misma rama**, `claude/project-thread-vzw5jq` de `Valarck82/Delta-FG`. Lee este archivo entero antes de tocar nada; la sección 3 dice cómo no pisarnos.
+
+La persona escribe en español: contéstale en español.
+
+## 1. Qué es y qué buscamos
+
+- La persona juega con OptiScaler y el plugin **dlssg-to-xefg** de FakeMichau (GPLv3, <https://github.com/FakeMichau/dlssg-to-xefg>), que hace frame generation con la red de **Intel XeFG** en GPUs AMD. Juego de prueba: Stellar Blade a 1440p. GPU: **RX 6700M de portátil (Navi 22, RDNA2)**, no una 6700 XT. Linux (CachyOS) con Proton / vkd3d-proton.
+- Nuestro trabajo: una versión del plugin **más rápida que la de FakeMichau con una diferencia de imagen imperceptible** frente a la suya. Base: upstream commit `cd12f3a`.
+- Cómo funciona upstream, en corto: la dll llama a la API interna de XeFG (`xefgD3D12Execute`) y ejecuta los shaders de Intel sobre D3D12OnVk (D3D12 encima del dispositivo Vulkan de vkd3d-proton). El "Network port" de FakeMichau sustituye las tres redes de XeFG por kernels SPIR-V propios con productos punto int8 (más rápidos en RDNA2): red de flujo gruesa (features 160x90 → 80x46 → 40x23, convs de 224 canales), red de flujo fina (320x180 → 160x90, 64 canales) y la U-Net de fusión (entrada 1280x720, 12 capas, 15 dispatches; su última capa ya la fusiona FakeMichau). Los pases propios de Intel (warp 42068B, composición 6108B, splat 4004B, 7296B) siguen siendo de Intel.
+
+## 2. Reglas de la persona (obligatorias)
+
+1. **Calidad**: al comparar la build de FakeMichau con la nuestra, la diferencia tiene que ser tan pequeña que no se perciba. Primero lo que no pierde nada; una pérdida ligera solo si no se nota.
+2. **Nada de redes propias**: ni entrenar, ni destilar, ni una U-Net más pequeña reentrenada. Se usa la red de Intel tal cual. Sí valen recortes del estilo "DeepReuse" de HelixSR: saltar o reutilizar trabajo, fusionar pases, quitar copias, formatos compactos, hacer menos trabajo donde no hace falta.
+3. **Antes de entregar cualquier build**, revisar sus efectos en **2x y en 3x/4x (multi frame generation)**: sincronización de las salidas, estado tras resets, cambio de multiplicador, FG apagado y encendido, contexto nuevo. Ya hubo frames pegados y parpadeo en 4x (sección 7). Decir de antemano a la persona lo que no se puede comprobar sin el juego.
+4. **Toda opción nueva va en el menú de OptiScaler**: pestaña *dlssg-to-xefg*, sección *Speed-ups (Delta FG)*, cambiable con el juego en marcha y guardada en `OptiScaler.ini`. Las variables de entorno solo dan el valor inicial. La persona no quiere salir del juego para probar cada cosa.
+5. **No proponer ajustes de kernels, tamaños de wave ni medir la línea base**: la persona ya lo probó. XeFG de FakeMichau marca ~3.0 ms en 2x en el overlay de OptiScaler (2.45 ms en NTE).
+6. **Git**: nunca a `main` ni a `historial-delta`. Solo esta rama. Sin force-push.
+
+## 3. Cómo trabajamos los dos en la misma rama
+
+- **Tablero** (sección 9): antes de empezar un pendiente, `git pull`, pon tu nombre en su fila, commit `Tablero: <Codex|Claude> coge <pendiente>` y push. Solo entonces tocas código. No toques un pendiente que tenga el otro.
+- **Commits pequeños**, uno por idea. `git pull --rebase` antes de cada push (solo sobre tus commits aún no subidos). Nunca reescribas historia ya subida.
+- **Código compartido**: el menú (`Plugin.cpp`, `DrawSpeedups`) y las opciones (`Plugin.h`, `Plugin::Options`) los tocamos los dos. Añade siempre **al final** (opción nueva al final del struct, control nuevo al final de `DrawSpeedups`, clave ini nueva al final de `OptiPluginInit`) para que los merges no choquen.
+- **Builds**: cada push que toca `xefg/**` lanza el workflow y genera la dll (sección 4). Numera las builds que entregues a la persona: commit `Build N (<Codex|Claude>): <resumen>`, con N el siguiente libre de la tabla de builds (sección 6), que actualizas en el mismo commit. Espera a que el run salga verde antes de dar la build a la persona; si sale rojo, arréglalo antes de nada.
+- **Al terminar algo**, apunta aquí el resultado y lo aprendido (secciones 6 y 7), para que el siguiente no lo repita.
+
+## 4. Estructura y cómo compilar
+
+- `xefg/src/` tiene **archivos completos** de upstream ya modificados: `FrameGenerator.cpp/.h`, `NetworkPort.cpp/.h`, `Plugin.cpp/.h`. El workflow los copia encima de `src/` de upstream `cd12f3a` y compila. Si necesitas cambiar otro archivo de upstream, copia antes el original de `cd12f3a` a `xefg/src/` y edítalo ahí. (Hasta la build 13 esto era `xefg/reuse.patch`; los archivos de ahora dan exactamente el mismo diff.)
+- `.github/workflows/xefg.yml` (windows-latest, MSBuild Release x64): clona Delta-FG y upstream `cd12f3a` con submódulos, copia `xefg/src`, compila y sube dos artefactos:
+  - `dlssg-to-xefg-reuse`: la carpeta `custom\dlssg-to-xefg\dlssg\dlssg_to_xefg_intel_is_better.dll` + LICENSE, tal cual va en la carpeta de OptiScaler del juego.
+  - `diff-vs-upstream`: el diff completo frente a upstream, para revisar.
+- Para compilar en local: Windows + Visual Studio 2022, clonar upstream en `cd12f3a` con `--recursive`, `git -C third_party/dxil-spirv submodule update --init third_party/spirv-headers subprojects/dxbc-spirv`, copiar `xefg/src/*` a `src/` y `msbuild dlssg-to-xefg.sln -p:Configuration=Release -p:Platform=x64`.
+- `xefg/LEEME.md` es la guía para la persona (opciones del menú y resultados). Actualízala cuando añadas o quites opciones.
+
+## 5. Mapa del código (lo que hemos añadido)
+
+**`FrameGenerator.cpp`**
+- `Spans`: tiempos de las copias de la propia dll (captura, copia del frame generado, copia del real), solo con el perfil activo.
+- `DirectOutputUsable()` + `Interpolate()`: "Direct output". XeFG escribe el frame generado directamente en la salida de OptiScaler (sin copia) si el recurso es compatible (mismo formato, UAV, tamaño, 1 mip). En 3x/4x solo para el primer frame del par (ver contrato en la sección 7). `Context::outputPtrs` es la lista de salidas que se le da a XeFG; no cambia dentro de un par.
+- `Evaluate()`: con salida directa solo pone una barrera UAV; si no, copia como upstream. Llama a `NetworkPort::ResetReuse()` en un contexto nuevo, con FG apagado y tras un par que no se pudo interpolar.
+
+**`NetworkPort.cpp`**
+- `namespace Profile`: timestamps por dispatch (opción "Per-dispatch profile"); cada 10 s escribe medias en µs en `dlssg_to_xefg_intel_is_better.log`. Cuesta ~40 µs por timestamp, así que con el perfil activo los totales suben (~4.4 ms en vez de 2.45): compara dispatches entre sí, no totales.
+- `struct Reuse` (`Due()`, `DueInner()`, `Moved()`, `Reset()`): decide si toca ejecutar entero o reutilizar. Lee la opción del menú en cada frame; un cambio de N o de cualquier opción fuerza una ejecución completa. `Moved()` compara el giro de cámara por frame con el de la última ejecución completa (`ReuseMotionLimit()`, opción "Camera turn protection").
+- `deepReuse[5]` (una por posición del frame en el par en 3x/4x), `coarseReuse`, `refineReuse`; `ApplyReuseReset()` las resetea; `TimeKey()` mete el tiempo de interpolación (y la posición) en la clave de reuso.
+- `RecordCoarse()`: red gruesa entera 1 de cada N frames reales; la cabeza siempre.
+- `RecordRefine()`: convoluciones 2–7 de la red fina 1 de cada N; entrada, primera conv y cabeza siempre.
+- `RecordUNet()`: capas profundas de la U-Net (desde `DeepFrom()`, 2–5) 1 de cada N; las demás reutilizan `part.deepSlots[slot]` (tensor por posición en 3x/4x) o `t[DeepLast]` en 2x.
+- Volcado de shaders (`DLSSG_TO_XEFG_DUMP` / opción del menú) en `OnPipeline()`.
+- `NetworkPort::Replacement()` es de upstream (sustituye el flow upsample de XeFG por hash); no lo borres (ya rompió el link una vez).
+
+**`Plugin.cpp / Plugin.h`**
+- `Plugin::Options`: `deepReuse`, `deepFrom`, `coarseReuse`, `refineReuse`, `reuseMotion`, `directOutput`, `profile`, `dumpShaders` (atómicos, se leen en caliente).
+- `environmentRead`: variables `DLSSG_TO_XEFG_*` como valores iniciales. `OptiPluginInit`: claves ini `DeepReuse`, `DeepFrom`, `CoarseReuse`, `RefineReuse`, `ReuseMotion`, `DirectOutput`. `DrawSpeedups()`: la sección del menú (API en `optiscaler_plugin.h`: `SliderInt`, `SliderFloat`, `Combo`, `Checkbox`, `ItemTooltip`, `Disabled`, `GetInt/SetInt`…).
+
+## 6. Estado y mediciones
+
+| Build | Commit | Qué | Resultado de la persona |
+|---|---|---|---|
+| 7 | 72b4a65 | Direct output | 2x: 2.87 ms frente a 3.0 de Michau |
+| 8 | c150a8b | Compact warps, DEEP_REUSE_PAIR | Compact warps inútil; DEEP_REUSE_PAIR parpadeaba en 4x (quitados) |
+| 9 | 7e6095c | Deep reuse por posición en 3x/4x | — |
+| 10 | ab939ae | Direct output solo en el primer frame del par en 3x/4x | 4x sin opciones: 0.1 ms menos que Michau, sin fallos. 4x con U-Net y flujo grueso a 1 de cada 3: 6.3 frente a 6.86 ms, "no veo problemas" |
+| 11 | 6a44459 | Reuse se rehace entero tras resets, pares saltados, FG off, contexto nuevo, cambio de multiplicador | — |
+| 12 | ba3772e | Reuse de la red de flujo fina | sin probar |
+| 13 | 6e6b3ff | Todo en el menú de OptiScaler | **sin probar** (menú y reuse de la red fina) |
+
+- 2x con U-Net y flujo grueso a 1 de cada 3 (y protección de giro): **2.5 ms frente a 3.0** de Michau, sin personajes duplicados.
+- La siguiente build libre es la **14**.
+
+Coste por dispatch medido (1440p, 2x, ya descontado el coste del perfil), en µs:
+
+| Pase | µs | Nota |
+|---|---|---|
+| U-Net de fusión (nuestra) | ~810 | 50–65 % del pico int8 dot4 del 6700M |
+| 42068B (Intel): warp de los dos frames + entrada de la U-Net | 465–585 | memory-bound; quitar sus 4 escrituras de warp solo ahorra ~120 |
+| 6108B (Intel): composición final | 360–400 | memory-bound |
+| Red de flujo fina | ~355 | |
+| Red de flujo gruesa | ~305 | |
+| Splat 4004B (Intel) | 90–156 | |
+| 7296B (Intel) | ~79 | |
+| Copias de la dll: captura / frame generado / frame real | ~133 / ~85 / ~116 | la del generado desaparece con Direct output |
+
+## 7. Lecciones (no las repitas)
+
+- **Contrato de XeFG (`XeFG.h`)**: el trabajo caro de un par solo se hace en la llamada que empieza en el frame 0; las siguientes lo reutilizan y **deben pasar los mismos frames y la misma lista `ppOutputs`**. XeFG coge las salidas al principio del par. Cambiar una entrada a mitad de par dio en 4x frames de más de 1 s antes "pegados" y parpadeo rápido. Por eso Direct output solo vale para el primer frame del par.
+- **La salida profunda de la U-Net depende del tiempo de interpolación**: compartirla entre los frames de un mismo par en 3x/4x parpadea. Se reutiliza por posición.
+- **Sin protección de giro**, reutilizar a 1 de cada 6 duplicaba al personaje en giros fuertes de cámara.
+- Los 4 warps de XeFG ya están en el formato del backbuffer (R10G10B10A2 en Stellar Blade): compactarlos no ahorra nada.
+- La entrada y la salida de la U-Net son R32G32B32A32_UINT a 1280x720 (16 canales int8).
+- Los pases de Intel están limitados por memoria; fusionar 42068B con 6108B no compensa.
+- Con el perfil activo, cada timestamp cuesta ~40 µs.
+- Interpolar la UI es más barato que no hacerlo (~0.1 ms): no tocar.
+
+## 8. Shaders de XeFG: volcado y descompilación
+
+- Los shaders de Intel van cifrados dentro de `libxess_fg.dll`. Para sacarlos: opción del menú *Dump XeFG shaders* (o `DLSSG_TO_XEFG_DUMP=1`); se guardan en `xefg_shaders/` junto a la dll, con nombre `<tamaño>B_<hash>.dxil` (DXIL con su root signature). Necesita a la persona y el juego.
+- Descompilar: compila `dxil-spirv` (está en `third_party/dxil-spirv` de upstream, con CMake) y ejecuta `dxil-spirv <archivo>.dxil --glsl --typed-uav-read-without-format --enable-shader-i8-dot --output <salida>.glsl`.
+- Ya descompilados en `xefg/shaders/` (derivados del código de Intel: no publicar fuera de este repo privado):
+  - `42068B_warp_y_entrada_unet.glsl`: warp a resolución completa de los dos frames (flujo + MV/profundidad); escribe 4 imágenes RGB a resolución completa y la entrada de la U-Net (16 canales int8, media resolución).
+  - `6108B_composicion_final.glsl`: composición final a resolución completa. Conv 1x1 subpíxel de la salida de la U-Net → 5 pesos sigmoide, mezcla de los 4 warps + modos de UI. Bindings: `t0` salida de la U-Net, `t1`–`t4` los warps, etc.
+
+## 9. Pendientes, en orden recomendado (tablero)
+
+| # | Pendiente | Dueño | Estado |
+|---|---|---|---|
+| 1 | Copias de captura | libre | — |
+| 2 | Última capa de la U-Net dentro de la composición (6108B) | libre | — |
+| 3 | U-Net dispersa | libre | — |
+| 4 | U-Net a 3/4 de resolución | libre | — |
+
+Reparto propuesto: Codex empieza por el 1 (pequeño, sirve para aprender el ciclo de build) y sigue con el 4 y el 3, que tocan los dos `RecordUNet()` y conviene que los lleve el mismo. Claude coge el 2 solo si la persona se lo pide. Cada uno lo marca en la tabla antes de empezar.
+
+1. **Copias de captura** (sin pérdida, ~0.05 ms, `FrameGenerator.cpp`). Quedan dos lecturas completas del backbuffer: `CaptureRealFrame()` lo copia al historial (~133 µs con profundidad/MV/hudless) y `Evaluate()` copia el frame real a la salida de OptiScaler (~116 µs). Idea: un único pase de compute que lea el backbuffer una vez y escriba las dos cosas. Mirar también si OptiScaler necesita de verdad la copia del frame real (si puede presentar el backbuffer él mismo, la copia sobra). Riesgo: estados de recursos y barreras; comprobar 2x y 4x.
+2. **Fusionar la última capa de la U-Net en 6108B** (sin pérdida, ~0.05–0.09 ms, difícil). Se ahorra escribir y leer el tensor 1280x720x16 int8 (~30 MB de tráfico). Exige sustituir el 6108B de Intel por un shader propio que haga esa capa + la composición, igual que hace upstream con el flow upsample (`NetworkPort::Replacement`, enganchado en `D3D12OnVk.cpp` al crear el pipeline, por tamaño + hash) manteniendo la root signature de XeFG. Hay que reproducir también los modos de UI de 6108B. Poca ganancia para el esfuerzo: hazlo después de los demás si no hay nada mejor.
+3. **U-Net dispersa** (con pérdida controlada). Marcar teselas donde los 4 warps coinciden y la entrada apenas cambió respecto a la última ejecución, y en ellas saltar la U-Net y conservar su salida anterior (reuso por tesela). Los kernels de la U-Net son nuestros, así que cada workgroup puede leer una máscara y salir antes (D3D12OnVk no tiene ExecuteIndirect ni predicación). Cuidado con el campo receptivo: las capas profundas mezclan vecinos; empezar por las capas a resolución completa. Opción en el menú con umbral.
+4. **U-Net a 3/4 de resolución** (con pérdida, ~0.3 ms, la mayor ganancia que queda). Reescalar la entrada de 16 canales que deja 42068B a 960x540, ejecutar la U-Net ahí y reescalar su salida a 1280x720 para 6108B. Riesgo: pesos de mezcla más suaves en bordes finos y en personajes en movimiento. Opción en el menú, apagada por defecto, para que la persona compare con Michau en 2x y 4x.
+
+Otras ideas con menos prioridad: reuso adaptativo según el movimiento medido en la GPU (sin readback ni ExecuteIndirect es complicado).
+
+## 10. Antes de dar una build a la persona
+
+- [ ] Run del workflow en verde.
+- [ ] Revisado en 2x y en 3x/4x: lista de salidas sin cambios dentro del par, nada que dependa del tiempo de interpolación compartido entre posiciones, todo se rehace tras reset / multiplicador / FG off / contexto nuevo / cambio de opción.
+- [ ] Opción nueva en el menú (sección *Speed-ups (Delta FG)*), con valor por defecto seguro, y en `xefg/LEEME.md`.
+- [ ] Decirle a la persona qué build es, qué opción probar, qué mirar (2x y 4x, giros fuertes, bordes de lo que se mueve) y qué no has podido comprobar.
+- [ ] Tablas de las secciones 6 y 9 actualizadas.
