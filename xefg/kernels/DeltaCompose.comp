@@ -1,0 +1,157 @@
+// Delta FG: XeFG's final composition (its 6108 byte shader, 6108B) done the port's way, the same math in the same order
+// (xefg/shaders/6108B_composicion_final.glsl). Per full resolution pixel: 5 sigmoid weights from the U-Net's 16 bytes of
+// its 2 x 2 texel (a 1x1 conv per subpixel), which blend XeFG's 4 warps and 2 more sources in a tree, then the UI modes
+// and the debug squares. What differs:
+//   - the 1x1 convs are 4 packed int8 dot products each (XeFG's: 16 byte extracts, multiplies and adds), exact;
+//   - their weights, scales and biases (repacked once from XeFG's buffers) are read by the group into shared memory,
+//     not 30 typed buffer loads per pixel;
+//   - SKIP: a source whose weight in its blend is below 1/4096 (or above 1 - 1/4096 for the other) isn't read, its
+//     sibling stands for the blend. Each such blend is off by at most 1/4096 of the difference of its two sides, the
+//     whole tree at most 3/4096: under one step of a 10-bit output.
+// Same threads as 6108B: 8 x 8 groups, one pixel each, XeFG's dispatch. Bindings: root parameters (D3D12OnVk), see
+// NetworkPort's ComposeSignature.
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_integer_dot_product : require
+#extension GL_EXT_spirv_intrinsics : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// XeFG's 18 root constants, then the port's: skip (1) or not
+layout(push_constant) uniform Constants { uint C[18]; uint skip; };
+// The 1x1 convs' weights: dword j of subpixel p's output m at (p + 4 m) * 4 + j; scales then biases at p + 4 m
+layout(set = 0, binding = 1) readonly buffer WeightBuffer { uint Wt[80]; };
+layout(set = 0, binding = 2) readonly buffer ParamBuffer { float Param[40]; };
+layout(set = 0, binding = 3) uniform utexture2D UNet; // XeFG's t0 .. t12, u0
+layout(set = 0, binding = 4) uniform texture2D T1;
+layout(set = 0, binding = 5) uniform texture2D T2;
+layout(set = 0, binding = 6) uniform texture2D T3;
+layout(set = 0, binding = 7) uniform texture2D T4;
+layout(set = 0, binding = 8) uniform texture2D T8;
+layout(set = 0, binding = 9) uniform texture2D T9;
+layout(set = 0, binding = 10) uniform texture2D T10;
+layout(set = 0, binding = 11) uniform texture2D T11;
+layout(set = 0, binding = 12) uniform texture2D T12;
+layout(set = 0, binding = 13) uniform writeonly image2D Out;
+
+spirv_instruction(set = "GLSL.std.450", id = 81) float NClamp(float, float, float);
+
+shared uint Weights[80];
+shared float Params[40];
+
+const float Eps = 1.0 / 4096.0;
+
+// The 1x1 conv of subpixel p's output m on the texel's 16 bytes, its sigmoid
+float Weight(uvec4 t, uint p, uint m)
+{
+	const uint w = (p + 4 * m) * 4;
+	const int s = dotPacked4x8EXT(int(t.x), int(Weights[w])) + dotPacked4x8EXT(int(t.y), int(Weights[w + 1])) +
+		dotPacked4x8EXT(int(t.z), int(Weights[w + 2])) + dotPacked4x8EXT(int(t.w), int(Weights[w + 3]));
+	return 1.0 / (exp2((Params[20 + p + 4 * m] + (Params[p + 4 * m] * float(s))) * -1.44269502162933349609375) + 1.0);
+}
+
+void main()
+{
+	const uint l = gl_LocalInvocationIndex;
+	Weights[l] = Wt[l];
+	if (l < 16)
+		Weights[64 + l] = Wt[64 + l];
+	if (l < 40)
+		Params[l] = Param[l];
+	barrier();
+
+	const uvec2 id = gl_GlobalInvocationID.xy;
+	if (id.x >= C[12] || id.y >= C[13])
+		return;
+	const ivec2 at = ivec2(id);
+	const uvec4 t = texelFetch(UNet, ivec2(id >> 1), 0);
+	const uint p = ((id.y << 1) & 2u) | (id.x & 1u);
+	const float w0 = Weight(t, p, 0), w1 = Weight(t, p, 1), w2 = Weight(t, p, 2), w3 = Weight(t, p, 3),
+		w4 = Weight(t, p, 4);
+
+	// Which side of each blend counts: (a - b) * w + b, a below eps is b's, above 1 - eps a's
+	const bool all = skip == 0;
+	const bool useD = all || w4 >= Eps, useC = all || w4 < 1.0 - Eps;
+	const bool useA = useD && (all || w1 >= Eps), useB = useD && (all || w1 < 1.0 - Eps);
+
+	vec3 d = vec3(0.0), c = vec3(0.0);
+	if (useD)
+	{
+		vec3 a = vec3(0.0), b = vec3(0.0);
+		if (useA)
+		{
+			const bool use3 = all || w0 >= Eps, use4 = all || w0 < 1.0 - Eps;
+			const vec3 x3 = use3 ? texelFetch(T3, at, 0).xyz : vec3(0.0);
+			const vec3 x4 = use4 ? texelFetch(T4, at, 0).xyz : vec3(0.0);
+			a = use3 && use4 ? ((x3 - x4) * w0) + x4 : use3 ? x3 : x4;
+		}
+		if (useB)
+		{
+			const bool use1 = all || w2 >= Eps, use2 = all || w2 < 1.0 - Eps;
+			const vec3 x1 = use1 ? texelFetch(T1, at, 0).xyz : vec3(0.0);
+			const vec3 x2 = use2 ? texelFetch(T2, at, 0).xyz : vec3(0.0);
+			b = use1 && use2 ? ((x1 - x2) * w2) + x2 : use1 ? x1 : x2;
+		}
+		d = useA && useB ? ((a - b) * w1) + b : useA ? a : b;
+	}
+	if (useC)
+	{
+		const ivec2 at11 = ivec2(C[6] + id.x, C[7] + id.y);
+		const bool use11 = all || w3 >= Eps, use12 = all || w3 < 1.0 - Eps;
+		const vec3 x11 = use11 ? texelFetch(T11, at11, 0).xyz : vec3(0.0);
+		const vec3 x12 = use12 ? texelFetch(T12, at11, 0).xyz : vec3(0.0);
+		c = use11 && use12 ? ((x11 - x12) * w3) + x12 : use11 ? x11 : x12;
+	}
+	vec3 o = useC && useD ? ((d - c) * w4) + c : useD ? d : c;
+
+	// UI modes, as 6108B
+	const ivec2 at10 = ivec2(C[0] + id.x, C[1] + id.y), at9 = ivec2(C[2] + id.x, C[3] + id.y),
+		at8 = ivec2(C[4] + id.x, C[5] + id.y);
+	const uint mode = C[14];
+	if (mode == 2u)
+	{
+		const vec4 u = texelFetch(T10, at10, 0);
+		const float f = NClamp(texelFetch(T9, at9, 0).w * 10.0, 0.0, 1.0);
+		const float s = (f * f) * (3.0 - (f * 2.0));
+		o = vec3((s * (u.x - o.x)) + o.x, (s * (u.y - o.y)) + o.y, (s * (u.z - o.z)) + o.z);
+	}
+	else if (mode == 3u)
+	{
+		const vec4 u = texelFetch(T9, at9, 0);
+		const float k = 1.0 - u.w;
+		o = vec3((k * o.x) + u.x, (k * o.y) + u.y, (k * o.z) + u.z);
+	}
+	else if (mode == 4u)
+	{
+		const vec4 h = texelFetch(T8, at8, 0), u = texelFetch(T10, at10, 0);
+		const float dx = h.x - u.x, dy = h.y - u.y, dz = h.z - u.z;
+		const float f = NClamp(sqrt(((dx * dx) + (dy * dy)) + (dz * dz)) * 20.0, 0.0, 1.0);
+		const float k = 1.0 - ((f * f) * (3.0 - (f * 2.0)));
+		o = vec3((k * (o.x - h.x)) + u.x, (k * (o.y - h.y)) + u.y, (k * (o.z - h.z)) + u.z);
+	}
+	else if (mode == 5u)
+	{
+		const vec4 h = texelFetch(T8, at8, 0), u = texelFetch(T10, at10, 0), v = texelFetch(T9, at9, 0);
+		const float k = 1.0 - v.w;
+		const vec3 e = vec3((k * h.x) + v.x, (k * h.y) + v.y, (k * h.z) + v.z);
+		const float dx = e.x - u.x, dy = e.y - u.y, dz = e.z - u.z;
+		const float f = NClamp(sqrt(((dx * dx) + (dy * dy)) + (dz * dz)) * 20.0, 0.0, 1.0);
+		const float g = 1.0 - ((f * f) * (3.0 - (f * 2.0)));
+		o = vec3((u.x - (g * e.x)) + (g * ((k * o.x) + v.x)), (u.y - (g * e.y)) + (g * ((k * o.y) + v.y)),
+			(u.z - (g * e.z)) + (g * ((k * o.z) + v.z)));
+	}
+
+	// XeFG's debug squares
+	if (C[15] != 0u)
+	{
+		const uint hx = id.x >> 1, hy = id.y >> 1;
+		const uint wide = (C[10] + 7u) & ~7u, shift = C[16] << 4;
+		const bool right = hx + 32u >= wide, bottom = hy + 32u >= ((C[11] + 1u) & ~1u);
+		const bool mark = ((hx + 32u + shift >= wide) && (hx + 24u + shift < wide)) ||
+			((hx >= shift + 24u) && (hx < shift + 32u)) || (right && bottom) || ((id.y | id.x) < 64u) ||
+			((id.y < 64u) && right) || ((id.x < 64u) && bottom);
+		if (mark)
+			o = vec3(1.0, 0.0, 1.0);
+	}
+	imageStore(Out, ivec2(C[8] + id.x, C[9] + id.y), vec4(o, 1.0));
+}

@@ -58,6 +58,9 @@ namespace
 				const std::string_view value = setting;
 				Plugin::options.unetScale = value == "75" || value == "3/4" ? 1 : value == "50" || value == "1/2" ? 2 : 0;
 			}
+			// 0 off, 1 every source read, 2 (or anything else) skip
+			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_OWN_COMPOSE", setting, sizeof(setting)))
+				Plugin::options.ownCompose = setting[0] == '0' ? 0 : setting[0] == '1' ? 1 : 2;
 			return true;
 		}();
 
@@ -329,6 +332,7 @@ namespace
 			setInt("RefineReuse", Plugin::options.refineReuse, 1);
 			setInt("UNetScale", Plugin::options.unetScale, 0);
 			setInt("DirectOutput", Plugin::options.directOutput, 0);
+			setInt("OwnCompose", Plugin::options.ownCompose, 0);
 			Plugin::options.reuseMotion = 0.004f;
 			api->SetFloat(self, "ReuseMotion", 0.004f);
 		}
@@ -403,6 +407,17 @@ namespace
 						 "1/2 of its size per axis: its input is shrunk and its output stretched back. Faster, slightly\n"
 						 "softer blending at the edges of moving things: compare with Full. Int8 dot products path only\n"
 						 "(RDNA2/3 on vkd3d-proton), elsewhere it stays at full.");
+
+		// On: mode 2 (skip), off: 0. Mode 1 (every source read) is left to the variable and the ini
+		bool own = Plugin::options.ownCompose != 0;
+		if (api->Checkbox("Own composition", &own))
+		{
+			Plugin::options.ownCompose = own ? 2 : 0;
+			api->SetInt(self, "OwnCompose", Plugin::options.ownCompose);
+		}
+		api->ItemTooltip("XeFG's last pass (the blend of its warped frames) on Delta FG's own kernel: the same math with\n"
+						 "faster dot products, and the sources whose blend weight is under 1/4096 aren't read (under one\n"
+						 "step of the output). Off (the default) runs XeFG's. Int8 dot products path only.");
 	}
 
 	void DrawTab(void*)
@@ -440,6 +455,7 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 		0.05f);
 	Plugin::options.directOutput = std::clamp(api->GetInt(self, "DirectOutput", Plugin::options.directOutput), 0, 2);
 	Plugin::options.unetScale = std::clamp(api->GetInt(self, "UNetScale", Plugin::options.unetScale), 0, 2);
+	Plugin::options.ownCompose = std::clamp(api->GetInt(self, "OwnCompose", Plugin::options.ownCompose), 0, 2);
 	// Wmma=false is the older AMD WMMA checkbox, off
 	const auto waveMatrices = api->GetInt(self, "WaveMatrices", api->GetBool(self, "Wmma", true)
 		? (int32_t)Plugin::WaveMatrices::Auto : (int32_t)Plugin::WaveMatrices::Off);

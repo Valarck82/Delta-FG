@@ -6,7 +6,7 @@ Cambios sobre dlssg-to-xefg (FakeMichau, GPLv3), commit `cd12f3a`: `xefg/src` ti
 
 Pestaña **dlssg-to-xefg**, sección **Speed-ups** (debajo del título, el aviso amarillo "Possible image quality loss, use at your own risk"). Todo se puede cambiar con el juego en marcha y se guarda en el OptiScaler.ini **de cada juego** (salvo el perfil y el volcado de shaders): en un juego nuevo todo empieza apagado hasta que lo actives en su menú.
 
-Por defecto **todo lo nuestro va apagado** y el plugin funciona exactamente como el dlssg-to-xefg original de Michau (también Direct output). El botón **Apply recommended** pone el ajuste recomendado, un buen equilibrio entre rendimiento y calidad: los tres reusos a 1 de cada 3, la U-Net a 3/4 y Direct output (en el menú salen marcados con "(recommended)"). **Defaults (original)** lo apaga todo. Para comparar, usa la línea "GPU time" de la sección Status de la misma pestaña (se mide mientras el menú está abierto).
+Por defecto **todo lo nuestro va apagado** y el plugin funciona exactamente como el dlssg-to-xefg original de Michau (también Direct output). El botón **Apply recommended** pone el ajuste recomendado, un buen equilibrio entre rendimiento y calidad: los tres reusos a 1 de cada 3, la U-Net a 3/4 y Direct output (en el menú salen marcados con "(recommended)"). **Defaults (original)** lo apaga todo (también Own composition). Para comparar, usa la línea "GPU time" de la sección Status de la misma pestaña (se mide mientras el menú está abierto).
 
 - **Reuse U-Net deep layers** (off, 2 a 6). Con *off* se calcula toda la red en cada imagen. Con N activo se calculan las capas 2 a 6 una vez cada N evaluaciones de cada posición. En las demás se usa la salida guardada de la capa 6 de esa misma posición y se recalculan 0, 1 y 7 a 11. En 3x y 4x cada imagen intermedia tiene su propio historial.
 - **Reuse coarse flow net** (off, 2 a 6): la red de flujo gruesa (1/64) entera 1 de cada N frames reales; su cabeza en todos.
@@ -16,6 +16,7 @@ Por defecto **todo lo nuestro va apagado** y el plugin funciona exactamente como
 - **Per-dispatch profile (log)**: escribe cada 10 s en `dlssg_to_xefg_intel_is_better.log` la media en µs de cada dispatch de XeFG y de las copias de la dll ("Profile (dll's evaluation)"). Cuesta ~40 µs por dispatch mientras está activo. No se guarda.
 - **Dump XeFG shaders**: guarda los shaders que XeFG crea a partir de ese momento en `xefg_shaders` junto al DLL. No se guarda.
 - **U-Net resolution** (build 16, *Full* por defecto): calcula la U-Net de mezcla de XeFG (lo que más cuesta de cada frame generado) a *3/4* o *1/2* de su tamaño por eje. Su entrada se reduce y su salida se vuelve a estirar al tamaño de XeFG antes de la composición. Más rápida, con la mezcla algo más suave en los bordes de lo que se mueve; compárala con *Full*. Con 1440p la red pasa de 1280x720 a 960x540 (3/4) o 640x360 (1/2). Solo en la ruta de productos punto int8 sobre Vulkan (RDNA2/3 con vkd3d-proton); en las demás se queda en *Full*. El log dice "fusion U-Net at 960x540 of XeFG's 1280x720" al cambiarla. Variable: `DLSSG_TO_XEFG_UNET_SCALE=75` (3/4) o `50` (1/2).
+- **Own composition** (build 18, apagada por defecto): el último pase de XeFG (6108B, la mezcla de sus frames deformados según la U-Net) con un kernel propio. Hace la misma cuenta con productos punto int8 más rápidos y no lee las fuentes cuyo peso en la mezcla es menor que 1/4096 (el error queda por debajo de un paso de la salida). En el perfil sale como "port composition (own)" en lugar de "XeFG Compose (6108B)". Solo en la ruta de productos punto int8 sobre Vulkan. Variable: `DLSSG_TO_XEFG_OWN_COMPOSE` (0 apagada, 1 leyendo todas las fuentes, 2 la de la casilla). No está en "Apply recommended" hasta probarla.
 
 Protecciones del reuse, siempre activas: todo se recalcula entero tras un reset del juego, un corte de cámara, un par que no se pudo interpolar, apagar y encender el FG, un contexto nuevo de XeFG, un cambio de multiplicador o de cualquiera de estas opciones. Tampoco se reutiliza entre frames con distinto tiempo de interpolación (tiempo elegido por el juego, o 3x/4x con "Share flow nets" desactivado).
 
@@ -23,7 +24,7 @@ El reuse solo actúa con el "Network port" activo (productos punto INT8 en RDNA2
 
 ## Variables de entorno
 
-Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de lanzamiento de Steam, antes de `%command%`): `DLSSG_TO_XEFG_DEEP_REUSE`, `DLSSG_TO_XEFG_COARSE_REUSE`, `DLSSG_TO_XEFG_REFINE_REUSE`, `DLSSG_TO_XEFG_REUSE_MOTION`, `DLSSG_TO_XEFG_DIRECT_OUTPUT` (0, 1, 2), `DLSSG_TO_XEFG_PROFILE=1`, `DLSSG_TO_XEFG_DUMP=1`, `DLSSG_TO_XEFG_UNET_SCALE` (75 o 50).
+Dan el valor inicial cuando OptiScaler.ini no tiene uno guardado (opciones de lanzamiento de Steam, antes de `%command%`): `DLSSG_TO_XEFG_DEEP_REUSE`, `DLSSG_TO_XEFG_COARSE_REUSE`, `DLSSG_TO_XEFG_REFINE_REUSE`, `DLSSG_TO_XEFG_REUSE_MOTION`, `DLSSG_TO_XEFG_DIRECT_OUTPUT` (0, 1, 2), `DLSSG_TO_XEFG_PROFILE=1`, `DLSSG_TO_XEFG_DUMP=1`, `DLSSG_TO_XEFG_UNET_SCALE` (75 o 50), `DLSSG_TO_XEFG_OWN_COMPOSE` (0, 1, 2).
 
 ## Quitado
 

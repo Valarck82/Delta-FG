@@ -72,6 +72,9 @@ namespace Plugin
 		// Delta FG: the fusion U-Net runs at 0 full, 1 three quarters or 2 half of XeFG's input size per axis, its
 		// input resampled and its output interpolated back (NetworkPort's RecordUNet). Int8 dot products on Vulkan only
 		std::atomic<int32_t> unetScale = 0;
+		// Delta FG: XeFG's final composition (6108B) on the own kernel (NetworkPort's Compose): 0 off (XeFG's), 1 every
+		// source read (same image), 2 sources whose blend weight is under 1/4096 unread. Int8 dot products on Vulkan only
+		std::atomic<int32_t> ownCompose = 0;
 	};
 
 	inline Options options;
