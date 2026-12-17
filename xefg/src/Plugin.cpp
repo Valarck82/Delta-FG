@@ -291,13 +291,7 @@ namespace
 			: "The UI is interpolated together with the scene.\n"
 			  "The game gives no HUDless image to take it from instead.");
 		api->Disabled(false);
-
-		bool debugLines = Plugin::options.debugLines;
-
-		if (api->Checkbox("Debug lines", &debugLines))
-			Plugin::options.debugLines = debugLines;
-
-		api->ItemTooltip("XeFG draws debug lines into the frames it generated. Not saved.");
+		// Delta FG: "Debug lines" moved to the Debug section (DrawDebug)
 	}
 
 	// The Delta FG patch's speed-ups, all of them changeable while the game runs
@@ -410,34 +404,30 @@ namespace
 		api->ItemTooltip("XeFG's last pass (the blend of its warped frames) on Delta FG's own kernel: the same math with\n"
 						 "faster dot products, and the sources whose blend weight is under 1/4096 aren't read (under one\n"
 						 "step of the output). Off (the default) runs XeFG's. Int8 dot products path only.");
+	}
 
-		// Diagnostics, hidden unless asked for (the person, 17 dic: only what gains speed in plain sight). Not saved;
-		// on from the start when a variable turned one of them on
-		static bool debugMode = Plugin::options.profile || Plugin::options.dumpShaders;
-		api->Separator();
-		// Hiding them turns them off: the profile costs ~40 us per dispatch and nothing would show it's on
-		if (api->Checkbox("Debug mode", &debugMode) && !debugMode)
-		{
-			Plugin::options.profile = false;
-			Plugin::options.dumpShaders = false;
-		}
-		api->ItemTooltip("Shows diagnostic tools (per-dispatch profile, shader dump). They don't make anything faster.\n"
-						 "Turning it off turns them off. Not saved.");
-		if (debugMode)
-		{
-			bool profile = Plugin::options.profile;
-			if (api->Checkbox("Per-dispatch profile (log)", &profile))
-				Plugin::options.profile = profile;
-			api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
-							 "dispatch while on, so the times above go up. Not saved.");
+	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
+	// speed among the speed-ups), "Debug lines" of the original's Settings with them. None of them is saved
+	void DrawDebug()
+	{
+		api->Section("Debug");
 
-			api->SameLine();
-			bool dump = Plugin::options.dumpShaders;
-			if (api->Checkbox("Dump XeFG shaders", &dump))
-				Plugin::options.dumpShaders = dump;
-			api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
-							 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
-		}
+		bool debugLines = Plugin::options.debugLines;
+		if (api->Checkbox("Debug lines", &debugLines))
+			Plugin::options.debugLines = debugLines;
+		api->ItemTooltip("XeFG draws debug lines into the frames it generated. Not saved.");
+
+		bool profile = Plugin::options.profile;
+		if (api->Checkbox("Per-dispatch profile (log)", &profile))
+			Plugin::options.profile = profile;
+		api->ItemTooltip("Writes the GPU time of every XeFG dispatch to the log every 10 s. Costs ~40 us per\n"
+						 "dispatch while on, so the times above go up. Not saved.");
+
+		bool dump = Plugin::options.dumpShaders;
+		if (api->Checkbox("Dump XeFG shaders", &dump))
+			Plugin::options.dumpShaders = dump;
+		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
+						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
 	}
 
 	void DrawTab(void*)
@@ -445,6 +435,7 @@ namespace
 		DrawStatus();
 		DrawSettings();
 		DrawSpeedups();
+		DrawDebug();
 	}
 } // namespace
 
