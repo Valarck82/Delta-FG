@@ -350,11 +350,12 @@ namespace
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
 			setSideHalf(true);
-			setOverlap(2);
+			// Build 44 (the person, 18 dic): after the 1st generated frame, too much stuttering after the capture
+			setOverlap(1);
 		}
 		api->ItemTooltip("U-Net deep and refinement reuses 1 of every 2 (staggered), coarse off, U-Net Full with the\n"
 						 "side frames at 1/2, Direct output, Optimize MFG copies, reduced MVs and depth, Overlap after\n"
-						 "the capture, paced. Balances speed and image quality.");
+						 "the 1st generated frame, paced. Balances speed and image quality.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
 		// reuses of 1 of every 6 doubled characters in fast turns
