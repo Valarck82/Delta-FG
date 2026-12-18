@@ -298,8 +298,10 @@ namespace
 		// Defaults: every speed-up off, what the original dlssg-to-xefg does. Recommended: a balance of speed and image
 		// quality the person picked (17 dic): reuses 1 of every 3, and Direct output (same image). Build 33: the U-Net
 		// stays at full resolution there (the person, 17 dic: a reduced one makes UI text flicker without HUDless),
-		// 3/4 is left to the menu, and the reuses' full runs are staggered (Michau's suggestion)
-		static constexpr int32_t RecommendedReuse = 3, RecommendedScale = 0;
+		// 3/4 is left to the menu, and the reuses' full runs are staggered (Michau's suggestion). Build 40 (the person,
+		// 18 dic, NTE): U-Net deep and refinement 1 of every 2 (refinement at 3 made some artifacts), coarse off (it made
+		// the map feel choppy when moved), and the overlap after the capture (only with LatencyFleX 2)
+		static constexpr int32_t RecommendedDeep = 2, RecommendedCoarse = 1, RecommendedRefine = 2, RecommendedScale = 0;
 		const auto setStagger = [](bool enabled)
 			{
 				Plugin::options.reuseStagger = enabled;
@@ -322,7 +324,8 @@ namespace
 				Plugin::options.unetSideHalf = enabled;
 				api->SetBool(self, "UNetSideHalf", enabled);
 			};
-		// Builds 37 and 38: left out of the presets, only Defaults turns it off. Build 39: Maximum savings sets 2
+		// Builds 37 and 38: left out of the presets, only Defaults turns it off. Build 39: Maximum savings sets 2, build
+		// 40 Recommended too (the person, 18 dic)
 		const auto setOverlap = [](int32_t mode)
 			{
 				Plugin::options.overlap = mode;
@@ -331,9 +334,9 @@ namespace
 			};
 		if (api->Button("Apply recommended"))
 		{
-			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedReuse);
-			setInt("CoarseReuse", Plugin::options.coarseReuse, RecommendedReuse);
-			setInt("RefineReuse", Plugin::options.refineReuse, RecommendedReuse);
+			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedDeep);
+			setInt("CoarseReuse", Plugin::options.coarseReuse, RecommendedCoarse);
+			setInt("RefineReuse", Plugin::options.refineReuse, RecommendedRefine);
 			setInt("UNetScale", Plugin::options.unetScale, RecommendedScale);
 			setMfgCopies(true);
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
@@ -342,9 +345,11 @@ namespace
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
 			setSideHalf(true);
+			setOverlap(2);
 		}
-		api->ItemTooltip("Reuses 1 of every 3 (staggered), U-Net Full with the side frames at 1/2, Direct output,\n"
-						 "Optimize MFG copies, reduced MVs and depth. Balances speed and image quality.");
+		api->ItemTooltip("U-Net deep and refinement reuses 1 of every 2 (staggered), coarse off, U-Net Full with the\n"
+						 "side frames at 1/2, Direct output, Optimize MFG copies, reduced MVs and depth, Overlap after\n"
+						 "the capture (with LatencyFleX 2). Balances speed and image quality.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
 		// reuses of 1 of every 6 doubled characters in fast turns
@@ -386,10 +391,11 @@ namespace
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
-		const auto every = [](const char* label, const char* key, std::atomic<int32_t>& option, const char* tooltip)
+		const auto every = [](const char* label, const char* key, std::atomic<int32_t>& option, int32_t recommended,
+			const char* tooltip)
 			{
 				int32_t value = option;
-				if (api->SliderInt(label, &value, 1, 6, value <= 1 ? "off" : value == RecommendedReuse ?
+				if (api->SliderInt(label, &value, 1, 6, value <= 1 ? "off" : value == recommended ?
 					"1 of every %d (recommended)" : "1 of every %d"))
 				{
 					option = std::clamp(value, 1, 6);
@@ -398,12 +404,12 @@ namespace
 				api->ItemTooltip(tooltip);
 			};
 
-		every("Reuse U-Net deep layers", "DeepReuse", Plugin::options.deepReuse,
+		every("Reuse U-Net deep layers", "DeepReuse", Plugin::options.deepReuse, RecommendedDeep,
 			"Runs U-Net layers 2-6 once every N evaluations per frame position, the saved output in between.");
 
-		every("Reuse coarse flow net", "CoarseReuse", Plugin::options.coarseReuse,
+		every("Reuse coarse flow net", "CoarseReuse", Plugin::options.coarseReuse, RecommendedCoarse,
 			"The coarse flow net runs in full on 1 of every N real frames (its head every time).");
-		every("Reuse refinement flow net", "RefineReuse", Plugin::options.refineReuse,
+		every("Reuse refinement flow net", "RefineReuse", Plugin::options.refineReuse, RecommendedRefine,
 			"The refinement flow net's deep layers run on 1 of every N real frames. Watch fast moving edges.");
 
 		float motion = Plugin::options.reuseMotion;
