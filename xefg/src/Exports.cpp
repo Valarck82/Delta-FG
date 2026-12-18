@@ -11,10 +11,8 @@
 #include "shaders/ShaderPack.h"
 
 #include <dxgi.h>
-#include <tlhelp32.h>
 
 #include <atomic>
-#include <cctype>
 #include <map>
 #include <mutex>
 #include <set>
@@ -450,6 +448,18 @@ namespace QueueHooks
 	std::vector<Release> releases; // one for each B seen
 	uint32_t substituted = 0, releasedAt = ~0u, pairsUnmatched = 0;
 
+	// Build 40, the pacing (Plugin::Options::overlapPacing): the game's queue that waits for ours, and the value of A
+	// its next submission waits for on the CPU (that of the frame it just ended). Waits in ms, logged every 600 frames
+	ID3D12CommandQueue* paceQueue = nullptr;
+	ComPtr<ID3D12Fence> paceFence;
+	UINT64 paceValue = 0;
+	UINT64 releasedPair = 0; // the last pair that released the game's next frame (only those frames are paced)
+	struct PaceStats
+	{
+		uint32_t frames = 0, ahead = 0, timeouts = 0;
+		double total = 0.0, most = 0.0;
+	} paceStats;
+
 	// The fences' Signal, hooked in the class of each B
 	struct FenceClass
 	{
@@ -609,10 +619,73 @@ namespace QueueHooks
 			static_cast<const void*>(queue), static_cast<const void*>(b), static_cast<const void*>(a));
 	}
 
+	// Build 40: outside the lock, on the game's thread, before its first submission after a frame's end: waits until
+	// the GPU is done with that frame (A reached value), at most 100 ms. Then the game's next frame reaches the
+	// graphics queue as the GPU frees up, not frames ahead of OptiScaler's presents of the generated frames, which
+	// share that queue (RADV has one); XeFG runs meanwhile on its compute queue, the overlap is kept
+	void Pace(ID3D12Fence* fence, UINT64 value)
+	{
+		static thread_local HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		LARGE_INTEGER frequencyNow, begin, now;
+		QueryPerformanceFrequency(&frequencyNow);
+		QueryPerformanceCounter(&begin);
+		const auto elapsed = [&]()
+			{
+				QueryPerformanceCounter(&now);
+				return double(now.QuadPart - begin.QuadPart) * 1000.0 / double(frequencyNow.QuadPart);
+			};
+
+		const UINT64 completed = fence->GetCompletedValue();
+		bool timedOut = false;
+		// A wake from an earlier frame's late signal (the event resets by itself) only goes round once more
+		while (event && fence->GetCompletedValue() < value)
+		{
+			const double left = 100.0 - elapsed();
+			if (left <= 0.0 || FAILED(fence->SetEventOnCompletion(value, event)))
+			{
+				timedOut = left <= 0.0;
+				break;
+			}
+			WaitForSingleObject(event, DWORD(left) + 1);
+		}
+		const double waited = elapsed();
+
+		std::scoped_lock guard(lock);
+		auto& stats = paceStats;
+		stats.frames++;
+		stats.ahead += completed + 1 < value; // the frame before wasn't done either
+		stats.timeouts += timedOut;
+		stats.total += waited;
+		stats.most = std::max(stats.most, waited);
+		if (stats.frames >= 600)
+		{
+			Log::Info("Overlap pacing: over {} frames the game waited {:.2f} ms on average (at most {:.2f}) for the GPU "
+				"to finish its last frame, a whole frame ahead in {}{}", stats.frames, stats.total / stats.frames,
+				stats.most, stats.ahead, stats.timeouts ? std::format(", {} waits cut at 100 ms", stats.timeouts) : "");
+			stats = {};
+		}
+	}
+
 	void STDMETHODCALLTYPE HookExecute(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists)
 	{
 		if (inside)
 			return originalExecute(queue, count, lists);
+
+		// Build 40: the game's first submission after the end of its frame
+		{
+			ComPtr<ID3D12Fence> pace;
+			UINT64 paceTo = 0;
+			{
+				std::scoped_lock guard(lock);
+				if (queue == paceQueue && paceFence)
+				{
+					pace = std::move(paceFence);
+					paceTo = paceValue;
+				}
+			}
+			if (pace && Plugin::options.overlapPacing && Plugin::Overlap() > 0)
+				Pace(pace.Get(), paceTo);
+		}
 
 		ComPtr<ID3D12Fence> release, doneFence;
 		UINT64 value = 0, done = 0;
@@ -672,6 +745,7 @@ namespace QueueHooks
 					r->value = pairValue;
 					release = r->ours;
 					value = pairValue;
+					releasedPair = pairValue;
 					afterCapture = releasing == FrameGenerator::Release::AfterCapture;
 					// Again whenever it moves (the multiplier changed)
 					const uint32_t at = afterCapture ? 0 : releasingIndex;
@@ -756,6 +830,13 @@ namespace QueueHooks
 				if (auto release = Find(fence))
 				{
 					instead = release->ours;
+					// Build 40: the game's next submission waits for this frame on the CPU (HookExecute)
+					// Only while pairs release it (not at 2X after the 1st generated frame, nothing to overlap there).
+					// The last release may be a few frames back where the game runs ahead
+					paceQueue = queue;
+					paceFence = Plugin::options.overlapPacing && releasedPair && releasedPair + 4 >= value ? fenceA :
+						nullptr;
+					paceValue = value;
 					if (substituted++ == 0)
 						Log::Info("Overlap: the game's queue {} waits for the generated frame (or the capture) that "
 							"releases it instead of the pair's last", static_cast<const void*>(queue));
@@ -841,51 +922,6 @@ namespace QueueHooks
 		Log::Info("Queue hooks: hooked the command queues' ExecuteCommandLists, Signal and Wait");
 	}
 
-	// Build 39: whether LatencyFleX 2 is loaded, under a name with "latencyflex" or "lfx2" in it: its shim's
-	// latencyflex2_rust.dll, or a copy of it OptiScaler's integration loads, or LFX2=1. The module list is long, it is
-	// looked through at the first real frame and every 120 after. The first time, the log lists the low latency modules
-	// it finds (LatencyFleX, Reflex/nvapi, Anti-Lag, XeLL), to tell what a setup loads
-	void UpdateLatencyFlex()
-	{
-		static uint32_t frames = 0;
-		static int32_t logged = -1;
-		static bool listed = false;
-		if (frames++ % 120 != 0)
-			return;
-
-		std::string found;
-		std::string others;
-		if (HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0); snapshot != INVALID_HANDLE_VALUE)
-		{
-			MODULEENTRY32W entry{};
-			entry.dwSize = sizeof(entry);
-			for (BOOL ok = Module32FirstW(snapshot, &entry); ok; ok = Module32NextW(snapshot, &entry))
-			{
-				std::string name;
-				for (const wchar_t* c = entry.szModule; *c; c++)
-					name += char(*c < 128 ? std::tolower(int(*c)) : '?');
-				if (found.empty() && (name.find("latencyflex") != std::string::npos || name.find("lfx2") != std::string::npos))
-					found = name;
-				if (!listed && (name.find("latency") != std::string::npos || name.find("lfx") != std::string::npos ||
-					name.find("nvapi") != std::string::npos || name.find("antilag") != std::string::npos ||
-					name.find("xell") != std::string::npos))
-					others += (others.empty() ? "" : ", ") + name;
-			}
-			CloseHandle(snapshot);
-		}
-		if (!std::exchange(listed, true))
-			Log::Info("Low latency modules loaded: {}", others.empty() ? "none" : others);
-
-		// Proton-LFX2 (Michau's Proton) turns it on with LFX2=1, Wine passes the variable to the game
-		if (char value[8]{}; found.empty() && GetEnvironmentVariableA("LFX2", value, sizeof(value)) && value[0] == '1')
-			found = "LFX2=1";
-		const bool loaded = !found.empty();
-		if (std::exchange(logged, loaded ? 1 : 0) != (loaded ? 1 : 0))
-			Log::Info("LatencyFleX 2 {}", loaded ? std::format("is loaded ({}), the overlap can be used", found) :
-				"isn't loaded, the overlap stays off");
-		Plugin::latencyFlex2 = loaded;
-	}
-
 	// Each evaluation, before anything else: installs the hooks the first time the probe or the overlap wants them,
 	// starts a probe the button asked for at a pair's first frame and ends it after the frames asked for, and notes
 	// the list the evaluation records into
@@ -895,9 +931,6 @@ namespace QueueHooks
 		const uint32_t count = params.GetOr<uint32_t>("DLSSG.MultiFrameCount", 1);
 		if (index <= 1)
 		{
-			// Build 39: the overlap is off without LatencyFleX 2 (Plugin::Overlap)
-			UpdateLatencyFlex();
-
 			const int32_t asked = Plugin::options.queueProbe.exchange(0);
 			if (asked > 0 || Plugin::Overlap() > 0)
 				Install(device);

@@ -93,8 +93,13 @@ namespace Plugin
 		// queue beside XeFG on OptiScaler's compute queue (Exports.cpp's QueueHooks, FrameGenerator::Releases).
 		// 0 off, 1 once the pair's first generated frame is done (build 37, 3X and up), 2 once the capture of the real
 		// frame is done (build 38, 2X too). Ini key Overlap (build 37's OverlapNext=true reads as 1). Off by default,
-		// Apply maximum savings sets 2 (build 39)
+		// Apply maximum savings sets 2 (build 39), Apply recommended too (build 40)
 		std::atomic<int32_t> overlap = 0;
+		// Build 40: while overlapping, the game's first submission after its frame's end waits on the CPU until the
+		// GPU is done with that frame, so it can't queue frames ahead (what LatencyFleX does; without it the person
+		// saw frame times fluctuate with the GPU near its limit, 17 dic). Ini key OverlapPacing, on by default: it only
+		// acts with the overlap, which is off by default
+		std::atomic_bool overlapPacing = true;
 	};
 
 	inline Options options;
@@ -138,15 +143,11 @@ namespace Plugin
 
 	void Report(const Status& status);
 
-	// Build 39: LatencyFleX 2's module (latencyflex2_rust.dll) is loaded in the game, checked at each real frame
-	// (Exports.cpp's QueueHooks::OnEvaluate)
-	inline std::atomic_bool latencyFlex2 = false;
-
-	// The overlap in effect: off without LatencyFleX 2 (the person, 18 dic: with the GPU near 100 % the overlap makes
-	// frame times fluctuate, LatencyFleX 2 keeps it under; the option is greyed out then)
+	// The overlap in effect. Build 39 required LatencyFleX 2 here; build 40 drops that (OptiScaler's own LatencyFleX
+	// can't be seen from the dll, the person, 18 dic) and paces the game itself instead (Options::overlapPacing)
 	inline int32_t Overlap()
 	{
 		const int32_t mode = options.overlap;
-		return latencyFlex2 && mode > 0 ? (mode > 2 ? 2 : mode) : 0;
+		return mode > 0 ? (mode > 2 ? 2 : mode) : 0;
 	}
 } // namespace Plugin
