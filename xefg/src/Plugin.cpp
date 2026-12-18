@@ -44,8 +44,6 @@ namespace
 			every("DLSSG_TO_XEFG_DEEP_REUSE", Plugin::options.deepReuse);
 			every("DLSSG_TO_XEFG_COARSE_REUSE", Plugin::options.coarseReuse);
 			every("DLSSG_TO_XEFG_REFINE_REUSE", Plugin::options.refineReuse);
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_REUSE_MOTION", setting, sizeof(setting)))
-				Plugin::options.reuseMotion = std::clamp(float(atof(setting)), 0.0f, 0.05f);
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_DIRECT_OUTPUT", setting, sizeof(setting)))
 				Plugin::options.directOutput = setting[0] == '0' ? 0 : setting[0] == '1' ? 1 : 2;
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_PROFILE", setting, sizeof(setting)))
@@ -352,8 +350,7 @@ namespace
 						 "side frames at 1/2, Direct output, Optimize MFG copies, reduced MVs and depth, Overlap after\n"
 						 "the capture, paced. Balances speed and image quality.");
 		api->SameLine();
-		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
-		// reuses of 1 of every 6 doubled characters in fast turns
+		// The most saving of each option (the person, 17 dic)
 		if (api->Button("Apply maximum savings"))
 		{
 			setInt("DeepReuse", Plugin::options.deepReuse, 6);
@@ -362,8 +359,6 @@ namespace
 			setInt("UNetScale", Plugin::options.unetScale, 2);
 			setMfgCopies(true);
 			setInt("DirectOutput", Plugin::options.directOutput, 2);
-			Plugin::options.reuseMotion = 0.01f;
-			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
@@ -382,8 +377,6 @@ namespace
 			setInt("UNetScale", Plugin::options.unetScale, 0);
 			setMfgCopies(false);
 			setInt("DirectOutput", Plugin::options.directOutput, 0);
-			Plugin::options.reuseMotion = 0.01f;
-			api->SetFloat(self, "ReuseTurnStep", 0.01f);
 			Plugin::options.halfInputs = false;
 			api->SetBool(self, "HalfInputs", false);
 			setStagger(false);
@@ -413,17 +406,8 @@ namespace
 		every("Reuse refinement flow net", "RefineReuse", Plugin::options.refineReuse, RecommendedRefine,
 			"The refinement flow net's deep layers run on 1 of every N real frames. Watch fast moving edges.");
 
-		float motion = Plugin::options.reuseMotion;
-		// Gradual since build 22 (the person, 17 dic): its own ini key, ReuseTurnStep; ReuseMotion's saved values meant
-		// all or nothing
-		if (api->SliderFloat("Anti-ghosting on camera turns", &motion, 0.0f, 0.03f,
-			motion <= 0.0f ? "off" : "%.3f (lower = safer)"))
-		{
-			Plugin::options.reuseMotion = std::clamp(motion, 0.0f, 0.05f);
-			api->SetFloat(self, "ReuseTurnStep", Plugin::options.reuseMotion);
-		}
-		api->ItemTooltip("With Reuse on: each time the camera's turning changes by this much, reuse drops one step,\n"
-						 "and climbs back once the turn is steady. Lower = safer, higher = saves more. 0 = off.");
+		// Build 41 (the person, 18 dic): "Anti-ghosting on camera turns" (builds 22 to 40, ini ReuseTurnStep) is gone,
+		// no ghosting with it off either
 
 		// Build 33 (Michau's suggestion)
 		bool stagger = Plugin::options.reuseStagger;
@@ -554,8 +538,6 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	Plugin::options.deepReuse = std::clamp(api->GetInt(self, "DeepReuse", Plugin::options.deepReuse), 1, 6);
 	Plugin::options.coarseReuse = std::clamp(api->GetInt(self, "CoarseReuse", Plugin::options.coarseReuse), 1, 6);
 	Plugin::options.refineReuse = std::clamp(api->GetInt(self, "RefineReuse", Plugin::options.refineReuse), 1, 6);
-	Plugin::options.reuseMotion = std::clamp(api->GetFloat(self, "ReuseTurnStep", Plugin::options.reuseMotion), 0.0f,
-		0.05f);
 	Plugin::options.directOutput = std::clamp(api->GetInt(self, "DirectOutput", Plugin::options.directOutput), 0, 2);
 	Plugin::options.unetScale = std::clamp(api->GetInt(self, "UNetScale", Plugin::options.unetScale), 0, 2);
 	// Wmma=false is the older AMD WMMA checkbox, off

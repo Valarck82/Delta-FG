@@ -1345,29 +1345,6 @@ namespace
 	// every 2 to 6 and the others keep what it wrote last. The key is what has to stay the same for that output to be
 	// there and fit: sizes, and for a part XeFG's output descriptor (the U-Net's deep tensors are the port's own). A new key runs it in full again, so a resize, or XeFG writing
 	// a part's output to another texture each frame, never reads a stale or foreign buffer
-	// The camera's rotation per real frame (change of its forward and right axes), from NetworkPort::Camera. Valid once
-	// two frames with axes were seen
-	struct CameraMotion
-	{
-		float forward[3]{}, right[3]{};
-		float turn[6]{};
-		bool axes = false, valid = false;
-		uint64_t frame = 0;
-		// Delta FG: the last 3 turns and their average, what reuse compares (Reuse::TurnSteps)
-		float history[3][6]{};
-		uint32_t turns = 0;
-		float smooth[6]{};
-	} cameraMotion;
-	std::mutex cameraLock;
-
-	// How far the rotation per frame (averaged over 3 real frames) may move from the one of the last full run for each
-	// step reuse comes down (Reuse::TurnSteps): DLSSG_TO_XEFG_REUSE_MOTION, in units of the axes' change per frame
-	// (about radians, 0.01 is ~16 px a frame at 2560 wide and 90 degrees), 0.01 by default, 0 never
-	float ReuseMotionLimit()
-	{
-		return Plugin::options.reuseMotion;
-	}
-
 	// Delta FG (build 33): counts the pairs of real frames XeFG evaluated, one per Begin of a pair's first generated
 	// frame (every Begin at 2X). Staggered reuses (Plugin::Options::reuseStagger) place their full runs by it
 	std::atomic_uint64_t pairTick = 0;
@@ -1383,30 +1360,9 @@ namespace
 		uint32_t every = 1, calls = 0, changes = 0;
 		uint64_t key = 0, lastFull = 0;
 		bool full = false;
-		float turn[6]{};    // the camera's turn per frame at the last full run
-		uint32_t forced = 0, skipped = 0, evaluated = 0;
-
-		// Delta FG: how many steps the reuse comes down because the camera turns differently than at the last full run
-		// (the reused outputs would place things wrong): one per ReuseMotionLimit() of change, on the turn averaged
-		// over the last 3 real frames so that uneven mouse movement doesn't count. The person (17 dic): gradual, and
-		// only where the ghosting would be noticeable
-		uint32_t TurnSteps()
-		{
-			std::scoped_lock guard(cameraLock);
-			const float step = ReuseMotionLimit();
-			if (!cameraMotion.valid || step <= 0.0f)
-				return 0;
-			float d = 0.0f;
-			for (int i = 0; i < 6; i++)
-				d = (std::max)(d, std::abs(cameraMotion.smooth[i] - turn[i]));
-			return uint32_t((std::min)(d / step, 8.0f));
-		}
-
-		void FullRun()
-		{
-			std::scoped_lock guard(cameraLock);
-			std::copy(std::begin(cameraMotion.smooth), std::end(cameraMotion.smooth), turn);
-		}
+		// Build 41 (the person, 18 dic): no more full runs sooner for the camera's turns (Anti-ghosting on camera
+		// turns, builds 22 to 40): no ghosting without it either
+		uint32_t skipped = 0, evaluated = 0;
 
 		// Nothing kept may be reused: the next evaluation runs in full
 		void Reset() { full = false; }
@@ -1416,9 +1372,8 @@ namespace
 			const bool reused = DueInner(now);
 			if (every > 1 && ++evaluated == 1000)
 			{
-				Log::Info("Reuse: {}: {} of 1000 evaluations reused, {} run in full sooner for the camera's turns", name,
-					skipped, forced);
-				evaluated = skipped = forced = 0;
+				Log::Info("Reuse: {}: {} of 1000 evaluations reused", name, skipped);
+				evaluated = skipped = 0;
 			}
 			if (reused)
 				skipped++;
@@ -1453,7 +1408,6 @@ namespace
 				if (full && ++changes == 64)
 					Log::Info("Reuse: {} keeps changing its buffers, it runs every time", name);
 				full = true, key = now, calls = 0, lastFull = tick;
-				FullRun();
 				return false;
 			}
 			if (staggered)
@@ -1463,32 +1417,14 @@ namespace
 				const uint64_t since = tick - lastFull;
 				if (since == 0)
 					return true;
-				bool run = (tick + phase) % every == 0;
-				if (!run)
-				{
-					// Sooner for the camera's turns, as below
-					const uint32_t steps = since < every ? TurnSteps() : 0;
-					const uint32_t allowed = every > steps ? every - steps : 1;
-					run = since >= allowed;
-					if (run && steps)
-						forced++;
-				}
-				if (!run)
+				if ((tick + phase) % every != 0)
 					return true;
 				lastFull = tick;
-				FullRun();
 				return false;
 			}
-			// Every N evaluations a full run; sooner, down to every one, the more the camera's turn changed
-			const uint32_t steps = ++calls < every ? TurnSteps() : 0;
-			const uint32_t allowed = every > steps ? every - steps : 1;
-			if (calls >= allowed)
-			{
-				if (calls < every)
-					forced++;
+			// Every N evaluations a full run
+			if (++calls >= every)
 				calls = 0;
-				FullRun();
-			}
 			return calls != 0;
 		}
 	};
@@ -2875,37 +2811,4 @@ void NetworkPort::End()
 	}
 	Profile::End();
 	recording = nullptr;
-}
-
-void NetworkPort::Camera(const float forward[3], const float right[3])
-{
-	std::scoped_lock guard(cameraLock);
-	auto& c = cameraMotion;
-	const bool axes = forward[0] != 0.0f || forward[1] != 0.0f || forward[2] != 0.0f;
-	if (axes && c.axes)
-	{
-		for (int i = 0; i < 3; i++)
-		{
-			c.turn[i] = forward[i] - c.forward[i];
-			c.turn[3 + i] = right[i] - c.right[i];
-		}
-		// Delta FG: the average of the last 3 turns, of as many as there are since the axes came
-		std::copy(c.turn, c.turn + 6, c.history[c.turns++ % 3]);
-		const uint32_t n = (std::min)(c.turns, 3u);
-		for (int i = 0; i < 6; i++)
-		{
-			float sum = 0.0f;
-			for (uint32_t k = 0; k < n; k++)
-				sum += c.history[k][i];
-			c.smooth[i] = sum / float(n);
-		}
-		if (!c.valid)
-			Log::Info("Reuse: the game gives the camera's axes, reuse follows its turns");
-		c.valid = true;
-	}
-	else
-		c.valid = false, c.turns = 0;
-	c.axes = axes;
-	std::copy(forward, forward + 3, c.forward);
-	std::copy(right, right + 3, c.right);
 }
