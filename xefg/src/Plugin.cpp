@@ -69,9 +69,6 @@ namespace
 				Plugin::options.overlap = setting[0] == '1' ? 1 : 0;
 			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_OVERLAP", setting, sizeof(setting)))
 				Plugin::options.overlap = std::clamp(atoi(setting), 0, 2);
-			// Build 40: 0 or 1
-			if (GetEnvironmentVariableA("DLSSG_TO_XEFG_OVERLAP_PACING", setting, sizeof(setting)))
-				Plugin::options.overlapPacing = setting[0] == '1';
 			return true;
 		}();
 
@@ -335,11 +332,7 @@ namespace
 				api->SetInt(self, "Overlap", mode);
 				api->SetBool(self, "OverlapNext", false); // build 37's key, now read only where Overlap isn't saved
 			};
-		const auto setPacing = [](bool enabled)
-			{
-				Plugin::options.overlapPacing = enabled;
-				api->SetBool(self, "OverlapPacing", enabled);
-			};
+
 		if (api->Button("Apply recommended"))
 		{
 			setInt("DeepReuse", Plugin::options.deepReuse, RecommendedDeep);
@@ -354,7 +347,6 @@ namespace
 			setStagger(true);
 			setSideHalf(true);
 			setOverlap(2);
-			setPacing(true);
 		}
 		api->ItemTooltip("U-Net deep and refinement reuses 1 of every 2 (staggered), coarse off, U-Net Full with the\n"
 						 "side frames at 1/2, Direct output, Optimize MFG copies, reduced MVs and depth, Overlap after\n"
@@ -375,9 +367,8 @@ namespace
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
-			// Build 39 (the person, 18 dic): the overlap after the capture. Build 40: paced
+			// Build 39 (the person, 18 dic): the overlap after the capture
 			setOverlap(2);
-			setPacing(true);
 		}
 		api->ItemTooltip("Reuses 1 of every 6 (staggered), U-Net 1/2, Direct output, Optimize MFG copies, reduced MVs\n"
 						 "and depth, Overlap after the capture, paced. The most speed, and the most risk\n"
@@ -398,7 +389,6 @@ namespace
 			setStagger(false);
 			setSideHalf(false);
 			setOverlap(0);
-			setPacing(true);
 		}
 		api->ItemTooltip("Everything as the original dlssg-to-xefg: every speed-up off.");
 
@@ -489,7 +479,8 @@ namespace
 			setMfgCopies(mfgCopies);
 		api->ItemTooltip("3X and up: fewer copies for the capture and the later generated frames. Same image.");
 
-		// Build 40 (the person, 18 dic): no longer greyed out without LatencyFleX 2, paced instead
+		// Build 40 (the person, 18 dic): no longer greyed out without LatencyFleX 2, paced instead. Build 41: the pacing
+		// always comes with it, no checkbox (the person: "que la casilla no haga falta")
 		const char* const overlapItems[] = { "Off", "After the 1st generated frame (3X+)", "After the capture (2X too)" };
 		int32_t overlap = std::clamp(Plugin::options.overlap.load(), 0, 2);
 		const bool overlapDisabled[] = { false, false, false };
@@ -497,14 +488,8 @@ namespace
 			setOverlap(overlap);
 		api->ItemTooltip("The game starts its next frame before XeFG is done, both run at once. Same image.\n"
 						 "After the capture overlaps the most and works at 2X too. From 5X on both overlap only\n"
-						 "the last 3 generated frames (more lost fps in tests). Measure with the fps (MangoHud).");
-		bool pacing = Plugin::options.overlapPacing;
-		api->Disabled(overlap == 0);
-		if (api->Checkbox("Pace the game while overlapping", &pacing))
-			setPacing(pacing);
-		api->ItemTooltip("The game can't send a frame while the GPU still has the one before the last, so it can't\n"
-						 "queue frames ahead. With LatencyFleX it never waits. Steadier frame times without it.");
-		api->Disabled(false);
+						 "the last 3 generated frames (more lost fps in tests). The game can't queue more than one\n"
+						 "frame ahead meanwhile (never waits with LatencyFleX). Measure with the fps (MangoHud).");
 	}
 
 	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
@@ -586,7 +571,6 @@ extern "C" __declspec(dllexport) bool OptiPluginInit(const OptiPluginApi* optiAp
 	if (api->GetBool(self, "OverlapNext", false))
 		Plugin::options.overlap = 1;
 	Plugin::options.overlap = std::clamp(api->GetInt(self, "Overlap", Plugin::options.overlap), 0, 2);
-	Plugin::options.overlapPacing = api->GetBool(self, "OverlapPacing", Plugin::options.overlapPacing);
 
 	return api->RegisterTab(self, "dlssg-to-xefg", "XeFG replacing DLSS Frame Generation", DrawTab, nullptr);
 }

@@ -448,7 +448,8 @@ namespace QueueHooks
 	std::vector<Release> releases; // one for each B seen
 	uint32_t substituted = 0, releasedAt = ~0u, pairsUnmatched = 0;
 
-	// Build 40, the pacing (Plugin::Options::overlapPacing): the game's queue that waits for ours, and the value of A
+	// Build 40, the pacing (always with the overlap since build 41, no option): the game's queue that waits for ours,
+	// and the value of A
 	// its next submission waits for on the CPU. Build 41: that of the frame before the one it just ended (build 40
 	// waited for the one it ended: ~21 ms each frame with LatencyFleX 2 and ~10 ms more latency, the person 18 dic).
 	// Waits in ms, logged every 600 frames
@@ -624,7 +625,10 @@ namespace QueueHooks
 	// Build 40: outside the lock, on the game's thread, before its first submission after a frame's end: waits until
 	// A reached value, at most 100 ms. Build 41: value is the frame before, so the game can't have more than the frame
 	// it ended queued on the graphics queue ahead of OptiScaler's presents of the generated frames, which share that
-	// queue (RADV has one). Where the game doesn't run ahead (LatencyFleX) it never waits
+	// queue (RADV has one). Where the game doesn't run ahead it never waits: OptiScaler's LatencyFleX 2 (its
+	// low_latency/lfx2) times the game's direct queues with timestamp lists around their submissions and sleeps at the
+	// game's Reflex sleep, before the frame starts, so that its GPU work begins as the GPU frees up (the person's build
+	// 40 log with it: never a whole frame ahead). So the pacing needs no option (the person, 18 dic)
 	void Pace(ID3D12Fence* fence, UINT64 value)
 	{
 		static thread_local HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -685,7 +689,7 @@ namespace QueueHooks
 					paceTo = paceValue;
 				}
 			}
-			if (pace && Plugin::options.overlapPacing && Plugin::Overlap() > 0)
+			if (pace && Plugin::Overlap() > 0)
 				Pace(pace.Get(), paceTo);
 		}
 
@@ -836,8 +840,7 @@ namespace QueueHooks
 					// Only while pairs release it (not at 2X after the 1st generated frame, nothing to overlap there).
 					// The last release may be a few frames back where the game runs ahead
 					paceQueue = queue;
-					paceFence = Plugin::options.overlapPacing && releasedPair && releasedPair + 4 >= value && value > 1 ?
-						fenceA : nullptr;
+					paceFence = releasedPair && releasedPair + 4 >= value && value > 1 ? fenceA : nullptr;
 					paceValue = value - 1;
 					if (substituted++ == 0)
 						Log::Info("Overlap: the game's queue {} waits for the generated frame (or the capture) that "

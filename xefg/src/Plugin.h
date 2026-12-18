@@ -95,11 +95,7 @@ namespace Plugin
 		// frame is done (build 38, 2X too). Ini key Overlap (build 37's OverlapNext=true reads as 1). Off by default,
 		// Apply maximum savings sets 2 (build 39), Apply recommended too (build 40)
 		std::atomic<int32_t> overlap = 0;
-		// Build 40: while overlapping, the game's first submission after its frame's end waits on the CPU until the
-		// GPU is done with the frame before (build 41; build 40 waited for that frame itself, which added latency), so
-		// it can't queue frames ahead (without LatencyFleX the person saw frame times fluctuate, 17 dic). Ini key OverlapPacing, on by default: it only
-		// acts with the overlap, which is off by default
-		std::atomic_bool overlapPacing = true;
+
 	};
 
 	inline Options options;
@@ -144,7 +140,8 @@ namespace Plugin
 	void Report(const Status& status);
 
 	// The overlap in effect. Build 39 required LatencyFleX 2 here; build 40 drops that (OptiScaler's own LatencyFleX
-	// can't be seen from the dll, the person, 18 dic) and paces the game itself instead (Options::overlapPacing)
+	// can't be seen from the dll, the person, 18 dic) and paces the game itself instead (Exports.cpp's Pace, always
+	// with the overlap since build 41)
 	inline int32_t Overlap()
 	{
 		const int32_t mode = options.overlap;
