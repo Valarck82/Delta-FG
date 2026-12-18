@@ -536,6 +536,16 @@ namespace
 		api->ItemTooltip("Runs XeFG's warp pass (42068B) twice in every generated frame, the image doesn't change.\n"
 						 "Compare the GPU time above: Off, then alone (what the warp costs), then beside the U-Net\n"
 						 "(what it costs running at once with it). Overlap off while measuring. Not saved.");
+
+		// Build 46: the composition bottom up, to read from the Infinity Cache what was written last
+		const char* const bandItems[] = { "Off", "16 bands, top down", "16 bands, bottom up" };
+		int32_t bands = std::clamp(Plugin::options.composeBands.load(), 0, 2);
+		const bool bandDisabled[] = { false, false, false };
+		if (api->Combo("Measure: composition in bands", &bands, bandItems, 3, bandDisabled))
+			Plugin::options.composeBands = bands;
+		api->ItemTooltip("Runs XeFG's composition (6108B) in 16 horizontal bands, the image doesn't change. Bottom up\n"
+						 "reads first what the warp and the U-Net wrote last, which may still be in the GPU's\n"
+						 "Infinity Cache. Compare the GPU time: Off, top down, bottom up. Overlap off. Not saved.");
 	}
 
 	void DrawTab(void*)

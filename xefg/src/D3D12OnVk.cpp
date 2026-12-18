@@ -2,6 +2,7 @@
 #include "D3D12Vtables.h"
 #include "Log.h"
 #include "NetworkPort.h"
+#include "Plugin.h"
 
 #include <dxil_spirv_c.h>
 #include <wrl/client.h>
@@ -1891,6 +1892,8 @@ namespace
 		}
 	};
 
+	constexpr uint32_t ComposeBands = 16;
+
 	void CommandList::Dispatch(CommandList* self, UINT x, UINT y, UINT z)
 	{
 		DispatchAt(self, 0, 0, 0, x, y, z);
@@ -2032,7 +2035,22 @@ namespace
 				self->rootWords.data());
 		}
 
-		if (baseX || baseY || baseZ)
+		// Build 46 (Debug): the composition in horizontal bands, top down or bottom up. Bottom up reads first the rows
+		// of the warps and of the U-Net's output written last, the likeliest to be still in the Infinity Cache. The same
+		// groups, the same work, no barrier between bands
+		const int32_t bands = pso->finalComposition && pso->dispatchBase && !baseX && !baseY && !baseZ && z == 1 ?
+			Plugin::options.composeBands.load() : 0;
+		if (bands > 0 && y >= ComposeBands)
+		{
+			for (uint32_t i = 0; i < ComposeBands; i++)
+			{
+				const uint32_t band = bands == 2 ? ComposeBands - 1 - i : i;
+				const uint32_t from = y * band / ComposeBands, to = y * (band + 1) / ComposeBands;
+				if (to > from)
+					vk.vkCmdDispatchBase(cmd, 0, from, 0, x, to - from, 1);
+			}
+		}
+		else if (baseX || baseY || baseZ)
 			vk.vkCmdDispatchBase(cmd, baseX, baseY, baseZ, x, y, z);
 		else
 			vk.vkCmdDispatch(cmd, x, y, z);
@@ -2526,8 +2544,9 @@ namespace
 				own ? NetworkPort::SubgroupSize(desc->CS.pShaderBytecode) : 0 };
 
 			VkComputePipelineCreateInfo pipelineInfo{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-			// Build 45: XeFG's warp (42068B) can run in slices for the warp probe (NetworkPort, Debug)
-			if (!own && desc->CS.BytecodeLength == 42068 && vk.vkCmdDispatchBase)
+			// Build 45: XeFG's warp (42068B) can run in slices for the warp probe (NetworkPort, Debug). Build 46: the
+			// composition (6108B) in bands (Plugin::Options::composeBands, Debug)
+			if (!own && (desc->CS.BytecodeLength == 42068 || pso->finalComposition) && vk.vkCmdDispatchBase)
 			{
 				pipelineInfo.flags |= VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;
 				pso->dispatchBase = true;

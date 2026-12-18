@@ -101,6 +101,10 @@ namespace Plugin
 		// after XeFG's own, between barriers, 2 in 8 slices, each beside a U-Net dispatch. It writes the same bytes again,
 		// the image doesn't change
 		std::atomic<int32_t> warpProbe = 0;
+
+		// Build 46, Debug (not saved): XeFG's composition (6108B) in 16 horizontal bands, 1 top down, 2 bottom up (the
+		// rows written last first, from the Infinity Cache). The same work, the same image
+		std::atomic<int32_t> composeBands = 0;
 	};
 
 	inline Options options;
