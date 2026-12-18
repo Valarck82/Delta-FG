@@ -519,11 +519,12 @@ namespace
 		api->ItemTooltip("Saves the shaders XeFG creates from now on to xefg_shaders next to the dll\n"
 						 "(they're created when XeFG's context is, e.g. after changing Wave matrices). Not saved.");
 
-		// Build 36: the async compute probe (Exports.cpp's QueueHooks)
+		// Build 36: the async compute probe (Exports.cpp's QueueHooks). Build 43: 10 frames, and when the GPU finishes
 		if (api->Button("Log queues"))
-			Plugin::options.queueProbe = 3;
-		api->ItemTooltip("Writes to the log, for the next 3 real frames, which GPU queue runs XeFG and every queue's\n"
-						 "submissions around it. Changes nothing in the image or speed. Close the menu right after.");
+			Plugin::options.queueProbe = 10;
+		api->ItemTooltip("Writes to the log, for the next 10 real frames, which GPU queue runs XeFG, every queue's\n"
+						 "submissions around it and when the GPU finishes each. Changes nothing in the image.\n"
+						 "Close the menu right after.");
 	}
 
 	void DrawTab(void*)

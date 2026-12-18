@@ -17,6 +17,7 @@
 #include <mutex>
 #include <set>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #define NGX_EXPORT extern "C" __declspec(dllexport)
@@ -392,11 +393,26 @@ namespace QueueHooks
 	// The probe
 	std::atomic_bool active = false;
 	int32_t framesLeft = 0;
-	uint32_t lines = 0;
-	constexpr uint32_t MaxLines = 400;
+	std::atomic<uint32_t> lines = 0;
+	constexpr uint32_t MaxLines = 5000;
 	LARGE_INTEGER start{}, frequency{};
 	ComPtr<ID3D12DXVKInteropDevice> interop;
 	std::set<ID3D12CommandQueue*> described;
+
+	// Build 43: when the GPU finishes, while the probe is active, each submission (but the game's, too many) and each
+	// signal of every queue, and our release and capture. A fence of the dll's for each queue, signaled right after its
+	// submissions; a thread of the dll's polls them all and logs each as it completes
+	struct Pending
+	{
+		ComPtr<ID3D12Fence> fence;
+		UINT64 value = 0;
+		std::string what;
+		double at = 0.0; // when it was sent
+	};
+	std::vector<Pending> incoming; // under the lock, the watcher takes them
+	std::map<ID3D12CommandQueue*, std::pair<ComPtr<ID3D12Fence>, UINT64>> probeFences;
+	bool watching = false;                  // under the lock: the watcher runs
+	ID3D12CommandQueue* gameQueue = nullptr; // the queue that signals A and waits for B at each frame's end
 
 	// OptiScaler's command lists XeFG recorded into (and ReShade's proxies of them): the last evaluation in each, from
 	// where on it released the pair, and (build 38, under the list vkd3d-proton's queue gets) the dll's capture list
@@ -533,6 +549,78 @@ namespace QueueHooks
 			static_cast<const void*>(queue), what, static_cast<const void*>(fence), value);
 	}
 
+	// Build 43, the watcher's thread: polls the fences of what was sent and logs each as the GPU finishes it, until the
+	// probe ended and nothing is left (or 2 s after it was sent: nobody will signal it)
+	void WatchLoop()
+	{
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+		std::vector<Pending> pending;
+		for (uint32_t spins = 0;; spins++)
+		{
+			{
+				std::scoped_lock guard(lock);
+				for (auto& p : incoming)
+					pending.push_back(std::move(p));
+				incoming.clear();
+				if (!active && pending.empty())
+				{
+					watching = false;
+					return;
+				}
+			}
+			for (auto it = pending.begin(); it != pending.end();)
+			{
+				const double now = Ms();
+				const bool done = it->fence->GetCompletedValue() >= it->value;
+				if (!done && now - it->at < 2000.0)
+				{
+					++it;
+					continue;
+				}
+				if (lines++ < MaxLines)
+					Log::Info("Queue probe: {:.3f} ms, GPU {} {} (sent at {:.3f})", now, done ? "finished" :
+						"never finished", it->what, it->at);
+				it = pending.erase(it);
+			}
+			// About every 20 us, without holding a core the whole time
+			if (spins % 8 == 7)
+				SwitchToThread();
+			else
+				for (int i = 0; i < 64; i++)
+					YieldProcessor();
+		}
+	}
+
+	// Under the lock, while the probe is active: logs when the GPU reaches value of fence
+	void Watch(ID3D12Fence* fence, UINT64 value, std::string what)
+	{
+		if (!active || !fence)
+			return;
+		incoming.push_back({ fence, value, std::move(what), Ms() });
+		if (!std::exchange(watching, true))
+			std::thread(WatchLoop).detach();
+	}
+
+	// Under the lock, while the probe is active, right after a queue's submission: signals the queue's probe fence and
+	// watches it
+	void Track(ID3D12CommandQueue* queue, std::string what)
+	{
+		if (!active)
+			return;
+		auto& [fence, value] = probeFences[queue];
+		if (!fence)
+		{
+			ComPtr<ID3D12Device> device;
+			if (FAILED(queue->GetDevice(IID_PPV_ARGS(&device))) ||
+				FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+				return;
+		}
+		inside = true;
+		originalSignal(queue, fence.Get(), ++value);
+		inside = false;
+		Watch(fence.Get(), value, std::move(what));
+	}
+
 	// Under the lock
 	Release* Find(ID3D12Fence* fence)
 	{
@@ -663,6 +751,9 @@ namespace QueueHooks
 		stats.timeouts += timedOut;
 		stats.total += waited;
 		stats.most = std::max(stats.most, waited);
+		if (active && lines++ < MaxLines)
+			Log::Info("Queue probe: {:.3f} ms, the game's queue waited {:.3f} ms on the CPU for fence {} at {}", Ms(),
+				waited, static_cast<const void*>(fence), value);
 		if (stats.frames >= 600)
 		{
 			Log::Info("Overlap pacing: over {} frames the game was a whole frame ahead of the GPU in {}, it waited {:.2f} "
@@ -699,6 +790,7 @@ namespace QueueHooks
 		uint32_t releasingIndex = 0;
 		ComPtr<ID3D12GraphicsCommandList> capture;
 		UINT at = 0; // the evaluation list's position in lists, the capture runs right before it
+		std::string probed; // build 43: what the probe watches the GPU finish, none for the game's own submissions
 		{
 			std::scoped_lock guard(lock);
 			bool evaluation = false;
@@ -735,6 +827,8 @@ namespace QueueHooks
 				Log::Info("Queue probe: {:.3f} ms, thread {}, queue {} executes {} lists{}", Ms(), GetCurrentThreadId(),
 					static_cast<const void*>(queue), count, marks);
 			}
+			if (active && queue != gameQueue)
+				probed = std::format("queue {}'s {} lists{}", static_cast<const void*>(queue), count, marks);
 
 			if (evaluation)
 				fgQueue = queue;
@@ -784,6 +878,18 @@ namespace QueueHooks
 			originalSignal(queue, release.Get(), value);
 			inside = false;
 		}
+
+		// Build 43
+		if (active)
+		{
+			std::scoped_lock guard(lock);
+			if (doneFence)
+				Watch(doneFence.Get(), done, std::format("the capture of the real frame (our list {})", done));
+			if (release)
+				Watch(release.Get(), value, std::format("our release of the game's next frame (pair {})", value));
+			if (!probed.empty())
+				Track(queue, std::move(probed));
+		}
 	}
 
 	HRESULT STDMETHODCALLTYPE HookSignal(ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64 value)
@@ -795,6 +901,9 @@ namespace QueueHooks
 		{
 			std::scoped_lock guard(lock);
 			LogFence("signals", queue, fence, value);
+			if (active)
+				Watch(fence, value, std::format("queue {}'s signal of fence {} at {}", static_cast<const void*>(queue),
+					static_cast<const void*>(fence), value));
 			if (auto release = Find(fence); release && value > release->value)
 			{
 				release->value = value;
@@ -830,10 +939,10 @@ namespace QueueHooks
 				if (fenceA && fence == fenceA.Get())
 					pairValue = value;
 			}
-			else if (Plugin::Overlap() > 0 && fenceB && fence == fenceB.Get() && last.signal &&
-				last.fence == fenceA.Get() && last.value == value)
+			else if (fenceB && fence == fenceB.Get() && last.signal && last.fence == fenceA.Get() && last.value == value)
 			{
-				if (auto release = Find(fence))
+				gameQueue = queue;
+				if (auto release = Plugin::Overlap() > 0 ? Find(fence) : nullptr)
 				{
 					instead = release->ours;
 					// Build 40: the game's next submission waits on the CPU for the frame before this (HookExecute)
@@ -954,7 +1063,7 @@ namespace QueueHooks
 			else if (active && --framesLeft <= 0)
 			{
 				active = false;
-				Log::Info("Queue probe: end ({} lines)", lines);
+				Log::Info("Queue probe: end ({} lines)", lines.load());
 			}
 
 			// Once, where OptiScaler doesn't evaluate on a queue of its own behind the fences above
