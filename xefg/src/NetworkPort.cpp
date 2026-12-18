@@ -521,9 +521,38 @@ namespace
 
 	// Every dispatch the dll records goes through here: XeFG's own and the port's, stamped while profiled
 	thread_local std::string xefgLabel;
+
+	// Build 45, the warp probe (Plugin::Options::warpProbe, Debug): XeFG's warp (42068B) once more in each evaluation,
+	// to measure whether it hides beside the fusion U-Net (tablero 22: the pair's later warps run early, beside the
+	// first frame's U-Net). It reads only what XeFG's own read and writes the same bytes again, so the image stays.
+	// Beside the U-Net: in slices along y (vkCmdDispatchBase, D3D12OnVk only), one before each of our barriers that
+	// follows a dispatch, so each runs at once with one U-Net dispatch; what's left goes before XeFG's next dispatch
+	// that isn't the U-Net's, or at the evaluation's end, with a barrier after
+	std::mutex warpLock;
+	std::set<ID3D12PipelineState*> warpPsos; // XeFG's 42068B pipelines
+	struct WarpProbe
+	{
+		ID3D12GraphicsCommandList* list = nullptr;
+		ID3D12RootSignature* rootSignature = nullptr;
+		ID3D12PipelineState* pso = nullptr;
+		std::map<UINT, Arg> args;
+		UINT groups[3] = {};
+		uint32_t next = 0, slices = 0; // slices left: next < slices
+	};
+	thread_local WarpProbe warpProbe;
+	thread_local bool dispatchedSinceBarrier = false;
+	constexpr uint32_t WarpSlices = 8;
+
+	bool IsWarp(ID3D12PipelineState* pso)
+	{
+		std::scoped_lock guard(warpLock);
+		return warpPsos.contains(pso);
+	}
+
 	void dispatch(ID3D12GraphicsCommandList* list, UINT x, UINT y, UINT z)
 	{
 		dispatchRaw(list, x, y, z);
+		dispatchedSinceBarrier = true;
 		if (!Profile::open || list != Profile::list)
 			return;
 		if (Profile::part)
@@ -1126,10 +1155,53 @@ namespace
 		return true;
 	}
 
+	void Apply(ID3D12GraphicsCommandList* list, ID3D12RootSignature* rootSignature, ID3D12PipelineState* pso,
+		const std::map<UINT, Arg>& args);
+
+	// Build 45: the warp probe's slices from next up to (not including) until, beside what's been dispatched since the
+	// last barrier. Leaves the warp's state set
+	void WarpSlices(ID3D12GraphicsCommandList* list, uint32_t until)
+	{
+		auto& w = warpProbe;
+		if (w.list != list || w.next >= w.slices)
+			return;
+		until = (std::min)(until, w.slices);
+		Apply(list, w.rootSignature, w.pso, w.args);
+		const UINT rows = w.groups[1];
+		const UINT from = rows * w.next / w.slices, to = rows * until / w.slices;
+		if (to > from && !D3D12OnVk::DispatchBase(list, 0, from, 0, w.groups[0], to - from, w.groups[2]))
+		{
+			// Not over Vulkan: the whole warp at once, beside a single dispatch
+			static bool warned = false;
+			if (!std::exchange(warned, true))
+				Log::Warn("Warp probe: no slices here (only with XeFG on the dll's own Vulkan device), the whole warp runs "
+					"beside one U-Net dispatch");
+			dispatchRaw(list, w.groups[0], w.groups[1], w.groups[2]);
+			until = w.slices;
+		}
+		w.next = until;
+		if (w.next >= w.slices)
+			w.list = nullptr;
+	}
+
 	void UavBarrier(ID3D12GraphicsCommandList* list)
 	{
+		if (std::exchange(dispatchedSinceBarrier, false))
+			WarpSlices(list, warpProbe.next + 1);
 		D3D12_RESOURCE_BARRIER b{ D3D12_RESOURCE_BARRIER_TYPE_UAV };
 		barrier(list, 1, &b);
+	}
+
+	// Build 45: what's left of the warp probe, with a barrier after it and XeFG's state back
+	void WarpFlush(Recording& r)
+	{
+		if (warpProbe.list != r.list || warpProbe.next >= warpProbe.slices)
+			return;
+		WarpSlices(r.list, warpProbe.slices);
+		dispatchedSinceBarrier = false;
+		D3D12_RESOURCE_BARRIER b{ D3D12_RESOURCE_BARRIER_TYPE_UAV };
+		barrier(r.list, 1, &b);
+		Apply(r.list, r.rootSignature, r.pso, r.args);
 	}
 
 	void Use(ID3D12GraphicsCommandList* list, const Kernel& kernel)
@@ -2451,6 +2523,33 @@ namespace
 			return;
 		Retime(*r);
 
+		// Build 45: what's left of the warp probe runs before XeFG's next own dispatch (the U-Net's are captured)
+		if (!r->shader)
+			WarpFlush(*r);
+
+		// Build 45, the warp probe: XeFG's warp, then once more
+		if (const int32_t probe = Plugin::options.warpProbe; probe > 0 && r->captured.empty() && IsWarp(r->pso))
+		{
+			dispatch(list, x, y, z);
+			if (probe == 1)
+			{
+				// Alone: between barriers, what the warp costs
+				UavBarrier(list);
+				dispatch(list, x, y, z);
+			}
+			else
+			{
+				warpProbe = { list, r->rootSignature, r->pso, r->args, { x, y, z }, 0, y >= WarpSlices && z == 1 ?
+					WarpSlices : 1 };
+				dispatchedSinceBarrier = false;
+				static bool logged = false;
+				if (!std::exchange(logged, true))
+					Log::Info("Warp probe: XeFG's warp ({}x{}x{} groups) runs once more, in {} slices beside the U-Net",
+						x, y, z, warpProbe.slices);
+			}
+			return;
+		}
+
 		if (r->path == Path::None)
 			return dispatch(list, x, y, z);
 
@@ -2562,6 +2661,12 @@ void NetworkPort::OnPipeline(ID3D12PipelineState* pso, const void* blob, size_t 
 
 	const uint64_t hash = Fnv(blob, size);
 	Profile::Pipeline(pso, size, hash);
+	// Build 45: XeFG's warp, for the warp probe
+	if (size == 42068)
+	{
+		std::scoped_lock guard(warpLock);
+		warpPsos.insert(pso);
+	}
 
 	// DLSSG_TO_XEFG_DUMP=1: every pipeline's blob (DXIL with its root signature) to xefg_shaders next to the dll, named
 	// as the profile names them
@@ -2873,6 +2978,9 @@ void NetworkPort::End()
 		Replay(*recording);
 		Apply(recording->list, recording->rootSignature, recording->pso, recording->args);
 	}
+	if (recording)
+		WarpFlush(*recording);
+	warpProbe = {};
 	Profile::End();
 	recording = nullptr;
 }

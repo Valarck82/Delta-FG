@@ -96,6 +96,11 @@ namespace Plugin
 		// Apply maximum savings sets 2 (build 39), Apply recommended too (build 40)
 		std::atomic<int32_t> overlap = 0;
 
+		// Build 45, Debug (not saved): XeFG's warp (42068B) run once more in each evaluation, to measure whether it
+		// hides beside the fusion U-Net (the idea of running the pair's later warps early, tablero 22). 0 off, 1 right
+		// after XeFG's own, between barriers, 2 in 8 slices, each beside a U-Net dispatch. It writes the same bytes again,
+		// the image doesn't change
+		std::atomic<int32_t> warpProbe = 0;
 	};
 
 	inline Options options;

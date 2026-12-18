@@ -98,4 +98,8 @@ namespace D3D12OnVk
 	// Returns every image wrapped with a layout function to its owner's layout of the state its barriers left it in.
 	// Recorded into list, a wrapped command buffer's
 	void RestoreLayouts(ID3D12GraphicsCommandList* list);
+
+	// Build 45: a dispatch from a base group, where the list is the dll's own over Vulkan and its pipeline was created
+	// for it (XeFG's warp). False: nothing recorded
+	bool DispatchBase(ID3D12GraphicsCommandList* list, UINT baseX, UINT baseY, UINT baseZ, UINT x, UINT y, UINT z);
 } // namespace D3D12OnVk

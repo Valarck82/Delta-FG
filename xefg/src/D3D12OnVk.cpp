@@ -1065,6 +1065,7 @@ namespace
 		static void** VTable();
 
 		bool finalComposition = false;
+		bool dispatchBase = false; // build 45: created for vkCmdDispatchBase (XeFG's warp, for the warp probe)
 		VkPipeline pipeline = VK_NULL_HANDLE;
 		VkPipelineLayout layout = VK_NULL_HANDLE;
 		VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
@@ -1776,6 +1777,8 @@ namespace
 		}
 
 		static void STDMETHODCALLTYPE Dispatch(CommandList* self, UINT x, UINT y, UINT z);
+		// Build 45: Dispatch from a base group (the warp probe's slices), 0 0 0 is Dispatch
+		static void DispatchAt(CommandList* self, UINT baseX, UINT baseY, UINT baseZ, UINT x, UINT y, UINT z);
 
 		static void STDMETHODCALLTYPE ResourceBarrier(CommandList* self, UINT count, const D3D12_RESOURCE_BARRIER* barriers)
 		{
@@ -1889,6 +1892,11 @@ namespace
 	};
 
 	void CommandList::Dispatch(CommandList* self, UINT x, UINT y, UINT z)
+	{
+		DispatchAt(self, 0, 0, 0, x, y, z);
+	}
+
+	void CommandList::DispatchAt(CommandList* self, UINT baseX, UINT baseY, UINT baseZ, UINT x, UINT y, UINT z)
 	{
 		auto cmd = self->Record();
 		auto& vk = self->device->vk;
@@ -2024,7 +2032,10 @@ namespace
 				self->rootWords.data());
 		}
 
-		vk.vkCmdDispatch(cmd, x, y, z);
+		if (baseX || baseY || baseZ)
+			vk.vkCmdDispatchBase(cmd, baseX, baseY, baseZ, x, y, z);
+		else
+			vk.vkCmdDispatch(cmd, x, y, z);
 		if (redirected)
 			self->route.written = true;
 		self->device->unflushed |= VK_ACCESS_SHADER_WRITE_BIT;
@@ -2515,6 +2526,12 @@ namespace
 				own ? NetworkPort::SubgroupSize(desc->CS.pShaderBytecode) : 0 };
 
 			VkComputePipelineCreateInfo pipelineInfo{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+			// Build 45: XeFG's warp (42068B) can run in slices for the warp probe (NetworkPort, Debug)
+			if (!own && desc->CS.BytecodeLength == 42068 && vk.vkCmdDispatchBase)
+			{
+				pipelineInfo.flags |= VK_PIPELINE_CREATE_DISPATCH_BASE_BIT;
+				pso->dispatchBase = true;
+			}
 			pipelineInfo.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, own ? &subgroupSize : nullptr,
 				own ? VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT : 0u,
 				VK_SHADER_STAGE_COMPUTE_BIT, module, "main" }; // dxil-spirv's entry point, whatever the DXIL called it
@@ -3246,4 +3263,16 @@ ID3D12Resource* D3D12OnVk::WrapImage(ID3D12Device* device, VkImage image, VkForm
 		resource->desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
 	return reinterpret_cast<ID3D12Resource*>(resource);
+}
+
+// Build 45: the warp probe's slices, on the dll's own lists over Vulkan only
+bool D3D12OnVk::DispatchBase(ID3D12GraphicsCommandList* list, UINT baseX, UINT baseY, UINT baseZ, UINT x, UINT y, UINT z)
+{
+	if (!list || *reinterpret_cast<void***>(list) != CommandList::VTable())
+		return false;
+	auto self = As<CommandList>(list);
+	if (!self->pipeline || !self->pipeline->dispatchBase)
+		return false;
+	CommandList::DispatchAt(self, baseX, baseY, baseZ, x, y, z);
+	return true;
 }

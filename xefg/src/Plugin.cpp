@@ -526,6 +526,16 @@ namespace
 		api->ItemTooltip("Writes to the log, for the next 10 real frames, which GPU queue runs XeFG, every queue's\n"
 						 "submissions around it and when the GPU finishes each. Changes nothing in the image.\n"
 						 "Close the menu right after.");
+
+		// Build 45: the probe for running the pair's later warps early (tablero 22)
+		const char* const warpItems[] = { "Off", "Once more, alone", "Once more, beside the U-Net" };
+		int32_t warp = std::clamp(Plugin::options.warpProbe.load(), 0, 2);
+		const bool warpDisabled[] = { false, false, false };
+		if (api->Combo("Measure: XeFG's warp twice", &warp, warpItems, 3, warpDisabled))
+			Plugin::options.warpProbe = warp;
+		api->ItemTooltip("Runs XeFG's warp pass (42068B) twice in every generated frame, the image doesn't change.\n"
+						 "Compare the GPU time above: Off, then alone (what the warp costs), then beside the U-Net\n"
+						 "(what it costs running at once with it). Overlap off while measuring. Not saved.");
 	}
 
 	void DrawTab(void*)
