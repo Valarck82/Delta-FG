@@ -1814,9 +1814,12 @@ namespace
 	}
 
 	// Build 35: a generated frame further from its pair's middle than the middle one (4X: the 1st and 3rd of 3) or two
-	// (5X: the 1st and 4th of 4). None at 2X and 3X
+	// (5X: the 1st and 4th of 4). Build 39 (board item 21, the person): at 3X, where both are as far from the middle,
+	// the 2nd of 2. None at 2X
 	bool SideFrame(uint32_t slot, uint32_t slots)
 	{
+		if (slots == 2)
+			return slot == 1;
 		const uint32_t n = slots + 1, i = slot + 1; // the multiplier and the frame's position: time i / n
 		const uint32_t distance = 2 * i > n ? 2 * i - n : n - 2 * i;
 		return slots >= 3 && distance > n % 2;
@@ -1873,9 +1876,9 @@ namespace
 		const int32_t menuScale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
 		const bool scalable = dot;
 		// Build 35 ("Side frames' U-Net at 1/2"): at 4X and up the frames away from the pair's middle at 1/2, the
-		// middle one(s) at the menu's resolution. Each kind keeps its own tensors (Part::side*) and each frame position
-		// its own deep output, so no size changes from one frame to the next
-		const bool sides = scalable && menuScale != 2 && Plugin::options.unetSideHalf && r.slots >= 3;
+		// middle one(s) at the menu's resolution; build 39: at 3X the 2nd generated frame. Each kind keeps its own
+		// tensors (Part::side*) and each frame position its own deep output, so no size changes from one frame to the next
+		const bool sides = scalable && menuScale != 2 && Plugin::options.unetSideHalf && r.slots >= 2;
 		const bool side = sides && SideFrame(r.slot, r.slots);
 		const int32_t scale = side ? 2 : menuScale;
 		// Even sizes, so that layer 0's pooling reads no further than the halo it's given

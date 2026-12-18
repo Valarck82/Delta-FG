@@ -743,7 +743,7 @@ namespace QueueHooks
 				if (fenceA && fence == fenceA.Get())
 					pairValue = value;
 			}
-			else if (Plugin::options.overlap > 0 && fenceB && fence == fenceB.Get() && last.signal &&
+			else if (Plugin::Overlap() > 0 && fenceB && fence == fenceB.Get() && last.signal &&
 				last.fence == fenceA.Get() && last.value == value)
 			{
 				if (auto release = Find(fence))
@@ -843,8 +843,16 @@ namespace QueueHooks
 		const uint32_t count = params.GetOr<uint32_t>("DLSSG.MultiFrameCount", 1);
 		if (index <= 1)
 		{
+			// Build 39: the overlap is off without LatencyFleX 2 (Plugin::Overlap)
+			const bool latencyFlex2 = GetModuleHandleW(L"latencyflex2_rust.dll") != nullptr;
+			static int32_t loggedLatencyFlex2 = -1;
+			if (std::exchange(loggedLatencyFlex2, latencyFlex2 ? 1 : 0) != (latencyFlex2 ? 1 : 0))
+				Log::Info("LatencyFleX 2 (latencyflex2_rust.dll) {}", latencyFlex2 ? "is loaded, the overlap can be used" :
+					"isn't loaded, the overlap stays off");
+			Plugin::latencyFlex2 = latencyFlex2;
+
 			const int32_t asked = Plugin::options.queueProbe.exchange(0);
-			if (asked > 0 || Plugin::options.overlap > 0)
+			if (asked > 0 || Plugin::Overlap() > 0)
 				Install(device);
 
 			std::scoped_lock guard(lock);
@@ -865,7 +873,7 @@ namespace QueueHooks
 			}
 
 			// Once, where OptiScaler doesn't evaluate on a queue of its own behind the fences above
-			if (Plugin::options.overlap > 0 && installed && !fenceB && pairsUnmatched++ == 60)
+			if (Plugin::Overlap() > 0 && installed && !fenceB && pairsUnmatched++ == 60)
 				Log::Warn("Overlap: OptiScaler's frame generation fences weren't found, the option does nothing here");
 		}
 		if (!installed)
@@ -891,7 +899,7 @@ namespace QueueHooks
 	// records its capture into OptiScaler's list as before)
 	ID3D12GraphicsCommandList* BeginCapture(ID3D12Device* device, D3D12_COMMAND_LIST_TYPE type, uint32_t& slot)
 	{
-		if (Plugin::options.overlap != 2 || !installed || captureFailed)
+		if (Plugin::Overlap() != 2 || !installed || captureFailed)
 			return nullptr;
 		UINT64 wait = 0;
 		ComPtr<ID3D12Fence> fence;

@@ -137,4 +137,16 @@ namespace Plugin
 	};
 
 	void Report(const Status& status);
+
+	// Build 39: LatencyFleX 2's module (latencyflex2_rust.dll) is loaded in the game, checked at each real frame
+	// (Exports.cpp's QueueHooks::OnEvaluate)
+	inline std::atomic_bool latencyFlex2 = false;
+
+	// The overlap in effect: off without LatencyFleX 2 (the person, 18 dic: with the GPU near 100 % the overlap makes
+	// frame times fluctuate, LatencyFleX 2 keeps it under; the option is greyed out then)
+	inline int32_t Overlap()
+	{
+		const int32_t mode = options.overlap;
+		return latencyFlex2 && mode > 0 ? (mode > 2 ? 2 : mode) : 0;
+	}
 } // namespace Plugin

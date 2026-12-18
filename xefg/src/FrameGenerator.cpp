@@ -1426,7 +1426,7 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 		const bool copied = context && context->frames[context->current].valid &&
 			context->frames[context->current].backbuffer;
 		release = !copied ? Release::None : captureTo != cmdList ? Release::AfterCapture :
-			Plugin::options.overlap >= 1 && frameCount > 1 ? Release::AfterFirst : Release::None;
+			Plugin::Overlap() >= 1 && frameCount > 1 ? Release::AfterFirst : Release::None;
 		if (batch && outputReal)
 			DrawProgressBar(captureTo, outputReal, progress.done, progress.total);
 		Spans::Mark(paired ? "MFG capture + real output (single read)" :

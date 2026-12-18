@@ -343,9 +343,8 @@ namespace
 			setStagger(true);
 			setSideHalf(true);
 		}
-		api->ItemTooltip("Reuses at 1 of every 3 (staggered), U-Net resolution Full with the side frames at 1/2 (4X and up),\n"
-						 "Direct output, Optimize MFG copies and reduced MVs and depth. Balances speed and image quality.\n"
-						 "All speed-ups are off by default.");
+		api->ItemTooltip("Reuses 1 of every 3 (staggered), U-Net Full with the side frames at 1/2, Direct output,\n"
+						 "Optimize MFG copies, reduced MVs and depth. Balances speed and image quality.");
 		api->SameLine();
 		// The most saving of each option (the person, 17 dic). The camera turn guard stays at its default: without it
 		// reuses of 1 of every 6 doubled characters in fast turns
@@ -363,10 +362,8 @@ namespace
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
 		}
-		api->ItemTooltip("Reuses at 1 of every 6 (staggered), U-Net resolution 1/2, Direct output, Optimize MFG copies\n"
-						 "and reduced MVs and depth.\n"
-						 "The most speed and the most risk of softer edges and ghosting on moving things.\n"
-						 "Anti-ghosting on camera turns stays at its default, 0.010.");
+		api->ItemTooltip("Reuses 1 of every 6 (staggered), U-Net 1/2, Direct output, Optimize MFG copies, reduced MVs\n"
+						 "and depth. The most speed, and the most risk of soft edges and ghosting on moving things.");
 		api->SameLine();
 		if (api->Button("Defaults (original)"))
 		{
@@ -399,15 +396,12 @@ namespace
 			};
 
 		every("Reuse U-Net deep layers", "DeepReuse", Plugin::options.deepReuse,
-			"Runs U-Net layers 2-6 once every N evaluations per frame position. Other evaluations use the\n"
-			"saved output of layer 6 for that position. Off runs the full network every time.");
+			"Runs U-Net layers 2-6 once every N evaluations per frame position, the saved output in between.");
 
 		every("Reuse coarse flow net", "CoarseReuse", Plugin::options.coarseReuse,
-			"The coarse flow net (1/64) runs in full on 1 of every N real frames, its head every time.\n"
-			"The refinement net corrects what it leaves.");
+			"The coarse flow net runs in full on 1 of every N real frames (its head every time).");
 		every("Reuse refinement flow net", "RefineReuse", Plugin::options.refineReuse,
-			"The refinement flow net's 6 deep convs run on 1 of every N real frames, its first layers and\n"
-			"head every time. Check the edges of fast moving things.");
+			"The refinement flow net's deep layers run on 1 of every N real frames. Watch fast moving edges.");
 
 		float motion = Plugin::options.reuseMotion;
 		// Gradual since build 22 (the person, 17 dic): its own ini key, ReuseTurnStep; ReuseMotion's saved values meant
@@ -418,21 +412,15 @@ namespace
 			Plugin::options.reuseMotion = std::clamp(motion, 0.0f, 0.05f);
 			api->SetFloat(self, "ReuseTurnStep", Plugin::options.reuseMotion);
 		}
-		api->ItemTooltip("Only matters when one of the three Reuse options above is on.\n"
-						 "When the camera's turning changes sharply (it starts, stops, speeds up or changes direction),\n"
-						 "reuse comes down gradually toward every frame: one step each time the change passes this value\n"
-						 "again (1 of every 3 -> 2 -> every frame), and back up once the turn is steady.\n"
-						 "Higher: only sharper turns lower it (saves more). Lower: reacts sooner (safer).\n"
-						 "The turn is averaged over 3 real frames, so small uneven mouse movements don't count.\n"
-						 "0 = off. 0.010 by default. Needs the game to give the camera's axes (the log says so).");
+		api->ItemTooltip("With Reuse on: each time the camera's turning changes by this much, reuse drops one step,\n"
+						 "and climbs back once the turn is steady. Lower = safer, higher = saves more. 0 = off.");
 
 		// Build 33 (Michau's suggestion)
 		bool stagger = Plugin::options.reuseStagger;
 		if (api->Checkbox("Stagger reuse full runs", &stagger))
 			setStagger(stagger);
-		api->ItemTooltip("Only matters when one of the three Reuse options above is on.\n"
-						 "Each reused part runs in full on a different real frame instead of all on the same one,\n"
-						 "so frame times stay even (no periodic spike). Same savings on average. Off by default.");
+		api->ItemTooltip("With Reuse on: each reused part runs in full on a different real frame, so frame times stay\n"
+						 "even. Same savings on average.");
 
 		// On: mode 2 (2X, and a pair's first generated frame at 3X and up), off: 0. Mode 1 (2X only) is left to the
 		// variable and the ini
@@ -442,8 +430,7 @@ namespace
 			Plugin::options.directOutput = direct ? 2 : 0;
 			api->SetInt(self, "DirectOutput", Plugin::options.directOutput);
 		}
-		api->ItemTooltip("Lets XeFG write the first generated frame of each pair directly to the game's output.\n"
-						 "Same image. Off (the default) copies like the original dlssg-to-xefg.");
+		api->ItemTooltip("XeFG writes the first generated frame of each pair straight to the game's output. Same image.");
 
 		const char* const scaleItems[] = { "Full (as Intel's)", "3/4", "1/2" };
 		int32_t scale = std::clamp(Plugin::options.unetScale.load(), 0, 2);
@@ -453,21 +440,15 @@ namespace
 			Plugin::options.unetScale = scale;
 			api->SetInt(self, "UNetScale", scale);
 		}
-		api->ItemTooltip("Runs XeFG's blending network (the U-Net, the biggest cost of each generated frame) at 3/4 or\n"
-						 "1/2 of its size per axis: its input is shrunk and its output stretched back. Faster, slightly\n"
-						 "softer blending at the edges of moving things: compare with Full.\n"
-						 "Only works in Int8 dot products mode (the Status line shows \"int8 dot products\").\n"
-						 "In any other mode it stays at Full.\n"
-						 "Without a HUDless image, UI text can flicker at 3/4 and 1/2.");
+		api->ItemTooltip("XeFG's blending network (its biggest cost) at 3/4 or 1/2 size per axis: faster, softer edges on\n"
+						 "moving things, UI text can flicker without HUDless. Int8 dot products mode only.");
 
 		bool sideHalf = Plugin::options.unetSideHalf;
-		if (api->Checkbox("Side frames' U-Net at 1/2 (4X and up)", &sideHalf))
+		if (api->Checkbox("Side frames' U-Net at 1/2 (3X and up)", &sideHalf))
 			setSideHalf(sideHalf);
-		api->ItemTooltip("At 4X, the generated frames at 1/4 and 3/4 of each pair run the U-Net at 1/2; the middle one\n"
-						 "keeps the U-Net resolution above (at 5X and 6X the same: the frames away from the middle at 1/2).\n"
-						 "Nothing changes at 2X and 3X, or when the U-Net resolution is already 1/2.\n"
-						 "Only works in Int8 dot products mode. Without a HUDless image, UI text can flicker on those\n"
-						 "frames. Off by default; Apply recommended and Apply maximum savings leave it as it is.");
+		api->ItemTooltip("3X: the 2nd generated frame, 4X and up: the frames away from the middle run the U-Net at 1/2,\n"
+						 "the rest at the resolution above. UI text can flicker on them without HUDless. Int8 dot\n"
+						 "products mode only.");
 
 		// The original's "Half-res MVs and depth" (key HalfInputs), moved here, and with an upscaler 80 % instead of
 		// nothing (FrameGenerator::CaptureHalf). Where it can't apply nothing is reduced whatever the setting says
@@ -479,34 +460,31 @@ namespace
 			Plugin::options.halfInputs = halfInputs;
 			api->SetBool(self, "HalfInputs", halfInputs);
 		}
-		api->ItemTooltip("XeFG gets smaller motion vectors and depth, so its motion vector splat has fewer pixels.\n"
-						 "Native resolution or native AA: half size per axis (the original's \"Half-res MVs and depth\").\n"
-						 "With an upscaler: 80 % of its render size per axis.\n"
-						 "Edges of moving objects become less defined.");
+		api->ItemTooltip("Smaller motion vectors and depth for XeFG: half size at native or native AA, 80 % with an\n"
+						 "upscaler. Edges of moving objects become less defined.");
 		api->Disabled(false);
 
 		bool mfgCopies = Plugin::options.mfgCopies;
 		if (api->Checkbox("Optimize MFG copies", &mfgCopies))
 			setMfgCopies(mfgCopies);
-		api->ItemTooltip("At 3x and above, groups capture transfers and lets the final pass write later frames\n"
-						 "directly to compatible outputs on the Vulkan device. Falls back to normal copies.\n"
-						 "Takes effect at the next real frame. Off by default. No effect at 2x.");
+		api->ItemTooltip("3X and up: fewer copies for the capture and the later generated frames. Same image.");
 
+		// Build 39 (the person, 18 dic): greyed out and off without LatencyFleX 2 (Plugin::Overlap), the saved choice
+		// stays for when it is there
+		const bool latencyFlex2 = Plugin::latencyFlex2;
 		const char* const overlapItems[] = { "Off", "After the 1st generated frame (3X+)", "After the capture (2X too)" };
-		int32_t overlap = std::clamp(Plugin::options.overlap.load(), 0, 2);
+		int32_t overlap = latencyFlex2 ? std::clamp(Plugin::options.overlap.load(), 0, 2) : 0;
 		const bool overlapDisabled[] = { false, false, false };
+		api->Disabled(!latencyFlex2);
 		if (api->Combo("Overlap XeFG with the next frame", &overlap, overlapItems, 3, overlapDisabled))
 			setOverlap(overlap);
-		api->ItemTooltip("The game starts its next frame before XeFG is done with the generated frames, which then run\n"
-						 "on the compute queue at the same time as the game's next frame. Same image.\n"
-						 "After the 1st generated frame: the game waits for the first generated frame of each pair\n"
-						 "(nothing changes at 2X).\n"
-						 "After the capture: the game only waits for XeFG's copies of its frame, all of XeFG overlaps\n"
-						 "(2X too).\n"
-						 "Measure it with the frame rate (e.g. MangoHud), not with the GPU time above: XeFG's own\n"
-						 "time can go up while the frame rate goes up too. Watch the frame time graph for pacing.\n"
-						 "Only when OptiScaler runs frame generation on its own queue.\n"
-						 "Takes effect at the next real frame. Off by default; the presets leave it as it is.");
+		api->ItemTooltip("The game starts its next frame before XeFG is done, both run at once. Same image.\n"
+						 "Needs LatencyFleX 2: with the GPU near 100 % there's no room to overlap and frame times\n"
+						 "fluctuate; LatencyFleX 2 keeps the GPU under its limit. Measure with the fps (MangoHud).\n"
+						 "After the capture overlaps the most and works at 2X too.");
+		api->Disabled(false);
+		if (!latencyFlex2)
+			api->TextColored(1.0f, 0.85f, 0.2f, 1.0f, "Overlap needs LatencyFleX 2, not detected in this game");
 	}
 
 	// Delta FG: the diagnostic tools in a section of their own below Speed-ups (the person, 17 dic: only what gains
