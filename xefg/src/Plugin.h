@@ -92,8 +92,8 @@ namespace Plugin
 		// Builds 37 and 38: the game's next frame starts before XeFG is done with the pair, so it runs on the graphics
 		// queue beside XeFG on OptiScaler's compute queue (Exports.cpp's QueueHooks, FrameGenerator::Releases).
 		// 0 off, 1 once the pair's first generated frame is done (build 37, 3X and up), 2 once the capture of the real
-		// frame is done (build 38, 2X too). Ini key Overlap (build 37's OverlapNext=true reads as 1). Off, left out of
-		// the presets
+		// frame is done (build 38, 2X too). Ini key Overlap (build 37's OverlapNext=true reads as 1). Off by default,
+		// Apply maximum savings sets 2 (build 39)
 		std::atomic<int32_t> overlap = 0;
 	};
 

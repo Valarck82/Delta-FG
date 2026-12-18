@@ -322,7 +322,7 @@ namespace
 				Plugin::options.unetSideHalf = enabled;
 				api->SetBool(self, "UNetSideHalf", enabled);
 			};
-		// Builds 37 and 38: left out of the presets, only Defaults turns it off
+		// Builds 37 and 38: left out of the presets, only Defaults turns it off. Build 39: Maximum savings sets 2
 		const auto setOverlap = [](int32_t mode)
 			{
 				Plugin::options.overlap = mode;
@@ -361,9 +361,12 @@ namespace
 			Plugin::options.halfInputs = true;
 			api->SetBool(self, "HalfInputs", true);
 			setStagger(true);
+			// Build 39 (the person, 18 dic): the overlap after the capture, in effect only with LatencyFleX 2
+			setOverlap(2);
 		}
 		api->ItemTooltip("Reuses 1 of every 6 (staggered), U-Net 1/2, Direct output, Optimize MFG copies, reduced MVs\n"
-						 "and depth. The most speed, and the most risk of soft edges and ghosting on moving things.");
+						 "and depth, Overlap after the capture (with LatencyFleX 2). The most speed, and the most risk\n"
+						 "of soft edges and ghosting on moving things.");
 		api->SameLine();
 		if (api->Button("Defaults (original)"))
 		{
