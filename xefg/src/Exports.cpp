@@ -449,14 +449,16 @@ namespace QueueHooks
 	uint32_t substituted = 0, releasedAt = ~0u, pairsUnmatched = 0;
 
 	// Build 40, the pacing (Plugin::Options::overlapPacing): the game's queue that waits for ours, and the value of A
-	// its next submission waits for on the CPU (that of the frame it just ended). Waits in ms, logged every 600 frames
+	// its next submission waits for on the CPU. Build 41: that of the frame before the one it just ended (build 40
+	// waited for the one it ended: ~21 ms each frame with LatencyFleX 2 and ~10 ms more latency, the person 18 dic).
+	// Waits in ms, logged every 600 frames
 	ID3D12CommandQueue* paceQueue = nullptr;
 	ComPtr<ID3D12Fence> paceFence;
 	UINT64 paceValue = 0;
 	UINT64 releasedPair = 0; // the last pair that released the game's next frame (only those frames are paced)
 	struct PaceStats
 	{
-		uint32_t frames = 0, ahead = 0, timeouts = 0;
+		uint32_t frames = 0, waits = 0, timeouts = 0;
 		double total = 0.0, most = 0.0;
 	} paceStats;
 
@@ -620,9 +622,9 @@ namespace QueueHooks
 	}
 
 	// Build 40: outside the lock, on the game's thread, before its first submission after a frame's end: waits until
-	// the GPU is done with that frame (A reached value), at most 100 ms. Then the game's next frame reaches the
-	// graphics queue as the GPU frees up, not frames ahead of OptiScaler's presents of the generated frames, which
-	// share that queue (RADV has one); XeFG runs meanwhile on its compute queue, the overlap is kept
+	// A reached value, at most 100 ms. Build 41: value is the frame before, so the game can't have more than the frame
+	// it ended queued on the graphics queue ahead of OptiScaler's presents of the generated frames, which share that
+	// queue (RADV has one). Where the game doesn't run ahead (LatencyFleX) it never waits
 	void Pace(ID3D12Fence* fence, UINT64 value)
 	{
 		static thread_local HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -653,15 +655,15 @@ namespace QueueHooks
 		std::scoped_lock guard(lock);
 		auto& stats = paceStats;
 		stats.frames++;
-		stats.ahead += completed + 1 < value; // the frame before wasn't done either
+		stats.waits += completed < value;
 		stats.timeouts += timedOut;
 		stats.total += waited;
 		stats.most = std::max(stats.most, waited);
 		if (stats.frames >= 600)
 		{
-			Log::Info("Overlap pacing: over {} frames the game waited {:.2f} ms on average (at most {:.2f}) for the GPU "
-				"to finish its last frame, a whole frame ahead in {}{}", stats.frames, stats.total / stats.frames,
-				stats.most, stats.ahead, stats.timeouts ? std::format(", {} waits cut at 100 ms", stats.timeouts) : "");
+			Log::Info("Overlap pacing: over {} frames the game was a whole frame ahead of the GPU in {}, it waited {:.2f} "
+				"ms on average (at most {:.2f}){}", stats.frames, stats.waits, stats.total / stats.frames, stats.most,
+				stats.timeouts ? std::format(", {} waits cut at 100 ms", stats.timeouts) : "");
 			stats = {};
 		}
 	}
@@ -830,13 +832,13 @@ namespace QueueHooks
 				if (auto release = Find(fence))
 				{
 					instead = release->ours;
-					// Build 40: the game's next submission waits for this frame on the CPU (HookExecute)
+					// Build 40: the game's next submission waits on the CPU for the frame before this (HookExecute)
 					// Only while pairs release it (not at 2X after the 1st generated frame, nothing to overlap there).
 					// The last release may be a few frames back where the game runs ahead
 					paceQueue = queue;
-					paceFence = Plugin::options.overlapPacing && releasedPair && releasedPair + 4 >= value ? fenceA :
-						nullptr;
-					paceValue = value;
+					paceFence = Plugin::options.overlapPacing && releasedPair && releasedPair + 4 >= value && value > 1 ?
+						fenceA : nullptr;
+					paceValue = value - 1;
 					if (substituted++ == 0)
 						Log::Info("Overlap: the game's queue {} waits for the generated frame (or the capture) that "
 							"releases it instead of the pair's last", static_cast<const void*>(queue));

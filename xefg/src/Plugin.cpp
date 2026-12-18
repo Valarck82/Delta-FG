@@ -502,8 +502,8 @@ namespace
 		api->Disabled(overlap == 0);
 		if (api->Checkbox("Pace the game while overlapping", &pacing))
 			setPacing(pacing);
-		api->ItemTooltip("The game waits until the GPU finished its last frame before sending the next one, so it\n"
-						 "can't queue frames ahead (like LatencyFleX). Steadier frame times with the GPU at its limit.");
+		api->ItemTooltip("The game can't send a frame while the GPU still has the one before the last, so it can't\n"
+						 "queue frames ahead. With LatencyFleX it never waits. Steadier frame times without it.");
 		api->Disabled(false);
 	}
 
