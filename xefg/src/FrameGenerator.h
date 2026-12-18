@@ -32,10 +32,21 @@ public:
 	enum class Release
 	{
 		None,
-		AfterFirst,
+		AfterFirst, // build 39: after the generated frame releaseAt (the 1st up to 4X)
 		AfterCapture,
 	};
-	Release Releases() const { return release; }
+	// Build 39: the release the command list of generated frame frameIndex's evaluation carries (one per pair)
+	Release Releases(uint32_t frameIndex) const
+	{
+		frameIndex = frameIndex < 1 ? 1 : frameIndex;
+		if (release == Release::AfterCapture)
+			return frameIndex == 1 ? release : Release::None;
+		return release == Release::AfterFirst && frameIndex == releaseAt ? release : Release::None;
+	}
+	// Build 39: the game's next frame runs beside at most the last 3 generated frames of a pair. With 4 or more
+	// (5X after the capture, 6X both ways) the person lost fps (18 dic), with 3 or fewer it gained (4X both, 5X after
+	// the 1st)
+	static constexpr uint32_t OverlapFrames = 3;
 
 private:
 	// What the context was created for, it's recreated when any of it changes
@@ -145,4 +156,5 @@ private:
 	GpuTimer timer;
 	bool createFailed = false; // retried when the settings change
 	Release release = Release::None; // builds 37 and 38, fixed at a pair's first evaluation
+	uint32_t releaseAt = 1; // build 39: the generated frame AfterFirst releases after
 };

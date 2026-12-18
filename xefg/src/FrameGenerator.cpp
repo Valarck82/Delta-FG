@@ -1425,7 +1425,10 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 		// Build 38: after the capture list, at 2X too. Build 37: after this evaluation, with generated frames after it
 		const bool copied = context && context->frames[context->current].valid &&
 			context->frames[context->current].backbuffer;
-		release = !copied ? Release::None : captureTo != cmdList ? Release::AfterCapture :
+		// Build 39: at most the last OverlapFrames generated frames run beside the game's next frame, the release
+		// moves to a later generated frame from 5X on (Exports.cpp gives no capture list then)
+		releaseAt = frameCount > OverlapFrames ? frameCount - OverlapFrames : 1;
+		release = !copied ? Release::None : captureTo != cmdList && frameCount <= OverlapFrames ? Release::AfterCapture :
 			Plugin::Overlap() >= 1 && frameCount > 1 ? Release::AfterFirst : Release::None;
 		if (batch && outputReal)
 			DrawProgressBar(captureTo, outputReal, progress.done, progress.total);

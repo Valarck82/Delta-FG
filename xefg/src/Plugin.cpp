@@ -484,7 +484,8 @@ namespace
 		api->ItemTooltip("The game starts its next frame before XeFG is done, both run at once. Same image.\n"
 						 "Needs LatencyFleX 2: with the GPU near 100 % there's no room to overlap and frame times\n"
 						 "fluctuate; LatencyFleX 2 keeps the GPU under its limit. Measure with the fps (MangoHud).\n"
-						 "After the capture overlaps the most and works at 2X too.");
+						 "After the capture overlaps the most and works at 2X too. From 5X on both overlap only\n"
+						 "the last 3 generated frames (more lost fps in tests).");
 		api->Disabled(false);
 		if (!latencyFlex2)
 			api->TextColored(1.0f, 0.85f, 0.2f, 1.0f, "Overlap needs LatencyFleX 2, not detected in this game");

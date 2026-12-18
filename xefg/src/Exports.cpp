@@ -11,8 +11,10 @@
 #include "shaders/ShaderPack.h"
 
 #include <dxgi.h>
+#include <tlhelp32.h>
 
 #include <atomic>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <set>
@@ -446,7 +448,7 @@ namespace QueueHooks
 		UINT64 value = 0;      // the highest value it was signaled at
 	};
 	std::vector<Release> releases; // one for each B seen
-	uint32_t substituted = 0, released = 0, releasedAfterCapture = 0, pairsUnmatched = 0;
+	uint32_t substituted = 0, releasedAt = ~0u, pairsUnmatched = 0;
 
 	// The fences' Signal, hooked in the class of each B
 	struct FenceClass
@@ -615,6 +617,7 @@ namespace QueueHooks
 		ComPtr<ID3D12Fence> release, doneFence;
 		UINT64 value = 0, done = 0;
 		bool afterCapture = false;
+		uint32_t releasingIndex = 0;
 		ComPtr<ID3D12GraphicsCommandList> capture;
 		UINT at = 0; // the evaluation list's position in lists, the capture runs right before it
 		{
@@ -626,10 +629,14 @@ namespace QueueHooks
 				if (const auto it = recorded.find(lists[i]); it != recorded.end())
 				{
 					evaluation = true;
+					// Build 39: the release comes with the list of the generated frame it follows (the 2nd at 6X)
+					if (it->second.release != FrameGenerator::Release::None)
+					{
+						releasing = it->second.release;
+						releasingIndex = it->second.index;
+					}
 					if (it->second.index == 1)
 					{
-						if (it->second.release != FrameGenerator::Release::None)
-							releasing = it->second.release;
 						if (it->second.capture && !capture && captureFence)
 						{
 							capture = std::move(it->second.capture);
@@ -666,11 +673,11 @@ namespace QueueHooks
 					release = r->ours;
 					value = pairValue;
 					afterCapture = releasing == FrameGenerator::Release::AfterCapture;
-					if (afterCapture && releasedAfterCapture++ == 0)
-						Log::Info("Overlap: the game's next frame may start after the capture of the real frame (pair {})",
-							value);
-					else if (!afterCapture && released++ == 0)
-						Log::Info("Overlap: the game's next frame may start after XeFG's first generated frame (pair {})",
+					// Again whenever it moves (the multiplier changed)
+					const uint32_t at = afterCapture ? 0 : releasingIndex;
+					if (std::exchange(releasedAt, at) != at)
+						Log::Info("Overlap: the game's next frame may start after {} (pair {})", at == 0 ?
+							std::string("the capture of the real frame") : std::format("XeFG's generated frame {}", at),
 							value);
 				}
 		}
@@ -750,8 +757,8 @@ namespace QueueHooks
 				{
 					instead = release->ours;
 					if (substituted++ == 0)
-						Log::Info("Overlap: the game's queue {} waits for XeFG's first generated frame of each pair "
-							"instead of the last", static_cast<const void*>(queue));
+						Log::Info("Overlap: the game's queue {} waits for the generated frame (or the capture) that "
+							"releases it instead of the pair's last", static_cast<const void*>(queue));
 				}
 			}
 			last = { fence, value, false };
@@ -834,6 +841,51 @@ namespace QueueHooks
 		Log::Info("Queue hooks: hooked the command queues' ExecuteCommandLists, Signal and Wait");
 	}
 
+	// Build 39: whether LatencyFleX 2 is loaded, under a name with "latencyflex" or "lfx2" in it: its shim's
+	// latencyflex2_rust.dll, or a copy of it OptiScaler's integration loads, or LFX2=1. The module list is long, it is
+	// looked through at the first real frame and every 120 after. The first time, the log lists the low latency modules
+	// it finds (LatencyFleX, Reflex/nvapi, Anti-Lag, XeLL), to tell what a setup loads
+	void UpdateLatencyFlex()
+	{
+		static uint32_t frames = 0;
+		static int32_t logged = -1;
+		static bool listed = false;
+		if (frames++ % 120 != 0)
+			return;
+
+		std::string found;
+		std::string others;
+		if (HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0); snapshot != INVALID_HANDLE_VALUE)
+		{
+			MODULEENTRY32W entry{};
+			entry.dwSize = sizeof(entry);
+			for (BOOL ok = Module32FirstW(snapshot, &entry); ok; ok = Module32NextW(snapshot, &entry))
+			{
+				std::string name;
+				for (const wchar_t* c = entry.szModule; *c; c++)
+					name += char(*c < 128 ? std::tolower(int(*c)) : '?');
+				if (found.empty() && (name.find("latencyflex") != std::string::npos || name.find("lfx2") != std::string::npos))
+					found = name;
+				if (!listed && (name.find("latency") != std::string::npos || name.find("lfx") != std::string::npos ||
+					name.find("nvapi") != std::string::npos || name.find("antilag") != std::string::npos ||
+					name.find("xell") != std::string::npos))
+					others += (others.empty() ? "" : ", ") + name;
+			}
+			CloseHandle(snapshot);
+		}
+		if (!std::exchange(listed, true))
+			Log::Info("Low latency modules loaded: {}", others.empty() ? "none" : others);
+
+		// Proton-LFX2 (Michau's Proton) turns it on with LFX2=1, Wine passes the variable to the game
+		if (char value[8]{}; found.empty() && GetEnvironmentVariableA("LFX2", value, sizeof(value)) && value[0] == '1')
+			found = "LFX2=1";
+		const bool loaded = !found.empty();
+		if (std::exchange(logged, loaded ? 1 : 0) != (loaded ? 1 : 0))
+			Log::Info("LatencyFleX 2 {}", loaded ? std::format("is loaded ({}), the overlap can be used", found) :
+				"isn't loaded, the overlap stays off");
+		Plugin::latencyFlex2 = loaded;
+	}
+
 	// Each evaluation, before anything else: installs the hooks the first time the probe or the overlap wants them,
 	// starts a probe the button asked for at a pair's first frame and ends it after the frames asked for, and notes
 	// the list the evaluation records into
@@ -844,12 +896,7 @@ namespace QueueHooks
 		if (index <= 1)
 		{
 			// Build 39: the overlap is off without LatencyFleX 2 (Plugin::Overlap)
-			const bool latencyFlex2 = GetModuleHandleW(L"latencyflex2_rust.dll") != nullptr;
-			static int32_t loggedLatencyFlex2 = -1;
-			if (std::exchange(loggedLatencyFlex2, latencyFlex2 ? 1 : 0) != (latencyFlex2 ? 1 : 0))
-				Log::Info("LatencyFleX 2 (latencyflex2_rust.dll) {}", latencyFlex2 ? "is loaded, the overlap can be used" :
-					"isn't loaded, the overlap stays off");
-			Plugin::latencyFlex2 = latencyFlex2;
+			UpdateLatencyFlex();
 
 			const int32_t asked = Plugin::options.queueProbe.exchange(0);
 			if (asked > 0 || Plugin::Overlap() > 0)
@@ -969,14 +1016,14 @@ namespace QueueHooks
 	void OnEvaluated(ID3D12GraphicsCommandList* list, uint32_t index, FrameGenerator::Release release,
 		ID3D12GraphicsCommandList* capture, uint32_t slot)
 	{
-		if (!installed || index > 1)
+		if (!installed)
 			return;
 		const auto unwrapped = WithoutReShade(list);
 		std::scoped_lock guard(lock);
 		for (const void* key : { static_cast<const void*>(list), static_cast<const void*>(unwrapped.Get()) })
 			if (const auto it = recorded.find(key); it != recorded.end())
 				it->second.release = release;
-		if (capture)
+		if (capture && index <= 1)
 		{
 			auto& entry = recorded[unwrapped.Get()];
 			entry.index = index;
@@ -1002,7 +1049,10 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* 
 	// Build 38: a pair's first evaluation records the capture of the real frame into a command list of the dll's,
 	// which the hooks run right before OptiScaler's, so that the game's next frame can start after it
 	uint32_t captureSlot = 0;
-	ID3D12GraphicsCommandList* const capture = index <= 1 ?
+	// Build 39: up to 4X, beyond it the game's next frame would run beside more than FrameGenerator::OverlapFrames
+	// generated frames, the release moves to a later generated frame instead
+	ID3D12GraphicsCommandList* const capture =
+		index <= 1 && params->GetOr<uint32_t>("DLSSG.MultiFrameCount", 1) <= FrameGenerator::OverlapFrames ?
 		QueueHooks::BeginCapture(feature->device.Get(), cmdList->GetType(), captureSlot) : nullptr;
 
 	// Builds 37 and 38: from where on the evaluation released the game's next frame, read once it is recorded, and the
@@ -1018,7 +1068,7 @@ NGX_EXPORT NGXResult NVSDK_NGX_D3D12_EvaluateFeature(ID3D12GraphicsCommandList* 
 		~Evaluated()
 		{
 			const bool closed = capture && SUCCEEDED(capture->Close());
-			auto release = feature->generator ? feature->generator->Releases() : FrameGenerator::Release::None;
+			auto release = feature->generator ? feature->generator->Releases(index) : FrameGenerator::Release::None;
 			if (release == FrameGenerator::Release::AfterCapture && !(closed && captureUsed))
 				release = FrameGenerator::Release::None;
 			QueueHooks::OnEvaluated(list, index, release, closed && captureUsed ? capture : nullptr, slot);
