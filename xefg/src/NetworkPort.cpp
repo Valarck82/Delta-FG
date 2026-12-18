@@ -1160,7 +1160,7 @@ namespace
 
 	// Build 45: the warp probe's slices from next up to (not including) until, beside what's been dispatched since the
 	// last barrier. Leaves the warp's state set
-	void WarpSlices(ID3D12GraphicsCommandList* list, uint32_t until)
+	void WarpSlice(ID3D12GraphicsCommandList* list, uint32_t until)
 	{
 		auto& w = warpProbe;
 		if (w.list != list || w.next >= w.slices)
@@ -1187,7 +1187,7 @@ namespace
 	void UavBarrier(ID3D12GraphicsCommandList* list)
 	{
 		if (std::exchange(dispatchedSinceBarrier, false))
-			WarpSlices(list, warpProbe.next + 1);
+			WarpSlice(list, warpProbe.next + 1);
 		D3D12_RESOURCE_BARRIER b{ D3D12_RESOURCE_BARRIER_TYPE_UAV };
 		barrier(list, 1, &b);
 	}
@@ -1197,7 +1197,7 @@ namespace
 	{
 		if (warpProbe.list != r.list || warpProbe.next >= warpProbe.slices)
 			return;
-		WarpSlices(r.list, warpProbe.slices);
+		WarpSlice(r.list, warpProbe.slices);
 		dispatchedSinceBarrier = false;
 		D3D12_RESOURCE_BARRIER b{ D3D12_RESOURCE_BARRIER_TYPE_UAV };
 		barrier(r.list, 1, &b);
