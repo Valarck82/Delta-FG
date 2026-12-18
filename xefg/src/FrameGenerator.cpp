@@ -1409,6 +1409,11 @@ NGXResult FrameGenerator::Evaluate(ID3D12GraphicsCommandList* cmdList, const NGX
 
 	if (frameIndex == 1)
 	{
+		{
+			const XMFLOAT3 forward = GetVector(params, "CameraFwd"), right = GetVector(params, "CameraRight");
+			const float f[3] = { forward.x, forward.y, forward.z }, r[3] = { right.x, right.y, right.z };
+			NetworkPort::Camera(f, r);
+		}
 		const bool paired = CaptureRealFrame(captureTo, params, batch, batch ? outputReal : nullptr);
 		if (context)
 		{

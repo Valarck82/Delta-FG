@@ -60,6 +60,10 @@ namespace Plugin
 		std::atomic<int32_t> deepReuse = 1;   // the fusion U-Net's layers 2 through 6
 		std::atomic<int32_t> coarseReuse = 1; // the coarse flow net but its head
 		std::atomic<int32_t> refineReuse = 1; // the refinement flow net's deep convs
+		// Each time the camera's turn per frame (averaged over 3 real frames) has changed by this much more against
+		// the last full run, the reused parts come down a step toward running every time (0: off). Ini key
+		// ReuseTurnStep since build 22 (ReuseMotion was all or nothing at 0.004)
+		std::atomic<float> reuseMotion = 0.01f;
 		// XeFG writes the generated frame straight into the game's output: 0 off, 1 at 2X, 2 at 2X and a pair's first
 		// generated frame at 3X and up. Off by default like every speed-up: by default this build is the original
 		std::atomic<int32_t> directOutput = 0;

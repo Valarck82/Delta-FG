@@ -79,6 +79,10 @@ namespace NetworkPort
 
 	KernelProgress Progress();
 
+	// The real frame's camera axes (zero when the game gives none), once per real frame: reuse runs the reused parts
+	// in full again when the camera's rotation per frame changed since their last full run
+	void Camera(const float forward[3], const float right[3]);
+
 	// The next evaluation runs every reused part in full (a reset, a skipped pair, a new XeFG context)
 	void ResetReuse();
 } // namespace NetworkPort
